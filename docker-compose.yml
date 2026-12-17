@@ -1,0 +1,47 @@
+services:
+  delta:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: delta
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - ASPNETCORE_URLS=http://0.0.0.0:${DELTA_PORT:-5080}
+      - DELTA_DATA_DIR=/app/data
+      - DOTNET_GCHeapHardLimit=0x18000000
+      - AI_BASE_URL=${AI_BASE_URL:-https://api.deepseek.com/v1}
+      - AI_API_KEY=${AI_API_KEY:-}
+      - AI_MODEL=${AI_MODEL:-deepseek-chat}
+      - AI_VISION_BASE_URL=${AI_VISION_BASE_URL:-}
+      - AI_VISION_API_KEY=${AI_VISION_API_KEY:-}
+      - AI_VISION_MODEL=${AI_VISION_MODEL:-}
+
+  # Optional sidecar: PBEM00 Debian already runs EasyTier natively on host (10.126.126.1).
+  # Only enable with `docker compose --profile easytier up -d` on a fresh Linux host without EasyTier.
+  easytier:
+    image: easytier/easytier:latest
+    container_name: delta-easytier
+    profiles: ["easytier"]
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - /etc/machine-id:/etc/machine-id:ro
+    environment:
+      - TZ=Asia/Shanghai
+    command:
+      - -d
+      - --network-name
+      - "${EASYTIER_NETWORK_NAME:-delta-home}"
+      - --network-secret
+      - "${EASYTIER_NETWORK_SECRET:-change-this-secret}"
+      - -p
+      - "${EASYTIER_PEER:-tcp://et1.fuis.top:11010}"

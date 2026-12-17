@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/node_modules/
+data/
+dist/
+*.db
+*.db-shm
+*.db-wal
+backend/Delta.Api/Data/uploads/
+.env
+.git/
+backend/Delta.Api/wwwroot/

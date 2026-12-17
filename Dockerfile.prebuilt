@@ -1,0 +1,10 @@
+# Fast ARM64 runtime image from pre-published Windows/WSL artifacts (avoids compiling Node/.NET on phone CPU)
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+ENV ASPNETCORE_URLS=http://0.0.0.0:5080
+ENV DELTA_DATA_DIR=/app/data
+ENV TZ=Asia/Shanghai
+EXPOSE 5080
+VOLUME ["/app/data"]
+COPY publish/ ./
+ENTRYPOINT ["dotnet", "Delta.Api.dll"]
