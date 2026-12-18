@@ -6,6 +6,7 @@ import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
+import 'entry_detail_page.dart';
 import 'widgets/shared_widgets.dart';
 
 class _DayRollup {
@@ -95,6 +96,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   Map<String, _DayRollup> _rollups = const {};
   List<String> _weightDatesAsc = const [];
   List<String> _navigableDates = const [];
+  final Set<String> _pinnedEmptyDates = {};
   Map<String, List<String>> _localBodyTags = {};
 
   bool _syncingWeekPage = false;
@@ -152,6 +154,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         .map((kv) => kv.key)
         .toSet();
     nav.add(today);
+    for (final d in _pinnedEmptyDates) {
+      if (d.compareTo(today) <= 0) nav.add(d);
+    }
     final sortedNav = nav.toList()..sort();
     _navigableDates = sortedNav;
   }
@@ -169,6 +174,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   void initState() {
     super.initState();
     _localBodyTags = Map<String, List<String>>.from(widget.bodyTags);
+    final today = localTodayIso();
+    if (widget.selectedDate != 'all' && widget.selectedDate.compareTo(today) <= 0) {
+      _pinnedEmptyDates.add(widget.selectedDate);
+    }
     _rebuildRollupCache();
     final activeDate =
         widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
@@ -192,8 +201,21 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     if (!identical(widget.bodyTags, oldWidget.bodyTags)) {
       _localBodyTags = Map<String, List<String>>.from(widget.bodyTags);
     }
+    final today = localTodayIso();
+    if (widget.selectedDate != oldWidget.selectedDate &&
+        widget.selectedDate != 'all' &&
+        widget.selectedDate.compareTo(today) <= 0) {
+      _pinnedEmptyDates.add(widget.selectedDate);
+    }
     final entriesChanged = !identical(widget.entries, oldWidget.entries);
-    if (entriesChanged) {
+    if (entriesChanged && widget.selectedDate != 'all' && widget.selectedDate != today) {
+      final hadEntries = oldWidget.entries.any((e) => e.occurredDate == widget.selectedDate);
+      final hasEntries = widget.entries.any((e) => e.occurredDate == widget.selectedDate);
+      if (hadEntries && !hasEntries) {
+        _pinnedEmptyDates.remove(widget.selectedDate);
+      }
+    }
+    if (entriesChanged || widget.selectedDate != oldWidget.selectedDate) {
       _rebuildRollupCache();
     }
     if (widget.highlightedEntryId != null &&
@@ -795,8 +817,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     const weekLabels = ['一', '二', '三', '四', '五', '六', '日'];
 
     bool isEnabledDay(DateTime dt, String key) {
-      if (dt.isAfter(todayUtc)) return false;
-      return key == today || (rollups[key]?.entryCount ?? 0) > 0;
+      return !dt.isAfter(todayUtc);
     }
 
     return Container(
@@ -948,7 +969,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       final isFuture = dt.isAfter(todayUtc);
       final hasWorkout = r.workoutEntry != null;
       final hasAny = r.entryCount > 0;
-      final isDisabled = isFuture || (!isToday && !hasAny);
+      final isDisabled = isFuture;
 
       cells.add(
         Opacity(
@@ -1852,10 +1873,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             )
           : null,
       child: InkWell(
-        onTap: () => _openDetailSheet(entry),
+        onTap: () => _openEntryDetailPage(entry),
         onLongPress: () {
           HapticFeedback.mediumImpact();
-          _confirmDeleteEntry(entry);
+          _openNodeQuickMenu(entry);
         },
         borderRadius: BorderRadius.circular(10),
         child: IntrinsicHeight(
@@ -2737,12 +2758,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                       if (manualKind == EntryKinds.meal) {
                                         final picked = await showIosIntWheelPicker(
                                           ctx,
-                                          title: '选择饮食热量',
+                                          title: '输入饮食热量',
                                           initialValue: manualMealKcal,
                                           min: 10,
-                                          max: 3000,
+                                          max: 4000,
                                           step: 10,
                                           unit: 'kcal',
+                                          initialKeyboardMode: true,
                                         );
                                         if (picked != null) {
                                           setSheetState(() => manualMealKcal = picked);
@@ -2750,12 +2772,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                       } else if (manualKind == EntryKinds.workout) {
                                         final picked = await showIosIntWheelPicker(
                                           ctx,
-                                          title: '选择运动消耗',
+                                          title: '输入运动消耗',
                                           initialValue: manualWorkoutKcal,
                                           min: 10,
-                                          max: 3000,
+                                          max: 4000,
                                           step: 10,
                                           unit: 'kcal',
+                                          initialKeyboardMode: true,
                                         );
                                         if (picked != null) {
                                           setSheetState(() => manualWorkoutKcal = picked);
@@ -2809,11 +2832,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                   if (manualKind == EntryKinds.meal) {
                                     final picked = await showIosDecimalWheelPicker(
                                       ctx,
-                                      title: '选择蛋白质',
+                                      title: '输入蛋白质',
                                       initialValue: manualProteinG ?? 25.0,
                                       minWhole: 0,
                                       maxWhole: 250,
                                       unit: 'g',
+                                      initialKeyboardMode: true,
                                     );
                                     if (picked != null) {
                                       setSheetState(() => manualProteinG = picked);
@@ -2821,11 +2845,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                   } else {
                                     final picked = await showIosDecimalWheelPicker(
                                       ctx,
-                                      title: '选择运动距离',
+                                      title: '输入运动距离',
                                       initialValue: manualDistanceKm ?? 5.0,
                                       minWhole: 0,
                                       maxWhole: 150,
                                       unit: 'km',
+                                      initialKeyboardMode: true,
                                     );
                                     if (picked != null) {
                                       setSheetState(() => manualDistanceKm = picked);
@@ -2875,618 +2900,118 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     );
   }
 
-  // ==================== OVERLAY 2: DETAIL & EDIT DRAWER ====================
-  Future<void> _openDetailSheet(EntryItem entry) async {
-    final summaryCtrl = TextEditingController(text: entry.summary);
-    final rawCtrl = TextEditingController(text: entry.rawText);
-    final hintCtrl = TextEditingController();
-    var editDate = entry.occurredDate;
-    var editTime = entry.occurredAt.length >= 16 ? entry.occurredAt.substring(11, 16) : '08:00';
-    var highSodium = entry.isHighSodium;
-    var currentHalved = entry.isHalved;
-    var currentProtein = entry.proteinG;
-    var currentCarbs = entry.carbsG;
-    var currentFat = entry.fatG;
-    var editKcal = entry.kind == EntryKinds.workout ? entry.activeKcal : entry.kcal;
-    double? editDistanceKm = entry.distanceKm;
-    var currentStatus = entry.status;
-    var editWeightJin = entry.jin ?? _weightSnapshotForDate(editDate).$1 ?? 140.0;
-    double? editSleepHours = entry.sleepHours;
-    var recalcBusy = false;
-    String? err;
+  // ==================== DETAIL PAGE & LONG-PRESS QUICK MENU ====================
+  Future<void> _openEntryDetailPage(
+    EntryItem entry, {
+    bool initialEditing = false,
+  }) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => EntryDetailPage(
+          db: widget.db,
+          media: widget.media,
+          initialEntry: entry,
+          fallbackWeightJin: _weightSnapshotForDate(entry.occurredDate).$1,
+          onChanged: widget.onRefresh,
+          initialEditing: initialEditing,
+        ),
+      ),
+    );
+  }
 
-    final unit = entry.kind == EntryKinds.weight
-        ? '斤'
-        : entry.kind == EntryKinds.note
-            ? 'h'
-            : 'kcal';
-
+  Future<void> _openNodeQuickMenu(EntryItem entry) async {
+    final timeStr = entry.occurredAt.length >= 16 ? entry.occurredAt.substring(11, 16) : '--:--';
     await showModalBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
       backgroundColor: kCanvas,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => SafeArea(
-          child: Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 10),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: kHairline,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
+                    Text(
+                      entry.summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                        color: kInk,
                       ),
                     ),
-                    const SizedBox(height: 12),
-
-                    // Header row: editable date · time + title + close
-                    Container(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      decoration: const BoxDecoration(
-                        border: Border(bottom: BorderSide(color: kHairline)),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  spacing: 6,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    InkWell(
-                                      onTap: () async {
-                                        final p = await showDatePicker(
-                                          context: ctx,
-                                          initialDate: (DateTime.tryParse(editDate) ?? DateTime.now())
-                                                  .isAfter(DateTime.now())
-                                              ? DateTime.now()
-                                              : (DateTime.tryParse(editDate) ?? DateTime.now()),
-                                          firstDate: DateTime(2024),
-                                          lastDate: DateTime.now(),
-                                        );
-                                        if (p != null) setModalState(() => editDate = fmtIsoDate(p));
-                                      },
-                                      child: Text(
-                                        editDate,
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          color: kMuted,
-                                          fontFeatures: kTabularFigures,
-                                        ),
-                                      ),
-                                    ),
-                                    const Text('·', style: TextStyle(fontSize: 11, color: kMuted)),
-                                    InkWell(
-                                      onTap: () async {
-                                        final parts = editTime.split(':');
-                                        final p = await showTimePicker(
-                                          context: ctx,
-                                          initialTime: TimeOfDay(
-                                            hour: int.tryParse(parts[0]) ?? 8,
-                                            minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
-                                          ),
-                                        );
-                                        if (p != null) {
-                                          setModalState(() {
-                                            editTime =
-                                                '${p.hour.toString().padLeft(2, '0')}:${p.minute.toString().padLeft(2, '0')}';
-                                          });
-                                        }
-                                      },
-                                      child: Text(
-                                        editTime,
-                                        style: const TextStyle(
-                                          fontSize: 11.5,
-                                          color: kSub,
-                                          fontWeight: FontWeight.w500,
-                                          fontFeatures: kTabularFigures,
-                                          decoration: TextDecoration.underline,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  entry.summary,
-                                  style: const TextStyle(
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w600,
-                                    color: kInk,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: () => _confirmDeleteEntry(
-                              entry,
-                              onDeleted: () {
-                                if (ctx.mounted) Navigator.pop(ctx);
-                              },
-                            ),
-                            tooltip: '移入回收站',
-                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 19,
-                              color: kMuted,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 32),
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                            ),
-                            child: const Text('关闭', style: TextStyle(fontSize: 14, color: kMuted)),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    if (currentStatus == EntryStatuses.draft) ...[
-                      SizedBox(
-                        width: double.infinity,
-                        height: 42,
-                        child: FilledButton.icon(
-                          onPressed: () async {
-                            await widget.db.updateEntry(entry.id, status: EntryStatuses.confirmed);
-                            await widget.onRefresh();
-                            setModalState(() => currentStatus = EntryStatuses.confirmed);
-                            widget.onToast('已确认记录');
-                          },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: kEmeraldAccent,
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          icon: const Icon(Icons.check_rounded, size: 17),
-                          label: const Text('确认记录并计入账本', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-
-                    // Numeric quick edit card (iOS wheel picker)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: kSurface,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        children: [
-                          Text(
-                            '记录数值 ($unit)',
-                            style: const TextStyle(fontSize: 14, color: kSub),
-                          ),
-                          const Spacer(),
-                          _detailWheelChip(
-                            valueText: switch (entry.kind) {
-                              EntryKinds.weight => '${editWeightJin.toStringAsFixed(1)} 斤',
-                              EntryKinds.note => editSleepHours != null
-                                  ? '${editSleepHours!.toStringAsFixed(1)} h'
-                                  : '未记录',
-                              _ => '$editKcal kcal',
-                            },
-                            isPlaceholder:
-                                entry.kind == EntryKinds.note && editSleepHours == null,
-                            onTap: () async {
-                              if (entry.kind == EntryKinds.weight) {
-                                final picked = await showIosDecimalWheelPicker(
-                                  ctx,
-                                  title: '选择体重',
-                                  initialValue: editWeightJin,
-                                  minWhole: 60,
-                                  maxWhole: 300,
-                                  unit: '斤',
-                                );
-                                if (picked != null) {
-                                  setModalState(() => editWeightJin = picked);
-                                }
-                              } else if (entry.kind == EntryKinds.note) {
-                                final picked = await showIosDecimalWheelPicker(
-                                  ctx,
-                                  title: '选择睡眠时长',
-                                  initialValue: editSleepHours ?? 7.5,
-                                  minWhole: 1,
-                                  maxWhole: 16,
-                                  unit: 'h',
-                                  decimals: const [0, 5],
-                                );
-                                if (picked != null) {
-                                  setModalState(() => editSleepHours = picked);
-                                }
-                              } else {
-                                final picked = await showIosIntWheelPicker(
-                                  ctx,
-                                  title: entry.kind == EntryKinds.meal
-                                      ? '选择饮食热量'
-                                      : '选择运动消耗',
-                                  initialValue: editKcal,
-                                  min: 0,
-                                  max: 3000,
-                                  step: 10,
-                                  unit: 'kcal',
-                                );
-                                if (picked != null) {
-                                  setModalState(() => editKcal = picked);
-                                }
-                              }
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-
-                    if (entry.kind == EntryKinds.meal) ...[
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '蛋白质 ${currentProtein.toStringAsFixed(1)}g · '
-                              '碳水 ${currentCarbs.toStringAsFixed(1)}g · '
-                              '脂肪 ${currentFat.toStringAsFixed(1)}g',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: kSub,
-                                fontFeatures: kTabularFigures,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          InkWell(
-                            onTap: () async {
-                              final updated = await widget.db.toggleHalveMeal(entry.id);
-                              await widget.onRefresh();
-                              if (updated != null) {
-                                setModalState(() {
-                                  currentHalved = updated.isHalved;
-                                  editKcal = updated.kcal;
-                                  currentProtein = updated.proteinG;
-                                  currentCarbs = updated.carbsG;
-                                  currentFat = updated.fatG;
-                                });
-                              }
-                            },
-                            borderRadius: BorderRadius.circular(8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: currentHalved
-                                    ? kEmeraldAccent.withValues(alpha: 0.08)
-                                    : kCanvas,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(
-                                  color: currentHalved ? kEmeraldAccent : kInk,
-                                ),
-                              ),
-                              child: Text(
-                                currentHalved ? '已按 ÷2 折算' : '÷2 双人份折半',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: currentHalved ? kEmeraldAccent : kInk,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-
-                    _sheetField(label: '标题摘要', ctrl: summaryCtrl),
-                    if (entry.kind == EntryKinds.meal) ...[
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _wheelFormField(
-                              label: '蛋白质 (g)',
-                              valueText: '${currentProtein.toStringAsFixed(1)} g',
-                              onTap: () async {
-                                final picked = await showIosDecimalWheelPicker(
-                                  ctx,
-                                  title: '选择蛋白质',
-                                  initialValue: currentProtein,
-                                  minWhole: 0,
-                                  maxWhole: 250,
-                                  unit: 'g',
-                                );
-                                if (picked != null) {
-                                  setModalState(() => currentProtein = picked);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _wheelFormField(
-                              label: '碳水 (g)',
-                              valueText: '${currentCarbs.toStringAsFixed(1)} g',
-                              onTap: () async {
-                                final picked = await showIosDecimalWheelPicker(
-                                  ctx,
-                                  title: '选择碳水化合物',
-                                  initialValue: currentCarbs,
-                                  minWhole: 0,
-                                  maxWhole: 400,
-                                  unit: 'g',
-                                );
-                                if (picked != null) {
-                                  setModalState(() => currentCarbs = picked);
-                                }
-                              },
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: _wheelFormField(
-                              label: '脂肪 (g)',
-                              valueText: '${currentFat.toStringAsFixed(1)} g',
-                              onTap: () async {
-                                final picked = await showIosDecimalWheelPicker(
-                                  ctx,
-                                  title: '选择脂肪',
-                                  initialValue: currentFat,
-                                  minWhole: 0,
-                                  maxWhole: 200,
-                                  unit: 'g',
-                                );
-                                if (picked != null) {
-                                  setModalState(() => currentFat = picked);
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ] else if (entry.kind == EntryKinds.workout) ...[
-                      const SizedBox(height: 10),
-                      _wheelFormField(
-                        label: '距离 (km)',
-                        valueText: editDistanceKm != null
-                            ? '${editDistanceKm!.toStringAsFixed(1)} km'
-                            : '未记录',
-                        isPlaceholder: editDistanceKm == null,
-                        onTap: () async {
-                          final picked = await showIosDecimalWheelPicker(
-                            ctx,
-                            title: '选择运动距离',
-                            initialValue: editDistanceKm ?? 5.0,
-                            minWhole: 0,
-                            maxWhole: 150,
-                            unit: 'km',
-                          );
-                          if (picked != null) {
-                            setModalState(() => editDistanceKm = picked);
-                          }
-                        },
-                      ),
-                    ],
-                    if (entry.kind == EntryKinds.meal) ...[
-                      CheckboxListTile(
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                        value: highSodium,
-                        onChanged: (v) => setModalState(() => highSodium = v ?? false),
-                        title: const Text('偏咸 / 高钠餐食', style: TextStyle(fontSize: 12.5)),
-                      ),
-                    ],
-
-                    if (entry.mediaUrls.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final u in entry.mediaUrls)
-                            LocalMediaThumb(
-                              media: widget.media,
-                              relativeUrl: u,
-                              size: 68,
-                              borderRadius: 10,
-                            ),
-                        ],
-                      ),
-                    ],
-
-                    const SizedBox(height: 10),
-                    _sheetField(label: '原始录入留档', ctrl: rawCtrl, maxLines: 2),
-
-                    // AI Recalculate row
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: hintCtrl,
-                            style: const TextStyle(fontSize: 12.5, color: kInk),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: 'AI 重算补充（如：米饭只吃一半）',
-                              hintStyle: const TextStyle(fontSize: 12, color: kMuted),
-                              filled: true,
-                              fillColor: kSurface,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                              border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(10),
-                                borderSide: BorderSide.none,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: recalcBusy
-                              ? null
-                              : () async {
-                                  setModalState(() {
-                                    recalcBusy = true;
-                                    err = null;
-                                  });
-                                  try {
-                                    final aiConfig = await widget.db.getAiConfig();
-                                    final snap =
-                                        await widget.db.buildDynamicContextSnapshot(localTodayIso());
-                                    final imgs = await widget.media.loadAsDataUrls(entry.mediaUrls);
-                                    final rec = await AiClient.recalculateEntry(
-                                      config: aiConfig,
-                                      snapshot: snap,
-                                      existing: entry,
-                                      rawTextOverride: rawCtrl.text,
-                                      hint: hintCtrl.text,
-                                      imageDataUrls: imgs,
-                                    );
-                                    await widget.db.updateEntry(
-                                      entry.id,
-                                      summary: rec.summary,
-                                      payload: rec.payload,
-                                      aiComment: rec.aiComment,
-                                      rawText: rawCtrl.text,
-                                    );
-                                    await widget.onRefresh();
-                                    if (ctx.mounted) Navigator.pop(ctx);
-                                    widget.onToast('已用 AI 重新估算热量与明细');
-                                  } catch (e) {
-                                    setModalState(() => err = '$e');
-                                  } finally {
-                                    setModalState(() => recalcBusy = false);
-                                  }
-                                },
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: kInk,
-                            side: const BorderSide(color: kHairline),
-                            minimumSize: const Size(76, 40),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                          ),
-                          child: recalcBusy
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: kInk),
-                                )
-                              : const Text('AI 重算', style: TextStyle(fontSize: 12)),
-                        ),
-                      ],
-                    ),
-                    if (err != null) ...[
-                      const SizedBox(height: 6),
-                      Text(err!, style: const TextStyle(fontSize: 11.5, color: kDanger)),
-                    ],
-
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: FilledButton(
-                        onPressed: () async {
-                          final nextPayload = Map<String, dynamic>.from(entry.payload);
-                          if (entry.kind == EntryKinds.meal) {
-                            nextPayload['kcal'] = editKcal;
-                            nextPayload['protein_g'] = currentProtein;
-                            nextPayload['carbs_g'] = currentCarbs;
-                            nextPayload['fat_g'] = currentFat;
-                            nextPayload['is_high_sodium'] = highSodium;
-                          } else if (entry.kind == EntryKinds.workout) {
-                            nextPayload['active_kcal'] = editKcal;
-                            if (editDistanceKm != null) {
-                              nextPayload['distance_km'] = editDistanceKm;
-                            }
-                          } else if (entry.kind == EntryKinds.weight) {
-                            nextPayload['jin'] = double.parse(editWeightJin.toStringAsFixed(2));
-                            nextPayload['kg'] = double.parse((editWeightJin / 2).toStringAsFixed(2));
-                          } else if (editSleepHours != null && editSleepHours! > 0) {
-                            nextPayload['sleep_hours'] = editSleepHours;
-                          }
-
-                          await widget.db.updateEntry(
-                            entry.id,
-                            occurredDate: editDate,
-                            occurredAt: '${editDate}T$editTime:00',
-                            summary: summaryCtrl.text.trim(),
-                            rawText: rawCtrl.text,
-                            payload: nextPayload,
-                          );
-                          await widget.onRefresh();
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          widget.onToast('已更新修改');
-                        },
-                        style: FilledButton.styleFrom(
-                          backgroundColor: kInk,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                        child: const Text('保存更新',
-                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    const Divider(height: 1, color: kHairline),
-                    const SizedBox(height: 10),
-                    const Center(
-                      child: Text(
-                        '提示：长按时间线节点可删除，删除后可在设置回收站恢复',
-                        style: TextStyle(fontSize: 11.5, color: kMuted),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${entry.occurredDate} · $timeStr',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: kMuted,
+                        fontFeatures: kTabularFigures,
                       ),
                     ),
                   ],
                 ),
               ),
-            ),
+              const Divider(height: 1, color: kHairline),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined, size: 20, color: kInk),
+                title: const Text('编辑', style: TextStyle(fontSize: 15, color: kInk)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openEntryDetailPage(entry, initialEditing: true);
+                },
+              ),
+              if (entry.kind == EntryKinds.meal)
+                ListTile(
+                  leading: const Icon(Icons.exposure_neg_2_rounded, size: 20, color: kInk),
+                  title: Text(
+                    entry.isHalved ? '恢复整份（取消 ÷2）' : '÷2 双人份折半',
+                    style: const TextStyle(fontSize: 15, color: kInk),
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await widget.db.toggleHalveMeal(entry.id);
+                    await widget.onRefresh();
+                    widget.onToast(entry.isHalved ? '已恢复整份记录' : '已按 ÷2 折半');
+                  },
+                ),
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded, size: 20, color: kDanger),
+                title: const Text('移入回收站', style: TextStyle(fontSize: 15, color: kDanger)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _softDeleteEntry(entry);
+                },
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Future<void> _confirmDeleteEntry(EntryItem entry, {VoidCallback? onDeleted}) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(
-          '删除这条记录？',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-        ),
-        content: Text(
-          '将「${entry.summary}」(${entry.occurredDate}) 移入回收站，可在设置 → 回收站中随时恢复。',
-          style: const TextStyle(fontSize: 13.5, color: kSub),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: kDanger),
-            child: const Text('移入回收站'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+  Future<void> _softDeleteEntry(EntryItem entry) async {
     await widget.db.deleteEntry(entry.id);
     await widget.onRefresh();
-    onDeleted?.call();
     if (!mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger != null) {
@@ -3517,7 +3042,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       widget.onToast('已移入回收站');
     }
   }
-
   Widget _sheetSegment(String label, bool active, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
@@ -3586,41 +3110,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
           ),
         ),
       ],
-    );
-  }
-
-  Widget _detailWheelChip({
-    required String valueText,
-    required VoidCallback onTap,
-    bool isPlaceholder = false,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: kCanvas,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: kHairline),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              valueText,
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w700,
-                color: isPlaceholder ? kMuted : kInk,
-                fontFeatures: kTabularFigures,
-              ),
-            ),
-            const SizedBox(width: 4),
-            const Icon(Icons.unfold_more_rounded, size: 16, color: kMuted),
-          ],
-        ),
-      ),
     );
   }
 

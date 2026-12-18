@@ -5,6 +5,7 @@ import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
+import 'entry_detail_page.dart';
 import 'widgets/shared_widgets.dart';
 
 class ChatPage extends StatefulWidget {
@@ -643,12 +644,34 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Future<void> _openEntryDetail(EntryItem item) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => EntryDetailPage(
+          db: widget.db,
+          media: widget.media,
+          initialEntry: item,
+          onChanged: widget.onRefresh,
+        ),
+      ),
+    );
+  }
+
   Widget _buildMessageBubble(ChatMessageItem msg) {
     final isUser = msg.role == 'user';
     final timeStr = msg.createdAt.length >= 16 ? msg.createdAt.substring(11, 16) : '';
-    final linkedDraftIds = msg.linkedEntryIds
-        .where((eid) =>
-            widget.entries.any((e) => e.id == eid && e.status == EntryStatuses.draft))
+    final visibleLinkedEntries = <EntryItem>[];
+    for (final eid in msg.linkedEntryIds) {
+      for (final e in widget.entries) {
+        if (e.id == eid) {
+          visibleLinkedEntries.add(e);
+          break;
+        }
+      }
+    }
+    final linkedDraftIds = visibleLinkedEntries
+        .where((e) => e.status == EntryStatuses.draft)
+        .map((e) => e.id)
         .toList();
 
     return Padding(
@@ -725,7 +748,7 @@ class _ChatPageState extends State<ChatPage> {
                       ],
                     ),
                   ),
-                  if (msg.linkedEntryIds.isNotEmpty) ...[
+                  if (visibleLinkedEntries.isNotEmpty) ...[
                     if (linkedDraftIds.length >= 2)
                       Padding(
                         padding: const EdgeInsets.only(top: 10),
@@ -755,7 +778,7 @@ class _ChatPageState extends State<ChatPage> {
                           ),
                         ),
                       ),
-                    for (final eid in msg.linkedEntryIds) _buildReceiptCard(eid),
+                    for (final item in visibleLinkedEntries) _buildReceiptCard(item),
                   ],
                 ],
               ),
@@ -777,26 +800,8 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// Receipt-Style Interactive Confirmation Card matching prototype lines 636-663
-  Widget _buildReceiptCard(int eid) {
-    EntryItem? linked;
-    for (final e in widget.entries) {
-      if (e.id == eid) {
-        linked = e;
-        break;
-      }
-    }
-    if (linked == null) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 8),
-        child: Text(
-          '关联记录 #$eid（已删除）',
-          style: const TextStyle(fontSize: 11, color: kMuted),
-        ),
-      );
-    }
-
-    final item = linked;
+  /// Receipt-Style Confirmation Card: drafts keep ÷2 / Confirm; confirmed collapses to read-only.
+  Widget _buildReceiptCard(EntryItem item) {
     final dotColor = switch (item.kind) {
       EntryKinds.meal => kAmberAccent,
       EntryKinds.workout => kCobaltAccent,
@@ -837,7 +842,7 @@ class _ChatPageState extends State<ChatPage> {
             children: [
               // Card Header
               InkWell(
-                onTap: () => widget.onJumpToEntry(item),
+                onTap: () => _openEntryDetail(item),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
@@ -882,7 +887,7 @@ class _ChatPageState extends State<ChatPage> {
 
               // Card Body
               InkWell(
-                onTap: () => widget.onJumpToEntry(item),
+                onTap: () => _openEntryDetail(item),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
                   child: Column(
@@ -976,43 +981,43 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
 
-              // Card Action Footer
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                decoration: BoxDecoration(
-                  color: kSurface.withValues(alpha: 0.45),
-                  border: const Border(top: BorderSide(color: kHairline)),
-                ),
-                child: Row(
-                  children: [
-                    if (item.kind == EntryKinds.meal) ...[
-                      InkWell(
-                        onTap: () async {
-                          await widget.db.toggleHalveMeal(item.id);
-                          await widget.onRefresh();
-                        },
-                        borderRadius: BorderRadius.circular(8),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                          decoration: BoxDecoration(
-                            color: item.isHalved ? kInk : kCanvas,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: item.isHalved ? kInk : kHairline),
-                          ),
-                          child: Text(
-                            item.isHalved ? '÷2 双人份已折算' : '当前整份 · 点此 ÷2',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: item.isHalved ? Colors.white : kInk,
-                              fontFeatures: kTabularFigures,
+              // Card Action Footer (only shown while draft; collapses on confirmation)
+              if (isDraft)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: kSurface.withValues(alpha: 0.45),
+                    border: const Border(top: BorderSide(color: kHairline)),
+                  ),
+                  child: Row(
+                    children: [
+                      if (item.kind == EntryKinds.meal) ...[
+                        InkWell(
+                          onTap: () async {
+                            await widget.db.toggleHalveMeal(item.id);
+                            await widget.onRefresh();
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: item.isHalved ? kInk : kCanvas,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: item.isHalved ? kInk : kHairline),
+                            ),
+                            child: Text(
+                              item.isHalved ? '÷2 双人份已折算' : '当前整份 · 点此 ÷2',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: item.isHalved ? Colors.white : kInk,
+                                fontFeatures: kTabularFigures,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                    const Spacer(),
-                    if (isDraft)
+                      ],
+                      const Spacer(),
                       InkWell(
                         onTap: () async {
                           await widget.db.updateEntry(item.id, status: EntryStatuses.confirmed);
@@ -1034,26 +1039,10 @@ class _ChatPageState extends State<ChatPage> {
                             ),
                           ),
                         ),
-                      )
-                    else
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: kSurface,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          '✓ 已记录',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: kEmeraldAccent,
-                          ),
-                        ),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         ),

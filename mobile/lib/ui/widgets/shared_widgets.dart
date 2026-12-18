@@ -429,6 +429,7 @@ Future<int?> showIosIntWheelPicker(
   required int max,
   int step = 1,
   required String unit,
+  bool initialKeyboardMode = false,
 }) {
   return showCupertinoModalPopup<int>(
     context: context,
@@ -439,6 +440,7 @@ Future<int?> showIosIntWheelPicker(
       max: max,
       step: step,
       unit: unit,
+      initialKeyboardMode: initialKeyboardMode,
     ),
   );
 }
@@ -451,6 +453,7 @@ Future<double?> showIosDecimalWheelPicker(
   required int maxWhole,
   required String unit,
   List<int> decimals = const [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  bool initialKeyboardMode = false,
 }) {
   return showCupertinoModalPopup<double>(
     context: context,
@@ -461,6 +464,7 @@ Future<double?> showIosDecimalWheelPicker(
       maxWhole: maxWhole,
       unit: unit,
       decimals: decimals,
+      initialKeyboardMode: initialKeyboardMode,
     ),
   );
 }
@@ -472,6 +476,7 @@ class _IosIntWheelSheet extends StatefulWidget {
   final int max;
   final int step;
   final String unit;
+  final bool initialKeyboardMode;
 
   const _IosIntWheelSheet({
     required this.title,
@@ -480,6 +485,7 @@ class _IosIntWheelSheet extends StatefulWidget {
     required this.max,
     required this.step,
     required this.unit,
+    this.initialKeyboardMode = false,
   });
 
   @override
@@ -508,6 +514,13 @@ class _IosIntWheelSheetState extends State<_IosIntWheelSheet> {
     _selectedIdx = _values.indexOf(clamped);
     _ctrl = FixedExtentScrollController(initialItem: _selectedIdx);
     _numCtrl = TextEditingController(text: '${_values[_selectedIdx]}');
+    _keyboardMode = widget.initialKeyboardMode;
+    if (_keyboardMode) {
+      _numCtrl.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _numCtrl.text.length,
+      );
+    }
   }
 
   @override
@@ -606,6 +619,7 @@ class _IosDecimalWheelSheet extends StatefulWidget {
   final int maxWhole;
   final String unit;
   final List<int> decimals;
+  final bool initialKeyboardMode;
 
   const _IosDecimalWheelSheet({
     required this.title,
@@ -614,6 +628,7 @@ class _IosDecimalWheelSheet extends StatefulWidget {
     required this.maxWhole,
     required this.unit,
     required this.decimals,
+    this.initialKeyboardMode = false,
   });
 
   @override
@@ -667,6 +682,13 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
     _numCtrl = TextEditingController(
       text: widget.initialValue.toStringAsFixed(1),
     );
+    _keyboardMode = widget.initialKeyboardMode;
+    if (_keyboardMode) {
+      _numCtrl.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _numCtrl.text.length,
+      );
+    }
   }
 
   @override
@@ -966,4 +988,44 @@ class _IosWheelContainer extends StatelessWidget {
       ),
     );
   }
+}
+
+void showAppToast(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: isError ? Colors.white : kEmeraldAccent,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(fontSize: 13.5, color: Colors.white),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: isError ? kDanger : kInk,
+        behavior: SnackBarBehavior.floating,
+        elevation: 6,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        duration: Duration(seconds: isError ? 4 : 2),
+      ),
+    );
 }

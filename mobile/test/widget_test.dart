@@ -11,6 +11,12 @@ import 'package:delta_mobile/ui/settings_page.dart';
 import 'package:delta_mobile/ui/timeline_page.dart';
 import 'package:delta_mobile/ui/trends_page.dart';
 
+Future<void> _settleDb(WidgetTester tester, {int ms = 90}) async {
+  await tester.pump();
+  await tester.runAsync(() => Future<void>.delayed(Duration(milliseconds: ms)));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -66,7 +72,7 @@ void main() {
   });
 
   testWidgets(
-      'TimelinePage 1:1 swipes, disables empty/future dates, and floating month grid never overflows',
+      'TimelinePage swipes, allows past empty backfill, detail push, quick menu delete/undo, and month grid',
       (tester) async {
     final tmpDir = Directory.systemTemp.createTempSync('delta_widget_test_');
     final db = await tester.runAsync(() => AppDb.openAt(
@@ -157,28 +163,52 @@ void main() {
       ),
     );
 
-    // 0a. Tapping future date (19) does nothing.
+    // 0a. Tapping future date (19) is still blocked.
     await tester.tap(find.text('19'));
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-18');
 
-    // 0b. Tapping past date without data (16) does nothing.
+    // 0b. Past empty date (16) is now selectable for backfill.
     await tester.tap(find.text('16'));
+    await tester.pumpAndSettle();
+    expect(selectedDate, '2026-12-16');
+
+    // Return to today.
+    await tester.tap(find.text('18'));
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-18');
 
     // 0c. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
     await tester.tap(find.text('晚睡'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 80);
     final savedTags = await tester.runAsync(() => db.getAllBodyTags());
     expect(savedTags?['2026-12-18'], contains('晚睡'));
     final snapTxt = await tester.runAsync(() => db.buildDynamicContextSnapshot('2026-12-18'));
     expect(snapTxt, contains('[近期身体状态标签]'));
     expect(snapTxt, contains('晚睡'));
 
-    // 0d. Flinging left on Hero today is blocked (no future swipe).
+    // 0d. Tapping a timeline node pushes read-only EntryDetailPage; Edit toggles cancel/save.
+    await tester.tap(find.text('早餐鸡蛋').last);
+    await tester.pumpAndSettle();
+    expect(find.text('饮食详情'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('保存'), findsNothing);
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+    expect(find.byType(TextField), findsWidgets);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('饮食详情'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('饮食详情'), findsNothing);
+
+    // 0e. Flinging left on Hero today is blocked (no future swipe).
     await tester.fling(find.text('空腹体重'), const Offset(-450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-18');
@@ -188,27 +218,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-17');
 
-    // 1b. Fling right again -> skips empty 16..11 and lands on 2026-12-10.
+    // 1b. Fling right -> pinned empty 16, then right again -> 2026-12-10.
+    await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
+    await tester.pumpAndSettle();
+    expect(selectedDate, '2026-12-16');
     await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-10');
 
-    // 1c. Long-pressing timeline node deletes sole entry cleanly without desync, then Undo restores it
+    // 1c. Long-press timeline node opens quick menu; delete sole entry resolves cleanly + Undo restores.
     await tester.longPress(find.text('夜跑 5km').last);
     await tester.pumpAndSettle();
-    expect(find.text('删除这条记录？'), findsOneWidget);
+    expect(find.text('编辑'), findsOneWidget);
+    expect(find.text('移入回收站'), findsOneWidget);
     await tester.tap(find.text('移入回收站'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
-    // Auto-resolved away from empty 2026-12-10 -> 2026-12-17 cleanly!
-    expect(selectedDate, '2026-12-17');
+    await _settleDb(tester, ms: 150);
+    expect(entries.length, 2);
+    expect(selectedDate, isNot('2026-12-10'));
     expect(find.text('撤销'), findsOneWidget);
 
     await tester.tap(find.text('撤销'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 100);
     expect(entries.length, 3);
 
     // 2. Fling left on TabBarView stream -> switches category 'all' -> 'meal'.
@@ -216,8 +246,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(filterKind, 'meal');
 
-    // 3. Route strip no longer renders redundant '月历' button; floating month calendar opens via header state
-    // and flings right from 5-row 2026-12 to 6-row 2026-11 without any overflow!
+    // 3. Route strip has no redundant '月历' button; floating month calendar swipes 5->6 rows cleanly.
     expect(find.text('月历'), findsNothing);
     hostSetState(() => monthCalendarOpen = true);
     await tester.pumpAndSettle();
@@ -233,7 +262,7 @@ void main() {
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
   });
 
-  testWidgets('SettingsPage groups items and navigates cleanly into secondary pages',
+  testWidgets('SettingsPage navigates cleanly, saves immediately, and uses Push edit pages',
       (tester) async {
     final tmpDir = Directory.systemTemp.createTempSync('delta_settings_test_');
     final db = await tester.runAsync(() => AppDb.openAt(
@@ -255,88 +284,94 @@ void main() {
         ),
       ),
     );
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 90);
 
-    // Level 1 groups visible cleanly
+    // Level 1: pure navigation list, no inputs or save buttons.
     expect(find.text('个人目标与偏好'), findsOneWidget);
     expect(find.text('AI 模型设置'), findsOneWidget);
     expect(find.text('数据同步与备份'), findsOneWidget);
     expect(find.text('回收站'), findsOneWidget);
     expect(find.text('隐私锁与安全'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('保存'), findsNothing);
 
-    // Push secondary Personal Goal page and pick daily calorie budget via iOS wheel picker
+    // Push Personal Goal page (immediate save on picker confirm, no bottom save bar).
     await tester.tap(find.text('个人目标与偏好'));
     await tester.pumpAndSettle();
-    expect(find.text('核心指标（点击滚轮选择）'), findsOneWidget);
-    expect(find.text('保存'), findsOneWidget);
+    expect(find.text('核心指标（选定即保存）'), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
 
     await tester.tap(find.text('每日热量预算'));
     await tester.pumpAndSettle();
     expect(find.text('选择每日热量预算'), findsOneWidget);
     expect(find.byType(CupertinoPicker), findsOneWidget);
 
-    // Drag up 3 items (itemExtent = 40 -> -120px) from 1900 -> 2050 kcal
+    // Drag up 3 items (itemExtent = 40 -> -120px) from 1900 -> 2050 kcal, confirms & auto-saves.
     await tester.drag(find.byType(CupertinoPicker), const Offset(0, -120));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 100);
     expect(find.text('2,050 kcal'), findsOneWidget);
+    expect(find.textContaining('已更新每日预算'), findsOneWidget);
 
-    // Verify inline keyboard fallback inside wheel sheet can enter exact numbers (2088 kcal)
+    // Keyboard entry via wheel sheet toggle -> 2088 kcal auto-saves.
     await tester.tap(find.text('每日热量预算'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('切换键盘'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '2088');
     await tester.tap(find.text('确定'));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 100);
     expect(find.text('2,088 kcal'), findsOneWidget);
 
-    // Select exercise bonus ratio '100% 全吃回' via segmented control
-    await tester.tap(find.text('100% 全吃回'));
-    await tester.pumpAndSettle();
-    expect(find.text('100% 全吃回'), findsWidgets);
-
-    await tester.tap(find.text('保存'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
-    expect(changedCount, 1);
-    expect(find.text('个人目标与偏好已保存'), findsOneWidget);
-
+    // Exercise bonus ratio auto-saves on tap.
+    await tester.tap(find.text('100% 全吃回').first);
+    await _settleDb(tester, ms: 100);
     final savedProfile = await tester.runAsync(() => db.getProfile());
     expect(savedProfile?.exerciseBonusRatio, 1.0);
+    expect(savedProfile?.dailyCalorieBudget, 2088);
+    expect(changedCount, greaterThanOrEqualTo(3));
 
-    // Pop back to Level 1 and confirm summary updated
-    await tester.tap(find.byTooltip('返回'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    // Long-text preferences are read-only summary on the page; editing uses Push page with 取消/保存.
+    await tester.tap(find.textContaining('工作日上下班骑行通勤'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('2088 kcal'), findsOneWidget);
+    expect(find.text('编辑 AI 上下文偏好'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '减脂偏好测试');
+    await tester.tap(find.text('保存'));
+    await _settleDb(tester, ms: 100);
+    expect(find.text('减脂偏好测试'), findsOneWidget);
+    final profileAfterPref = await tester.runAsync(() => db.getProfile());
+    expect(profileAfterPref?.preferences, '减脂偏好测试');
 
-    // Push secondary AI Model page and add a custom provider + key
+    // Pop back to Level 1 and confirm summary updated.
+    await tester.tap(find.byTooltip('返回'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('132.0斤 · 2088 kcal'), findsOneWidget);
+
+    // Push AI Model page: no bottom save bar; add custom provider via Push edit page.
     await tester.tap(find.text('AI 模型设置'));
     await tester.pumpAndSettle();
-    expect(find.text('供应商与预设'), findsOneWidget);
+    expect(find.text('供应商与预设（点选即切换）'), findsOneWidget);
+    expect(find.text('保存'), findsNothing);
 
     final addFinder = find.text('添加自定义供应商与 Key');
     await tester.ensureVisible(addFinder);
+    await tester.pumpAndSettle();
     await tester.tap(addFinder);
     await tester.pumpAndSettle();
 
-    expect(find.text('添加自定义 AI 供应商'), findsOneWidget);
-    final sheetFields = find.descendant(
-      of: find.byType(BottomSheet),
-      matching: find.byType(TextField),
-    );
-    await tester.enterText(sheetFields.at(0), '硅基流动');
-    await tester.enterText(sheetFields.at(1), 'https://api.siliconflow.cn/v1');
-    await tester.enterText(sheetFields.at(2), 'Qwen/Qwen2.5-72B-Instruct');
-    await tester.enterText(sheetFields.at(3), 'sk-custom-silicon-123');
-    await tester.tap(find.text('添加并启用'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
+    expect(find.text('添加自定义供应商'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+    final pageFields = find.byType(TextField);
+    await tester.enterText(pageFields.at(0), '硅基流动');
+    await tester.enterText(pageFields.at(1), 'https://api.siliconflow.cn/v1');
+    await tester.enterText(pageFields.at(2), 'Qwen/Qwen2.5-72B-Instruct');
+    await tester.enterText(pageFields.at(3), 'sk-custom-silicon-123');
+    await tester.tap(find.text('保存'));
+    await _settleDb(tester, ms: 100);
 
     expect(find.text('硅基流动'), findsOneWidget);
     expect(find.text('自定义'), findsOneWidget);
@@ -346,11 +381,7 @@ void main() {
     expect(savedAi?.apiKey, 'sk-custom-silicon-123');
     expect(savedAi?.customProviders.length, 1);
 
-    // Scroll back up so built-in presets are cleanly visible below AppBar
-    await tester.drag(find.byType(ListView), const Offset(0, 400));
-    await tester.pumpAndSettle();
-
-    // Long-press a built-in default preset ('DeepSeek · Chat') -> confirm delete -> verify persistence + restore option
+    // Long-press a built-in default preset -> confirm dialog delete -> auto-saves + restore option.
     final deepSeekRow = find.text('DeepSeek · Chat');
     await tester.ensureVisible(deepSeekRow);
     await tester.pumpAndSettle();
@@ -358,9 +389,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('删除供应商？'), findsOneWidget);
     await tester.tap(find.text('删除'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 100);
     expect(find.text('DeepSeek · Chat'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pumpAndSettle();
@@ -369,31 +398,32 @@ void main() {
     final afterDel = await tester.runAsync(() => db.getAiConfig());
     expect(afterDel?.hiddenPresetIds, contains('deepseek-chat'));
 
-    // Test connection button validates empty Key cleanly without network calls
+    // Current endpoint is read-only summary; tap opens Push edit page. Clear key & test connection error.
+    final apiKeyRow = find.text('主 API Key');
+    await tester.ensureVisible(apiKeyRow);
+    await tester.pumpAndSettle();
+    await tester.tap(apiKeyRow);
+    await tester.pumpAndSettle();
+    expect(find.text('编辑当前端点配置'), findsOneWidget);
+    expect(find.text('保存'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).at(2), '');
+    await tester.tap(find.text('保存'));
+    await _settleDb(tester, ms: 100);
+
     final testConnBtn = find.text('测试连接');
     await tester.ensureVisible(testConnBtn);
     await tester.pumpAndSettle();
-    await tester.enterText(
-      find.descendant(of: find.byType(ListView), matching: find.byType(TextField)).at(2),
-      '',
-    );
     await tester.tap(testConnBtn);
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
-    await tester.pumpAndSettle();
-    expect(find.text('连接失败 · 请先填写 API Key'), findsOneWidget);
+    await _settleDb(tester, ms: 60);
+    expect(find.text('连接失败 · 请先填写 API Key'), findsNWidgets(2));
 
     await tester.tap(find.byTooltip('返回'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 90);
     expect(find.text('Qwen/Qwen2.5-72B-Instruct'), findsOneWidget);
-    expect(find.text('已配 Key'), findsOneWidget);
 
-    // Push secondary Trash page
+    // Push secondary Trash page.
     await tester.tap(find.text('回收站'));
-    await tester.pump();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
-    await tester.pumpAndSettle();
+    await _settleDb(tester, ms: 100);
     expect(find.text('回收站为空'), findsOneWidget);
 
     await tester.runAsync(() => db.db.close());

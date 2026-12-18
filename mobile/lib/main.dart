@@ -183,18 +183,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
 
   void _showToast(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(msg, style: const TextStyle(fontSize: 13, color: Colors.white)),
-          backgroundColor: kInk,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+    showAppToast(context, msg);
   }
 
   void _selectTimelineDate(String dateKey) {
