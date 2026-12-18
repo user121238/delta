@@ -1,0 +1,682 @@
+import 'dart:async';
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models/delta_models.dart';
+import '../data/app_db.dart';
+
+class ExtractedEntry {
+  final String occurredDate;
+  final String kind;
+  final String summary;
+  final String aiComment;
+  final Map<String, dynamic> payload;
+  final List<int> mediaIndexes;
+  final String? occurredTime;
+  final int? replaceEntryId;
+  final List<String> mediaUrls;
+
+  const ExtractedEntry({
+    required this.occurredDate,
+    required this.kind,
+    required this.summary,
+    required this.aiComment,
+    required this.payload,
+    required this.mediaIndexes,
+    this.occurredTime,
+    this.replaceEntryId,
+    this.mediaUrls = const [],
+  });
+}
+
+class AiParseResult {
+  final String reply;
+  final List<ExtractedEntry> entries;
+  final List<int> restoreIds;
+  final List<int> deleteIds;
+
+  const AiParseResult({
+    required this.reply,
+    required this.entries,
+    required this.restoreIds,
+    required this.deleteIds,
+  });
+}
+
+class AiClient {
+  AiClient._();
+
+  static const String _sharedDomainRules = '''
+【营养与单位校准铁律（必须严格遵守）】
+1. 体重单位统一为“斤”（1 公斤 = 2 斤）。绝不能把“0.3 斤”写成“0.3 公斤”；做减法（如 140.5 - 132 = 8.5 斤）必须算准。
+2. 常见食物热量参考锚点（禁止严重低估）：
+   - 1 个水煮蛋 ≈ 70 kcal（蛋白 6g）
+   - 200ml 纯牛奶 ≈ 120 kcal（蛋白 6.5g）
+   - 1 根甜玉米 ≈ 140–160 kcal
+   - 100g 熟米饭 ≈ 116 kcal；150g 熟米饭 ≈ 175 kcal
+   - 1 个油炸鸡腿（琵琶腿）≈ 220–260 kcal
+   - 食堂炒青菜/土豆丝（含明油）≈ 100–200 kcal
+   - 1 杯纯黑咖啡 ≈ 2 kcal
+3. 回复风格：直接、务实、零废话。严禁出现“祝你有美好的一天”、“遵守交通规则”、“减脂是一个渐进的过程”等套话；结合用户当前摄入、运动和体重数据给具体结论与微调建议。
+''';
+
+  static const String _sharedEntrySchema = '''
+【entries 数组元素结构（每条独立事件拆成一个对象；多张图对应多餐/多次运动时必须拆分，不能全塞进同一条）】
+{
+  "replace_entry_id": null,
+  "occurred_date": "YYYY-MM-DD",
+  "occurred_time": "HH:mm",
+  "kind": "meal | workout | weight | note",
+  "summary": "简短标题，如：早餐 · 2鸡蛋+玉米+牛奶 / 早高峰通勤骑行 / 晨重 140.5 斤",
+  "ai_comment": "针对这一条的简短点评（1句话）",
+  "media_indexes": [0],
+  "media_urls": [],
+  "payload": { }
+}
+说明：
+- `replace_entry_id`（可选整数）：仅当用户明确要更正、替换或给 `[最近日志]` 中已有某条 `#id` 补绑图片时填写该 `#id`（将直接更新原记录而非制造重复条目！）。新增记录时省略或填 `null`。
+- `occurred_time` 为 24 小时制 `HH:mm`（可选）：仅当用户或图片明确提到具体发生时间点或早/中/晚时段（如“昨晚不到12点睡”填 `23:45`、“中午12点吃面”填 `12:00`、“早上7点半称重”填 `07:30`）时填写；未提及具体时间时省略或留空。
+- `media_indexes` 为本轮新上传图片编号数组（0 基，对应【图0】【图1】…）；不涉及新图填 `[]`。
+- `media_urls`（可选字符串数组）：仅当用户要求将之前对话里发过的图片（见历史消息 `[附带历史图片 ...: /uploads/...]`）补充绑定到记录时，填入对应的 `/uploads/...` 路径；平时留空 `[]`。
+
+【各 kind 的 payload 约定】
+- meal: { "meal_type": "breakfast|lunch|dinner|snack", "kcal": 410, "protein_g": 20, "carbs_g": 45, "fat_g": 12, "is_high_sodium": false, "items": [{"name":"食物名","amount":"分量","kcal":140}] }
+  注意：若用户说明“两人份/双人份”，请在 items 和 kcal 中按单人份（÷2）估算并在 summary 注明。
+- workout: { "workout_type": "cycling|strength|running|other", "title": "运动标题", "duration_min": 61, "distance_km": 13.2, "avg_hr": 155, "elevation_m": 47.2, "active_kcal": 405, "sets": [{"move":"深蹲","sets":5,"reps":20}] }
+- weight: { "jin": 140.5, "kg": 70.25 }
+- note: { "tags": ["sleep"|"soreness"|"route"|"mood"], "sleep_hours": 6.5, "bedtime": "00:30" }
+''';
+
+  static Future<AiParseResult> parseTimelineLog({
+    required AiConfig config,
+    required String snapshot,
+    required String defaultDate,
+    String? rawText,
+    List<String> imageDataUrls = const [],
+  }) async {
+    final prepared = await _prepareMultimodalInput(config, rawText, imageDataUrls);
+    final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
+    if (route.apiKey.isEmpty) {
+      throw StateError('未配置 AI API Key，请先在设置中填写（或改用“快捷手记”）。');
+    }
+
+    final systemPrompt = '''
+你是 Delta（个人减脂与生活时间线副驾驶）。
+当前本地日期：$defaultDate。
+$snapshot
+
+$_sharedDomainRules
+
+【任务】
+把用户的输入（及图片内容）拆解为 1~N 条时间线日志，并给出简练的一句话总评。
+如果用户提到“昨晚”“昨天”“今早”，请正确推算 occurred_date（YYYY-MM-DD）。
+
+【输出格式：必须严格输出合法 JSON 对象，禁止包裹多余解释】
+{
+  "reply": "简练务实的一句话总评",
+  "entries": [ ... ]
+}
+
+$_sharedEntrySchema
+''';
+
+    final userText = prepared.effectiveText.trim().isEmpty
+        ? '请识别图片内容并拆解为时间线日志。'
+        : prepared.effectiveText;
+
+    final messages = [
+      {'role': 'system', 'content': systemPrompt},
+      _buildUserMessage(userText, prepared.remainingImages),
+    ];
+
+    final raw = await _callChatCompletions(
+      baseUrl: route.baseUrl,
+      apiKey: route.apiKey,
+      model: route.model,
+      messages: messages,
+      wantJsonObject: prepared.remainingImages.isEmpty,
+    );
+    return _parseJsonResponse(raw, defaultDate, rawText, allowEmptyEntries: false);
+  }
+
+  static Future<AiParseResult> chatWithContext({
+    required AiConfig config,
+    required String snapshot,
+    required String defaultDate,
+    required List<ChatMessageItem> history,
+    String? userMessage,
+    List<String> imageDataUrls = const [],
+  }) async {
+    final prepared = await _prepareMultimodalInput(config, userMessage, imageDataUrls);
+    final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
+    if (route.apiKey.isEmpty) {
+      throw StateError('未配置 AI API Key，请先在设置中填写。');
+    }
+
+    final systemPrompt = '''
+你是 Delta（个人减脂与生活时间线副驾驶）。
+当前本地日期：$defaultDate。
+$snapshot
+
+$_sharedDomainRules
+
+【职责】
+1. 结合动态状态快照，用简洁、直接的风格回答用户的饮食、运动、路线、作息或复盘问题。
+2. **结构化动作铁律（禁止只口头承诺）**：
+   - 只要用户在本轮上传了新图片，或提到了任何饮食/运动/体重/睡眠记录，**必须**同步放进 `entries` 生成草稿（禁止只回复不填 `entries`）。
+   - 若用户是在更正某条误记、补绑刚发过的历史图片，或说“搞错了，这才是…”：优先用 `replace_entry_id` 原位更新对应 `#id`（补绑历史图片请从历史 `[附带历史图片 ...: /uploads/...]` 原样复制路径到 `media_urls`），并可将彻底作废的旧记录 `#id` 放进 `delete_ids` 软删进回收站，绝不反复堆砌重复条！
+3. **误删恢复能力**：如果用户要求恢复误删的记录：
+   - 若 `[回收站（近期误删可恢复）]` 里有对应 `#id`，把这些数字 `id` 放进 `"restore_ids": [5]`（不要在 `entries` 里重复新建）。
+   - 若回收站里没有、但历史对话里能找到原始描述，则按原日期和内容重新在 `entries` 里生成一条记录恢复。
+4. 如果用户只是单纯提问或闲聊、没有汇报任何新记录/更正/删改/恢复请求，`entries`、`restore_ids`、`delete_ids` 返回空数组 `[]`。
+
+【输出格式：必须严格输出合法 JSON 对象】
+{
+  "reply": "给用户的 Markdown 回复内容（禁止客套废话）",
+  "entries": [ ... ],
+  "restore_ids": [],
+  "delete_ids": []
+}
+
+$_sharedEntrySchema
+''';
+
+    final apiMessages = <Map<String, dynamic>>[
+      {'role': 'system', 'content': systemPrompt},
+    ];
+    final recent = history.length > 12 ? history.sublist(history.length - 12) : history;
+    for (final h in recent) {
+      final msgText = h.mediaUrls.isNotEmpty
+          ? '${h.content}\n[附带历史图片 ${h.mediaUrls.length} 张: ${h.mediaUrls.join(', ')}]'
+          : h.content;
+      apiMessages.add({
+        'role': h.role == 'assistant' ? 'assistant' : 'user',
+        'content': msgText,
+      });
+    }
+
+    final finalUserText =
+        prepared.effectiveText.trim().isEmpty ? '请看图分析并记录。' : prepared.effectiveText;
+    apiMessages.add(_buildUserMessage(finalUserText, prepared.remainingImages));
+
+    final raw = await _callChatCompletions(
+      baseUrl: route.baseUrl,
+      apiKey: route.apiKey,
+      model: route.model,
+      messages: apiMessages,
+      wantJsonObject: prepared.remainingImages.isEmpty,
+    );
+    return _parseJsonResponse(raw, defaultDate, userMessage, allowEmptyEntries: true);
+  }
+
+  static Future<ExtractedEntry> recalculateEntry({
+    required AiConfig config,
+    required String snapshot,
+    required EntryItem existing,
+    String? rawTextOverride,
+    String? hint,
+    List<String> imageDataUrls = const [],
+  }) async {
+    final effectiveInput = '''
+【待重算记录】
+- 日期: ${existing.occurredDate}
+- 类型: ${existing.kind}
+- 当前标题: ${existing.summary}
+- 原始描述: ${rawTextOverride ?? existing.rawText}
+- 当前指标: ${jsonEncode(existing.payload)}
+- 用户修正/重算要求: ${(hint == null || hint.trim().isEmpty) ? '请重新核对图片与食材分量，给出更准确的卡路里、蛋白质和明细。' : hint}
+''';
+
+    final prepared = await _prepareMultimodalInput(config, effectiveInput, imageDataUrls);
+    final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
+    if (route.apiKey.isEmpty) {
+      throw StateError('未配置 AI API Key，请先在设置中填写。');
+    }
+
+    final systemPrompt = '''
+你是 Delta（个人减脂与生活时间线副驾驶）。
+当前本地日期：${existing.occurredDate}。
+$snapshot
+
+$_sharedDomainRules
+
+【任务】
+根据用户的修正要求（以及原图/原文），**重新计算这一条记录**的 `summary`、`payload`（包括明细 `items` 与总热量 `kcal`）和 `ai_comment`。
+只输出 1 条更新后的条目放入 `entries` 数组。
+
+【输出格式：严格输出合法 JSON 对象】
+{
+  "reply": "一句话说明重算结果",
+  "entries": [ ... ]
+}
+
+$_sharedEntrySchema
+''';
+
+    final messages = [
+      {'role': 'system', 'content': systemPrompt},
+      _buildUserMessage(prepared.effectiveText, prepared.remainingImages),
+    ];
+
+    final raw = await _callChatCompletions(
+      baseUrl: route.baseUrl,
+      apiKey: route.apiKey,
+      model: route.model,
+      messages: messages,
+      wantJsonObject: prepared.remainingImages.isEmpty,
+    );
+    final parsed = _parseJsonResponse(
+      raw,
+      existing.occurredDate,
+      rawTextOverride ?? existing.rawText,
+      allowEmptyEntries: false,
+    );
+    return parsed.entries.first;
+  }
+
+  static Future<({String effectiveText, List<String> remainingImages})> _prepareMultimodalInput(
+    AiConfig config,
+    String? userText,
+    List<String> imageDataUrls,
+  ) async {
+    if (imageDataUrls.isEmpty) {
+      return (effectiveText: userText ?? '', remainingImages: const <String>[]);
+    }
+
+    final vis = config.resolveRoute(true);
+    final pri = config.resolveRoute(false);
+    final hasDistinctPrimary =
+        pri.apiKey.isNotEmpty && vis.model.toLowerCase() != pri.model.toLowerCase();
+    final useTwoStageOcr = vis.apiKey.isNotEmpty && (hasDistinctPrimary || imageDataUrls.length >= 3);
+
+    if (!useTwoStageOcr) {
+      final header =
+          '本次共附带 ${imageDataUrls.length} 张图片（按顺序编号为 图0 ~ 图${imageDataUrls.length - 1}），请按各自所属事件拆分 entries 并填写对应的 media_indexes。';
+      final combined =
+          (userText == null || userText.trim().isEmpty) ? header : '$header\n$userText';
+      return (effectiveText: combined, remainingImages: imageDataUrls);
+    }
+
+    const ocrPrompt = '''
+请客观描述这张图片内容（不要输出JSON，不要做减肥建议）：
+- 若是餐食照片：逐一列出看到的食物名称、烹饪方式（如油炸/清蒸/炒）及大致份量。
+- 若是运动手表/App截图（如小米运动健康）：精确抄录图上显示的所有指标数字，明确标注单位并区分开“平均速度(km/h)”与“平均心率(BPM)”（运动类型、距离km、时长、均速km/h、活动消耗kcal、平均心率BPM、最大心率BPM、累计上升/下降米数、日期时间）。
+- 若是体重秤截图：精确抄录数字和单位。
+''';
+
+    // Run bounded concurrency (2) so multi-image batches stay fast and reliable.
+    final results = List<String>.filled(imageDataUrls.length, '');
+    for (var start = 0; start < imageDataUrls.length; start += 2) {
+      final end = (start + 2).clamp(0, imageDataUrls.length);
+      final futures = <Future<void>>[];
+      for (var idx = start; idx < end; idx++) {
+        final imageIdx = idx;
+        futures.add(() async {
+          final promptText = (userText == null || userText.trim().isEmpty)
+              ? '这是【图$imageIdx】，请提取图中食物或运动数字指标：'
+              : '这是【图$imageIdx】（用户整体附言：$userText），请提取这张图中的客观信息：';
+          final text = await _callChatCompletions(
+            baseUrl: vis.baseUrl,
+            apiKey: vis.apiKey,
+            model: vis.model,
+            messages: [
+              {'role': 'system', 'content': ocrPrompt},
+              _buildUserMessage(promptText, [imageDataUrls[imageIdx]]),
+            ],
+            wantJsonObject: false,
+          );
+          results[imageIdx] = '【图$imageIdx 识别结果】\n${text.trim()}';
+        }());
+      }
+      await Future.wait(futures);
+    }
+
+    final userEcho =
+        (userText == null || userText.trim().isEmpty) ? '' : '用户原话：$userText\n';
+    final combined = '''
+本次共上传 ${imageDataUrls.length} 张图片（编号 0 ~ ${imageDataUrls.length - 1}）。请根据每张图的内容拆分 entries，并为每条填写对应的 `media_indexes`（例如某餐只对应图0填 [0]，某次运动对应图2填 [2]）。
+$userEcho[视觉模型(${vis.model})逐图识别结果]
+${results.join('\n\n')}
+'''
+        .trim();
+
+    return (effectiveText: combined, remainingImages: const <String>[]);
+  }
+
+  static Future<String> _callChatCompletions({
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+    required List<Map<String, dynamic>> messages,
+    required bool wantJsonObject,
+  }) async {
+    var endpoint = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (!endpoint.toLowerCase().endsWith('/chat/completions')) {
+      endpoint = '$endpoint/chat/completions';
+    }
+
+    final body = <String, dynamic>{
+      'model': model,
+      'messages': messages,
+      'temperature': 0.2,
+      if (wantJsonObject) 'response_format': {'type': 'json_object'},
+    };
+
+    var resp = await http
+        .post(
+          Uri.parse(endpoint),
+          headers: {
+            'Authorization': 'Bearer $apiKey',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode(body),
+        )
+        .timeout(const Duration(seconds: 90));
+
+    if (resp.statusCode == 400 && wantJsonObject) {
+      body.remove('response_format');
+      resp = await http
+          .post(
+            Uri.parse(endpoint),
+            headers: {
+              'Authorization': 'Bearer $apiKey',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 90));
+    }
+
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw Exception('AI 接口调用失败 (${resp.statusCode}): ${resp.body}');
+    }
+
+    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final choices = decoded['choices'] as List?;
+    if (choices == null || choices.isEmpty) {
+      throw StateError('AI 返回格式异常: ${resp.body}');
+    }
+    final msg = choices[0]['message'] as Map?;
+    return (msg?['content'] ?? '').toString();
+  }
+
+  static Map<String, dynamic> _buildUserMessage(String text, List<String> imageDataUrls) {
+    if (imageDataUrls.isEmpty) {
+      return {'role': 'user', 'content': text};
+    }
+    final parts = <Map<String, dynamic>>[
+      {'type': 'text', 'text': text},
+    ];
+    for (var i = 0; i < imageDataUrls.length; i++) {
+      if (imageDataUrls.length > 1) {
+        parts.add({'type': 'text', 'text': '【图$i】'});
+      }
+      parts.add({
+        'type': 'image_url',
+        'image_url': {'url': imageDataUrls[i]},
+      });
+    }
+    return {'role': 'user', 'content': parts};
+  }
+
+  static AiParseResult _parseJsonResponse(
+    String rawResponse,
+    String defaultDate,
+    String? rawFallbackText, {
+    required bool allowEmptyEntries,
+  }) {
+    var cleaned = rawResponse.trim();
+    if (cleaned.startsWith('```')) {
+      final firstNl = cleaned.indexOf('\n');
+      if (firstNl >= 0) cleaned = cleaned.substring(firstNl + 1);
+      final lastFence = cleaned.lastIndexOf('```');
+      if (lastFence >= 0) cleaned = cleaned.substring(0, lastFence);
+      cleaned = cleaned.trim();
+    }
+
+    try {
+      final root = jsonDecode(cleaned) as Map<String, dynamic>;
+      final reply = (root['reply'] ?? '').toString();
+      final entries = <ExtractedEntry>[];
+
+      for (final item in (root['entries'] as List? ?? const [])) {
+        if (item is! Map) continue;
+        final map = Map<String, dynamic>.from(item);
+
+        final rawDate = (map['occurred_date'] ?? '').toString().trim();
+        final occurredDate = RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(rawDate) ? rawDate : defaultDate;
+        final rawTime = (map['occurred_time'] ?? '').toString().trim();
+        final occurredTime = rawTime.isEmpty ? null : rawTime;
+
+        final rawKind = (map['kind'] ?? EntryKinds.note).toString().trim();
+        final kind = EntryKinds.all.contains(rawKind) ? rawKind : EntryKinds.note;
+        final summary = (map['summary'] ?? '').toString().trim();
+        final aiComment = (map['ai_comment'] ?? '').toString().trim();
+        final payload = map['payload'] is Map
+            ? Map<String, dynamic>.from(map['payload'] as Map)
+            : <String, dynamic>{};
+
+        final mediaIndexes = <int>[];
+        for (final idx in (map['media_indexes'] as List? ?? const [])) {
+          if (idx is num) mediaIndexes.add(idx.toInt());
+        }
+
+        final mediaUrls = <String>[];
+        for (final u in (map['media_urls'] as List? ?? const [])) {
+          final s = u.toString().trim();
+          if (s.startsWith('/uploads/')) mediaUrls.add(s);
+        }
+
+        final replaceVal = map['replace_entry_id'];
+        final replaceId = replaceVal is num && replaceVal.toInt() > 0 ? replaceVal.toInt() : null;
+
+        entries.add(ExtractedEntry(
+          occurredDate: occurredDate,
+          kind: kind,
+          summary: summary.isEmpty ? _truncateSummary(rawFallbackText ?? '记录') : summary,
+          aiComment: aiComment,
+          payload: payload,
+          mediaIndexes: mediaIndexes,
+          occurredTime: occurredTime,
+          replaceEntryId: replaceId,
+          mediaUrls: mediaUrls,
+        ));
+      }
+
+      final restoreIds = (root['restore_ids'] as List? ?? const [])
+          .whereType<num>()
+          .map((n) => n.toInt())
+          .where((id) => id > 0)
+          .toList();
+      final deleteIds = (root['delete_ids'] as List? ?? const [])
+          .whereType<num>()
+          .map((n) => n.toInt())
+          .where((id) => id > 0)
+          .toList();
+
+      if (entries.isEmpty && !allowEmptyEntries) {
+        entries.add(ExtractedEntry(
+          occurredDate: defaultDate,
+          kind: EntryKinds.note,
+          summary: _truncateSummary(rawFallbackText ?? '时间线记录'),
+          aiComment: reply,
+          payload: const {},
+          mediaIndexes: const [0],
+        ));
+      }
+
+      return AiParseResult(
+        reply: reply,
+        entries: entries,
+        restoreIds: restoreIds,
+        deleteIds: deleteIds,
+      );
+    } catch (_) {
+      final fallbackEntries = allowEmptyEntries
+          ? const <ExtractedEntry>[]
+          : [
+              ExtractedEntry(
+                occurredDate: defaultDate,
+                kind: EntryKinds.note,
+                summary: _truncateSummary(rawFallbackText ?? '时间线记录'),
+                aiComment: cleaned.length > 240 ? cleaned.substring(0, 240) : cleaned,
+                payload: const {},
+                mediaIndexes: const [0],
+              ),
+            ];
+      return AiParseResult(
+        reply: rawResponse,
+        entries: fallbackEntries,
+        restoreIds: const [],
+        deleteIds: const [],
+      );
+    }
+  }
+
+  static Future<List<EntryItem>> applyParsedEntries({
+    required AppDb db,
+    required List<ExtractedEntry> items,
+    required String rawText,
+    required List<String> mediaUrls,
+    List<String>? allowedHistoryMedia,
+  }) async {
+    final hasExplicitMapping = mediaUrls.isNotEmpty &&
+        items.any((item) => item.mediaIndexes.any((idx) => idx >= 0 && idx < mediaUrls.length));
+
+    final affected = <EntryItem>[];
+    final now = DateTime.now();
+
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      List<String> entryMedia;
+      if (mediaUrls.isNotEmpty) {
+        entryMedia = hasExplicitMapping
+            ? item.mediaIndexes
+                .where((idx) => idx >= 0 && idx < mediaUrls.length)
+                .toSet()
+                .map((idx) => mediaUrls[idx])
+                .toList()
+            : (i == 0 ? mediaUrls : const []);
+      } else if (allowedHistoryMedia != null &&
+          allowedHistoryMedia.isNotEmpty &&
+          item.mediaUrls.isNotEmpty) {
+        final matched = <String>[];
+        for (final cand in item.mediaUrls) {
+          for (final h in allowedHistoryMedia) {
+            if (h.toLowerCase() == cand.toLowerCase() ||
+                h.toLowerCase().endsWith('/${cand.replaceFirst(RegExp(r'^/+'), '').toLowerCase()}')) {
+              if (!matched.contains(h)) matched.add(h);
+              break;
+            }
+          }
+        }
+        entryMedia = matched;
+      } else {
+        entryMedia = const [];
+      }
+
+      final parsedTime = _tryParseTime(item.occurredTime);
+
+      if (item.replaceEntryId != null && item.replaceEntryId! > 0) {
+        final existing = await db.getEntryById(item.replaceEntryId!);
+        if (existing != null) {
+          final updatedMedia = entryMedia.isNotEmpty ? entryMedia : existing.mediaUrls;
+          final updatedAt = parsedTime != null
+              ? '${item.occurredDate}T${_formatTimeWithSecOffset(parsedTime, i)}'
+              : (item.occurredDate == existing.occurredDate
+                  ? existing.occurredAt
+                  : '${item.occurredDate}T${_formatTimeWithSecOffset(now, i)}');
+          final updatedRaw =
+              (mediaUrls.isNotEmpty || existing.rawText.trim().isEmpty) ? rawText : existing.rawText;
+
+          final updated = await db.updateEntry(
+            existing.id,
+            occurredDate: item.occurredDate,
+            occurredAt: updatedAt,
+            kind: item.kind,
+            rawText: updatedRaw,
+            summary: item.summary,
+            payload: item.payload,
+            aiComment: item.aiComment,
+            status: EntryStatuses.draft,
+            mediaUrls: updatedMedia,
+          );
+          if (updated != null) {
+            affected.add(updated);
+            continue;
+          }
+        }
+      }
+
+      final baseClock = parsedTime ?? now;
+      final occurredAt = '${item.occurredDate}T${_formatTimeWithSecOffset(baseClock, i)}';
+      final inserted = await db.insertEntry(
+        occurredDate: item.occurredDate,
+        occurredAt: occurredAt,
+        kind: item.kind,
+        rawText: rawText,
+        mediaUrls: entryMedia,
+        summary: item.summary,
+        payload: item.payload,
+        aiComment: item.aiComment,
+        status: EntryStatuses.draft,
+      );
+      affected.add(inserted);
+    }
+
+    return affected;
+  }
+
+  static ({String kind, String summary, Map<String, dynamic> payload}) guessSimpleEntry(
+    String rawText,
+  ) {
+    final weightMatch = RegExp(
+      r'^\s*(?:体重\s*[:：]?\s*)?(\d{2,3}(?:\.\d{1,2})?)\s*(斤|kg|公斤)?\s*$',
+      caseSensitive: false,
+    ).firstMatch(rawText);
+    if (weightMatch != null) {
+      final val = double.tryParse(weightMatch.group(1) ?? '');
+      if (val != null && val > 0) {
+        final unit = (weightMatch.group(2) ?? '').toLowerCase();
+        final isKg = unit == 'kg' || unit == '公斤' || (unit.isEmpty && val < 100);
+        final jin = double.parse((isKg ? val * 2.0 : val).toStringAsFixed(2));
+        final kg = double.parse((jin / 2.0).toStringAsFixed(2));
+        return (
+          kind: EntryKinds.weight,
+          summary: '空腹体重 $jin 斤',
+          payload: {'jin': jin, 'kg': kg},
+        );
+      }
+    }
+
+    final clean = rawText.replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
+    return (
+      kind: EntryKinds.note,
+      summary: clean.isEmpty ? '图片记录' : (clean.length <= 28 ? clean : '${clean.substring(0, 28)}…'),
+      payload: <String, dynamic>{},
+    );
+  }
+
+  static DateTime? _tryParseTime(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    final m = RegExp(r'^(\d{1,2}):(\d{2})(?::(\d{2}))?$').firstMatch(raw.trim());
+    if (m == null) return null;
+    final h = int.tryParse(m.group(1)!) ?? -1;
+    final min = int.tryParse(m.group(2)!) ?? -1;
+    final sec = m.group(3) != null ? (int.tryParse(m.group(3)!) ?? 0) : 0;
+    if (h < 0 || h > 23 || min < 0 || min > 59 || sec < 0 || sec > 59) return null;
+    return DateTime(2000, 1, 1, h, min, sec);
+  }
+
+  static String _formatTimeWithSecOffset(DateTime dt, int addSeconds) {
+    final shifted = dt.add(Duration(seconds: addSeconds));
+    return '${shifted.hour.toString().padLeft(2, '0')}:'
+        '${shifted.minute.toString().padLeft(2, '0')}:'
+        '${shifted.second.toString().padLeft(2, '0')}';
+  }
+
+  static String _truncateSummary(String text) {
+    final clean = text.replaceAll('\r', ' ').replaceAll('\n', ' ').trim();
+    if (clean.isEmpty) return '记录';
+    return clean.length <= 28 ? clean : '${clean.substring(0, 28)}…';
+  }
+}

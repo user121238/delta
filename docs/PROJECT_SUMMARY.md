@@ -10,7 +10,7 @@
 - **后端**：.NET 10（`net10.0` Minimal API） + SQLite（WAL 模式）
 - **前端**：React + TypeScript + Vite + Tailwind CSS（静态构建后直接托管于 `backend/Delta.Api/wwwroot`）
 - **关键前端依赖**：`heic-to`（`1.6.7` / `libheif 1.23.7`，浏览器端直接解码苹果 HDR/tmap `.heic`/`.heif` 并压至 `<=1024px` JPEG）、`react-markdown` + `remark-gfm`
-- **AI 接入**：OpenAI 兼容协议，支持文本主模型与视觉模型分流路由（当前主力方案：智谱免费组合 `glm-4-flash-250414` 负责 JSON/对话 + `glm-4v-flash` 负责单图 OCR；亦兼容 DeepSeek 混合模式）
+- **AI 接入**：OpenAI 兼容协议，支持文本主模型与视觉模型分流路由（当前默认：商汤 `sensenova-6.9-flash`；内置 SenseNova / 智谱 / DeepSeek 多渠道预设与独立 Key 记忆）
 - **部署与内网穿透**：Docker（`linux/arm64`，`network_mode: host`） + EasyTier
 
 ### 核心文件清单
@@ -99,3 +99,6 @@ v:\Code\Delta
 ### P2 · 宿主机运维与长期稳定性
 - [ ] **部署新版 ARM64 产物并验证整机重启自恢复**：本地 `dist/pbem00-delta` 已重新打包完成；待 EasyTier/局域网连通 PBEM00 后同步升级（保留线上 `.env` 与 `data/`）并验证重启后 `tcp 80` 规则自恢复。
 - [ ] **资源水位观察**：持续使用数周后检查一次 `uploads/` 磁盘增长与 `docker stats` 内存表现，评估是否需要更激进的图片分辨率或旧图归档策略。
+
+### P3 · 离线移动客户端（Flutter · iOS 侧载为主）
+- [ ] **落地 Flutter Offline-First 客户端**：规划文档见 [MOBILE_FLUTTER_PLAN.md](MOBILE_FLUTTER_PLAN.md)（本地 SQLite + `.zip` 与 PBEM00 互导 + 直连 AI + GitHub Actions 无签名 `.ipa` 供 LiveContainer / SideStore 侧载；二期再评估 Apple HealthKit）。
