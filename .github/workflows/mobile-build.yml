@@ -15,6 +15,7 @@ on:
       - main
     paths:
       - 'mobile/**'
+      - '!mobile/**/*.md'
       - '.github/workflows/mobile-build.yml'
       - 'CHANGELOG.md'
     tags:
