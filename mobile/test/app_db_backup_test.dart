@@ -198,4 +198,94 @@ void main() {
     expect(affected.first.mediaUrls, const ['/uploads/202612/watch.jpg']);
     expect(affected.first.status, EntryStatuses.draft);
   });
+
+  test('zip export/import optionally bundles AI config and adds numeric suffix on conflict', () async {
+    await db.saveAiConfig(
+      const AiConfig(
+        baseUrl: 'https://api.siliconflow.cn/v1',
+        apiKey: 'sk-backup-active',
+        model: 'Qwen/Qwen2.5-72B',
+        customProviders: [
+          AiPreset(
+            id: 'custom_1',
+            title: '硅基流动',
+            baseUrl: 'https://api.siliconflow.cn/v1',
+            model: 'Qwen/Qwen2.5-72B',
+            visionBaseUrl: '',
+            visionModel: '',
+            note: '自定义',
+            apiKey: 'sk-backup-silicon',
+          ),
+        ],
+      ),
+    );
+
+    // Default export excludes AI config
+    final snapWithoutAi = await db.exportSnapshot(includeAiConfig: false);
+    expect(snapWithoutAi.aiConfig, isNull);
+
+    // Optional export includes AI config
+    final zipWithAi = await BackupService.exportZipBytes(db, media, includeAiConfig: true);
+
+    final targetDir = Directory.systemTemp.createTempSync('delta_ai_import_');
+    try {
+      final db2 = await AppDb.openAt(
+        p.join(targetDir.path, 'delta.db'),
+        factory: databaseFactoryFfi,
+      );
+      final media2 = MediaStore(targetDir);
+
+      // Local already has '硅基流动' configured with its own key
+      await db2.saveAiConfig(
+        const AiConfig(
+          baseUrl: 'https://api.siliconflow.cn/v1',
+          apiKey: 'sk-local-keep',
+          model: 'Qwen/Qwen2.5-72B',
+          customProviders: [
+            AiPreset(
+              id: 'local_1',
+              title: '硅基流动',
+              baseUrl: 'https://api.siliconflow.cn/v1',
+              model: 'Qwen/Qwen2.5-72B',
+              visionBaseUrl: '',
+              visionModel: '',
+              note: '本地已有',
+              apiKey: 'sk-local-keep',
+            ),
+          ],
+        ),
+      );
+
+      final res1 = await BackupService.importBackupBytes(
+        bytes: zipWithAi,
+        fileName: 'backup-with-ai.zip',
+        db: db2,
+        media: media2,
+        replaceExisting: false,
+      );
+      expect(res1.aiConfigImported, isTrue);
+      expect(res1.importedAiProviders, greaterThanOrEqualTo(1));
+
+      final merged1 = await db2.getAiConfig();
+      expect(merged1.apiKey, 'sk-local-keep');
+      expect(merged1.customProviders.map((e) => e.title), containsAll(['硅基流动', '硅基流动 2']));
+      final second = merged1.customProviders.firstWhere((e) => e.title == '硅基流动 2');
+      expect(second.apiKey, 'sk-backup-silicon');
+
+      // Importing again allocates numeric suffix '3'
+      await BackupService.importBackupBytes(
+        bytes: zipWithAi,
+        fileName: 'backup-with-ai.zip',
+        db: db2,
+        media: media2,
+        replaceExisting: false,
+      );
+      final merged2 = await db2.getAiConfig();
+      expect(merged2.customProviders.map((e) => e.title), contains('硅基流动 3'));
+
+      await db2.db.close();
+    } finally {
+      if (targetDir.existsSync()) targetDir.deleteSync(recursive: true);
+    }
+  });
 }

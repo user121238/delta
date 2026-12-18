@@ -104,6 +104,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
   List<ChatMessageItem> _messages = const [];
   TrendsSnapshot? _trends;
   UserProfile _profile = const UserProfile();
+  Map<String, List<String>> _bodyTags = const {};
 
   String _filterKind = 'all';
   String _timelineDate = localTodayIso();
@@ -150,6 +151,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
       db.getTrends(today, days: 30),
       db.getProfile(),
       db.getLocalPinHash(),
+      db.getAllBodyTags(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -158,7 +160,24 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
       _trends = results[2] as TrendsSnapshot;
       _profile = results[3] as UserProfile;
       _pinHash = results[4] as String?;
+      _bodyTags = results[5] as Map<String, List<String>>;
       _reloadSeq++;
+    });
+  }
+
+  Future<void> _toggleBodyTag(String date, String tag) async {
+    final db = _db;
+    if (db == null) return;
+    await db.toggleBodyTag(date, tag);
+    final today = localTodayIso();
+    final results = await Future.wait([
+      db.getAllBodyTags(),
+      db.getTrends(today, days: 30),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _bodyTags = results[0] as Map<String, List<String>>;
+      _trends = results[1] as TrendsSnapshot;
     });
   }
 
@@ -326,7 +345,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                       ),
                     ),
 
-                    // Right: Back to Today OR Synced Status
+                    // Right: Back to Today OR Pending AI indicator (no redundant synced badge)
                     SizedBox(
                       width: 74,
                       child: Align(
@@ -352,28 +371,30 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                                   ),
                                 ),
                               )
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: pendingAiCount > 0 ? kAmberAccent : kEmeraldAccent,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 5),
-                                  Text(
-                                    pendingAiCount > 0 ? '待解析 $pendingAiCount' : '已同步',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: kSub,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            : pendingAiCount > 0
+                                ? Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 6,
+                                        height: 6,
+                                        decoration: const BoxDecoration(
+                                          color: kAmberAccent,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        '待解析 $pendingAiCount',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: kSub,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : const SizedBox.shrink(),
                       ),
                     ),
                   ],
@@ -390,6 +411,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                     media: _media!,
                     entries: _entries,
                     profile: _profile,
+                    bodyTags: _bodyTags,
+                    onToggleBodyTag: _toggleBodyTag,
                     filterKind: _filterKind,
                     onFilterKindChanged: (k) => setState(() => _filterKind = k),
                     selectedDate: _timelineDate,

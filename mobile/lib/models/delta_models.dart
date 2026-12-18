@@ -15,6 +15,8 @@ abstract final class EntryStatuses {
   static const String pendingAi = 'pending_ai';
 }
 
+const List<String> kBodyStateTags = ['晚睡', '酸痛', '高钠', '储水'];
+
 class MealItem {
   final String name;
   final String? amount;
@@ -197,6 +199,7 @@ class UserProfile {
   final int sedentaryTdeeKcal;
   final double targetWeightJin;
   final int dailyCalorieBudget;
+  final double exerciseBonusRatio;
   final String preferences;
 
   const UserProfile({
@@ -207,10 +210,12 @@ class UserProfile {
     this.sedentaryTdeeKcal = 1900,
     this.targetWeightJin = 132.0,
     this.dailyCalorieBudget = 1900,
+    this.exerciseBonusRatio = 0.5,
     this.preferences = '工作日上下班骑行通勤约20km；中午吃食堂；晚餐15分钟快手菜；希望稳步减脂不掉代谢',
   });
 
   factory UserProfile.fromJson(Map<String, dynamic> json) {
+    final rawRatio = _toDouble(json['exerciseBonusRatio']) ?? 0.5;
     return UserProfile(
       gender: (json['gender'] ?? '男').toString(),
       age: _toInt(json['age'], fallback: 31),
@@ -219,6 +224,7 @@ class UserProfile {
       sedentaryTdeeKcal: _toInt(json['sedentaryTdeeKcal'], fallback: 1900),
       targetWeightJin: _toDouble(json['targetWeightJin']) ?? 132.0,
       dailyCalorieBudget: _toInt(json['dailyCalorieBudget'], fallback: 1900),
+      exerciseBonusRatio: rawRatio.clamp(0.0, 1.0).toDouble(),
       preferences: (json['preferences'] ?? '').toString(),
     );
   }
@@ -231,6 +237,7 @@ class UserProfile {
         'sedentaryTdeeKcal': sedentaryTdeeKcal,
         'targetWeightJin': targetWeightJin,
         'dailyCalorieBudget': dailyCalorieBudget,
+        'exerciseBonusRatio': exerciseBonusRatio,
         'preferences': preferences,
       };
 
@@ -242,6 +249,7 @@ class UserProfile {
     int? sedentaryTdeeKcal,
     double? targetWeightJin,
     int? dailyCalorieBudget,
+    double? exerciseBonusRatio,
     String? preferences,
   }) {
     return UserProfile(
@@ -252,6 +260,7 @@ class UserProfile {
       sedentaryTdeeKcal: sedentaryTdeeKcal ?? this.sedentaryTdeeKcal,
       targetWeightJin: targetWeightJin ?? this.targetWeightJin,
       dailyCalorieBudget: dailyCalorieBudget ?? this.dailyCalorieBudget,
+      exerciseBonusRatio: (exerciseBonusRatio ?? this.exerciseBonusRatio).clamp(0.0, 1.0).toDouble(),
       preferences: preferences ?? this.preferences,
     );
   }
@@ -265,6 +274,7 @@ class AiPreset {
   final String visionBaseUrl;
   final String visionModel;
   final String note;
+  final String apiKey;
 
   const AiPreset({
     required this.id,
@@ -274,6 +284,7 @@ class AiPreset {
     required this.visionBaseUrl,
     required this.visionModel,
     required this.note,
+    this.apiKey = '',
   });
 
   factory AiPreset.fromJson(Map<String, dynamic> json) {
@@ -285,6 +296,7 @@ class AiPreset {
       visionBaseUrl: (json['visionBaseUrl'] ?? '').toString(),
       visionModel: (json['visionModel'] ?? '').toString(),
       note: (json['note'] ?? '').toString(),
+      apiKey: (json['apiKey'] ?? '').toString(),
     );
   }
 
@@ -296,6 +308,7 @@ class AiPreset {
         'visionBaseUrl': visionBaseUrl,
         'visionModel': visionModel,
         'note': note,
+        if (apiKey.trim().isNotEmpty) 'apiKey': apiKey.trim(),
       };
 }
 
@@ -522,12 +535,26 @@ class WeightPoint {
   final double weightJin;
   final double? movingAvg7Jin;
   final String? note;
+  final List<String> bodyTags;
 
   const WeightPoint({
     required this.date,
     required this.weightJin,
     required this.movingAvg7Jin,
     this.note,
+    this.bodyTags = const [],
+  });
+}
+
+class WeeklySummary {
+  final double distanceKm;
+  final int? avgHr;
+  final double? maDeltaJin;
+
+  const WeeklySummary({
+    this.distanceKm = 0,
+    this.avgHr,
+    this.maDeltaJin,
   });
 }
 
@@ -549,11 +576,13 @@ class TrendsSnapshot {
   final DailySummary today;
   final List<WeightPoint> weightPoints;
   final List<CalorieDay> calorieDays;
+  final WeeklySummary weeklySummary;
 
   const TrendsSnapshot({
     required this.today,
     required this.weightPoints,
     required this.calorieDays,
+    this.weeklySummary = const WeeklySummary(),
   });
 }
 
@@ -563,6 +592,8 @@ class ExportSnapshot {
   final List<EntryItem> entries;
   final List<EntryItem> trashEntries;
   final List<ChatMessageItem> messages;
+  final Map<String, List<String>> bodyTags;
+  final AiConfig? aiConfig;
 
   const ExportSnapshot({
     required this.exportedAt,
@@ -570,9 +601,26 @@ class ExportSnapshot {
     required this.entries,
     required this.trashEntries,
     required this.messages,
+    this.bodyTags = const {},
+    this.aiConfig,
   });
 
   factory ExportSnapshot.fromJson(Map<String, dynamic> json) {
+    final parsedTags = <String, List<String>>{};
+    final rawTags = json['bodyTags'];
+    if (rawTags is Map) {
+      for (final entry in rawTags.entries) {
+        final date = entry.key.toString().trim();
+        if (date.isEmpty || entry.value is! List) continue;
+        final tags = (entry.value as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList();
+        if (tags.isNotEmpty) parsedTags[date] = tags;
+      }
+    }
+
     return ExportSnapshot(
       exportedAt: (json['exportedAt'] ?? '').toString(),
       profile: json['profile'] is Map
@@ -590,6 +638,10 @@ class ExportSnapshot {
           .whereType<Map>()
           .map((e) => ChatMessageItem.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
+      bodyTags: parsedTags,
+      aiConfig: json['aiConfig'] is Map
+          ? AiConfig.fromJson(Map<String, dynamic>.from(json['aiConfig'] as Map))
+          : null,
     );
   }
 
@@ -599,6 +651,8 @@ class ExportSnapshot {
         'entries': entries.map((e) => e.toExportJson()).toList(),
         'trashEntries': trashEntries.map((e) => e.toExportJson()).toList(),
         'messages': messages.map((m) => m.toExportJson()).toList(),
+        if (bodyTags.isNotEmpty) 'bodyTags': bodyTags,
+        if (aiConfig != null) 'aiConfig': aiConfig!.toJson(),
       };
 }
 
@@ -610,6 +664,8 @@ class ImportResult {
   final int importedMediaFiles;
   final int skippedDuplicates;
   final bool profileRestored;
+  final bool aiConfigImported;
+  final int importedAiProviders;
 
   const ImportResult({
     required this.mode,
@@ -619,6 +675,8 @@ class ImportResult {
     required this.importedMediaFiles,
     required this.skippedDuplicates,
     required this.profileRestored,
+    this.aiConfigImported = false,
+    this.importedAiProviders = 0,
   });
 }
 

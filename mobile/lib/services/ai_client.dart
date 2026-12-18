@@ -45,6 +45,68 @@ class AiParseResult {
 class AiClient {
   AiClient._();
 
+  static Future<({int latencyMs, String detail})> testConnection({
+    required String baseUrl,
+    required String apiKey,
+    required String model,
+  }) async {
+    final cleanUrl = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final cleanKey = apiKey.trim();
+    final cleanModel = model.trim();
+    if (cleanUrl.isEmpty || (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+      throw const FormatException('请填写以 http:// 或 https:// 开头的 BaseURL');
+    }
+    if (cleanKey.isEmpty) {
+      throw const FormatException('请先填写 API Key');
+    }
+    if (cleanModel.isEmpty) {
+      throw const FormatException('请先填写模型 ID');
+    }
+
+    final endpoint = cleanUrl.toLowerCase().endsWith('/chat/completions')
+        ? cleanUrl
+        : '$cleanUrl/chat/completions';
+    final uri = Uri.tryParse(endpoint);
+    if (uri == null || uri.host.isEmpty) {
+      throw const FormatException('BaseURL 格式无效');
+    }
+
+    final sw = Stopwatch()..start();
+    final resp = await http
+        .post(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $cleanKey',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': cleanModel,
+            'messages': const [
+              {'role': 'user', 'content': 'ping'},
+            ],
+            'max_tokens': 1,
+            'temperature': 0,
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    sw.stop();
+
+    if (resp.statusCode == 401 || resp.statusCode == 403) {
+      throw Exception('鉴权失败 (${resp.statusCode})，请检查 API Key');
+    }
+    if (resp.statusCode == 404) {
+      throw Exception('端点或模型不存在 (404)');
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw Exception('请求失败 (${resp.statusCode})');
+    }
+
+    return (
+      latencyMs: sw.elapsedMilliseconds,
+      detail: '连接正常 · ${sw.elapsedMilliseconds} ms',
+    );
+  }
+
   static const String _sharedDomainRules = '''
 【营养与单位校准铁律（必须严格遵守）】
 1. 体重单位统一为“斤”（1 公斤 = 2 斤）。绝不能把“0.3 斤”写成“0.3 公斤”；做减法（如 140.5 - 132 = 8.5 斤）必须算准。

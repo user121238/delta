@@ -415,6 +415,58 @@ class AppDb {
   Future<void> saveSyncConfig(SyncConfig config) =>
       _setSetting('sync', jsonEncode(config.toJson()));
 
+  Future<Map<String, List<String>>> getAllBodyTags() async {
+    final raw = await _getSetting('body_tags');
+    if (raw == null || raw.trim().isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, List<String>>{};
+      for (final entry in decoded.entries) {
+        final date = entry.key.toString().trim();
+        if (date.isEmpty || entry.value is! List) continue;
+        final tags = (entry.value as List)
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toSet()
+            .toList();
+        if (tags.isNotEmpty) out[date] = tags;
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveAllBodyTags(Map<String, List<String>> tags) async {
+    final clean = <String, List<String>>{};
+    for (final entry in tags.entries) {
+      final date = entry.key.trim();
+      final list = entry.value.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
+      if (date.isNotEmpty && list.isNotEmpty) {
+        clean[date] = list;
+      }
+    }
+    await _setSetting('body_tags', jsonEncode(clean));
+  }
+
+  Future<List<String>> toggleBodyTag(String date, String tag) async {
+    final all = await getAllBodyTags();
+    final cur = List<String>.from(all[date] ?? const <String>[]);
+    if (cur.contains(tag)) {
+      cur.remove(tag);
+    } else {
+      cur.add(tag);
+    }
+    if (cur.isEmpty) {
+      all.remove(date);
+    } else {
+      all[date] = cur;
+    }
+    await saveAllBodyTags(all);
+    return cur;
+  }
+
   Future<String?> getLocalPinHash() => _getSetting('pin_hash');
 
   Future<void> saveLocalPin(String? pin) async {
@@ -434,6 +486,7 @@ class AppDb {
 
   Future<TrendsSnapshot> getTrends(String todayDate, {int days = 30}) async {
     final profile = await getProfile();
+    final allBodyTags = await getAllBodyTags();
     final todayParsed = DateTime.parse(todayDate);
     final fromParsed = todayParsed.subtract(Duration(days: days.clamp(7, 120)));
     final fromStr = _fmtDate(fromParsed);
@@ -476,6 +529,7 @@ class AppDb {
         weightJin: double.parse(weightRaw[i].jin.toStringAsFixed(2)),
         movingAvg7Jin: avg7,
         note: weightRaw[i].note,
+        bodyTags: allBodyTags[weightRaw[i].date] ?? const [],
       ));
     }
 
@@ -523,10 +577,51 @@ class AppDb {
     final draftCount = todayAll.where((e) => e.status == EntryStatuses.draft).length;
     final pendingAiCount = entries.where((e) => e.status == EntryStatuses.pendingAi).length;
 
-    final effectiveBudget = profile.dailyCalorieBudget + (todayBurn * 0.5).round();
+    final effectiveBudget =
+        profile.dailyCalorieBudget + (todayBurn * profile.exerciseBonusRatio).round();
     final todayWeight =
         weightRaw.where((w) => w.date == todayDate).map((w) => w.jin).firstOrNull;
     final latestWeight = weightPoints.isEmpty ? null : weightPoints.last;
+
+    // 7-day summary (rolling last 7 calendar days ending todayDate)
+    final weekStartStr = _fmtDate(todayParsed.subtract(const Duration(days: 6)));
+    var weekDistanceKm = 0.0;
+    var hrSum = 0;
+    var hrCount = 0;
+    for (final e in entries) {
+      if (e.kind == EntryKinds.workout &&
+          e.status == EntryStatuses.confirmed &&
+          e.occurredDate.compareTo(weekStartStr) >= 0 &&
+          e.occurredDate.compareTo(todayDate) <= 0) {
+        if (e.distanceKm != null && e.distanceKm! > 0) {
+          weekDistanceKm += e.distanceKm!;
+        }
+        if (e.avgHr != null && e.avgHr! > 0) {
+          hrSum += e.avgHr!;
+          hrCount++;
+        }
+      }
+    }
+    final weekMaPoints = weightPoints
+        .where(
+          (w) =>
+              w.movingAvg7Jin != null &&
+              w.date.compareTo(weekStartStr) >= 0 &&
+              w.date.compareTo(todayDate) <= 0,
+        )
+        .toList();
+    double? maDeltaJin;
+    if (weekMaPoints.length >= 2) {
+      maDeltaJin = double.parse(
+        (weekMaPoints.last.movingAvg7Jin! - weekMaPoints.first.movingAvg7Jin!).toStringAsFixed(1),
+      );
+    } else if (weightPoints.length >= 2 &&
+        weightPoints.last.movingAvg7Jin != null &&
+        weightPoints.first.movingAvg7Jin != null) {
+      maDeltaJin = double.parse(
+        (weightPoints.last.movingAvg7Jin! - weightPoints.first.movingAvg7Jin!).toStringAsFixed(1),
+      );
+    }
 
     return TrendsSnapshot(
       today: DailySummary(
@@ -546,6 +641,11 @@ class AppDb {
       ),
       weightPoints: weightPoints,
       calorieDays: calorieDays,
+      weeklySummary: WeeklySummary(
+        distanceKm: double.parse(weekDistanceKm.toStringAsFixed(1)),
+        avgHr: hrCount > 0 ? (hrSum / hrCount).round() : null,
+        maDeltaJin: maDeltaJin,
+      ),
     );
   }
 
@@ -565,11 +665,18 @@ class AppDb {
         .map((e) => e.summary)
         .toList();
 
+    final recentBodyTags = (await getAllBodyTags())
+        .entries
+        .where((e) => e.value.isNotEmpty)
+        .toList()
+      ..sort((a, b) => b.key.compareTo(a.key));
+
     final sb = StringBuffer();
     sb.writeln(
       '[用户画像] ${profile.gender}, ${profile.age}岁, ${profile.heightCm}cm, '
       'BMR ${profile.bmrKcal} kcal, 久坐TDEE ~${profile.sedentaryTdeeKcal} kcal, '
-      '目标体重 ${profile.targetWeightJin} 斤, 基础日摄入预算 ${profile.dailyCalorieBudget} kcal。'
+      '目标体重 ${profile.targetWeightJin} 斤, 基础日摄入预算 ${profile.dailyCalorieBudget} kcal, '
+      '运动折算系数 ${(profile.exerciseBonusRatio * 100).round()}%。'
       '偏好: ${profile.preferences}',
     );
     sb.writeln(
@@ -586,6 +693,13 @@ class AppDb {
       '[近期体重] $recentWeights'
       '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${trends.today.movingAvg7Jin} 斤)' : ''}',
     );
+    if (recentBodyTags.isNotEmpty) {
+      final tagSummary = recentBodyTags
+          .take(7)
+          .map((e) => '${e.key.length >= 10 ? e.key.substring(5) : e.key}:${e.value.join('/')}')
+          .join('; ');
+      sb.writeln('[近期身体状态标签] $tagSummary');
+    }
 
     if (yesterdayHighSodium || yesterdayWorkout.isNotEmpty) {
       sb.writeln(
@@ -617,11 +731,13 @@ class AppDb {
     return sb.toString();
   }
 
-  Future<ExportSnapshot> exportSnapshot() async {
+  Future<ExportSnapshot> exportSnapshot({bool includeAiConfig = false}) async {
     final profile = await getProfile();
     final entries = await getEntries(limit: 100000);
     final trash = await getDeletedEntries(limit: 100000);
     final messages = await getMessages(limit: 100000);
+    final bodyTags = await getAllBodyTags();
+    final aiConfig = includeAiConfig ? await getAiConfig() : null;
     final now = DateTime.now();
     final exportedAt = '${_fmtDate(now)}T${now.hour.toString().padLeft(2, '0')}:'
         '${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
@@ -632,6 +748,8 @@ class AppDb {
       entries: entries,
       trashEntries: trash,
       messages: messages,
+      bodyTags: bodyTags,
+      aiConfig: aiConfig,
     );
   }
 
@@ -650,6 +768,17 @@ class AppDb {
     if (replaceExisting || currentProfile == null || currentProfile.trim().isEmpty) {
       await saveProfile(snapshot.profile);
       profileRestored = true;
+    }
+
+    if (replaceExisting) {
+      await saveAllBodyTags(snapshot.bodyTags);
+    } else if (snapshot.bodyTags.isNotEmpty) {
+      final merged = await getAllBodyTags();
+      for (final entry in snapshot.bodyTags.entries) {
+        final combined = {...(merged[entry.key] ?? const <String>[]), ...entry.value}.toList();
+        if (combined.isNotEmpty) merged[entry.key] = combined;
+      }
+      await saveAllBodyTags(merged);
     }
 
     await db.transaction((txn) async {
@@ -756,6 +885,17 @@ class AppDb {
       }
     });
 
+    var aiConfigImported = false;
+    var importedAiProviders = 0;
+    if (snapshot.aiConfig != null) {
+      final aiRes = await _importAiConfig(
+        snapshot.aiConfig!,
+        replaceExisting: replaceExisting,
+      );
+      aiConfigImported = aiRes.imported;
+      importedAiProviders = aiRes.addedProviders;
+    }
+
     return ImportResult(
       mode: replaceExisting ? 'replace' : 'merge',
       importedEntries: importedEntries,
@@ -764,7 +904,194 @@ class AppDb {
       importedMediaFiles: importedMediaFiles,
       skippedDuplicates: skipped,
       profileRestored: profileRestored,
+      aiConfigImported: aiConfigImported,
+      importedAiProviders: importedAiProviders,
     );
+  }
+
+  Future<({bool imported, int addedProviders})> _importAiConfig(
+    AiConfig incoming, {
+    required bool replaceExisting,
+  }) async {
+    final local = await getAiConfig();
+    final localEmpty = local.apiKey.trim().isEmpty &&
+        local.providerKeys.isEmpty &&
+        local.customProviders.isEmpty;
+
+    if (replaceExisting || localEmpty) {
+      await saveAiConfig(incoming);
+      final count = incoming.customProviders.length +
+          (incoming.resolveRoute(false).apiKey.trim().isNotEmpty ? 1 : 0);
+      return (imported: true, addedProviders: count);
+    }
+
+    final mergedKeys = Map<String, String>.from(local.providerKeys);
+    final mergedCustom = List<AiPreset>.from(local.customProviders);
+
+    final usedTitles = <String>{
+      for (final p in kAiPresets)
+        if (!local.hiddenPresetIds.contains(p.id)) p.title.trim(),
+      for (final p in local.customProviders) p.title.trim(),
+    };
+
+    final localSignatures = <String>{
+      for (final p in local.customProviders)
+        '${AiConfig.normalizeEndpoint(p.baseUrl)}|${p.model.trim()}',
+      if (local.resolveRoute(false).apiKey.trim().isNotEmpty)
+        '${AiConfig.normalizeEndpoint(local.baseUrl)}|${local.model.trim()}',
+      for (final p in kAiPresets)
+        if (!local.hiddenPresetIds.contains(p.id) &&
+            (local.providerKeys[AiConfig.normalizeEndpoint(p.baseUrl)] ?? '')
+                .trim()
+                .isNotEmpty)
+          '${AiConfig.normalizeEndpoint(p.baseUrl)}|${p.model.trim()}',
+    };
+
+    String allocateTitle(String rawTitle, {required String signature}) {
+      final base = rawTitle.trim().isEmpty ? '导入配置' : rawTitle.trim();
+      final conflict = usedTitles.contains(base) || localSignatures.contains(signature);
+      if (!conflict) {
+        usedTitles.add(base);
+        return base;
+      }
+      var suffix = 2;
+      while (usedTitles.contains('$base $suffix')) {
+        suffix++;
+      }
+      final next = '$base $suffix';
+      usedTitles.add(next);
+      return next;
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    var seq = 0;
+    var addedProviders = 0;
+
+    for (final p in incoming.customProviders) {
+      final norm = AiConfig.normalizeEndpoint(p.baseUrl);
+      final key = p.apiKey.trim().isNotEmpty
+          ? p.apiKey.trim()
+          : (incoming.providerKeys[norm] ?? '').trim();
+      final sig = '$norm|${p.model.trim()}';
+      final title = allocateTitle(p.title, signature: sig);
+      mergedCustom.add(
+        AiPreset(
+          id: 'custom_import_${nowMs}_${seq++}',
+          title: title,
+          baseUrl: p.baseUrl,
+          model: p.model,
+          visionBaseUrl: p.visionBaseUrl,
+          visionModel: p.visionModel,
+          note: p.note.trim().isNotEmpty ? p.note : '导入配置',
+          apiKey: key,
+        ),
+      );
+      if (key.isNotEmpty) {
+        mergedKeys.putIfAbsent(norm, () => key);
+      }
+      localSignatures.add(sig);
+      addedProviders++;
+    }
+
+    final activeNorm = AiConfig.normalizeEndpoint(incoming.baseUrl);
+    final activeKey = incoming.resolveRoute(false).apiKey.trim();
+    final activeModel = incoming.model.trim();
+    final activeSig = '$activeNorm|$activeModel';
+    final alreadyInIncomingCustom = incoming.customProviders.any((p) {
+      final pNorm = AiConfig.normalizeEndpoint(p.baseUrl);
+      final pKey = p.apiKey.trim().isNotEmpty
+          ? p.apiKey.trim()
+          : (incoming.providerKeys[pNorm] ?? '').trim();
+      return pNorm == activeNorm && p.model.trim() == activeModel && pKey == activeKey;
+    });
+
+    if (!alreadyInIncomingCustom && activeNorm.isNotEmpty && activeModel.isNotEmpty && activeKey.isNotEmpty) {
+      final matchingDefault = kAiPresets
+          .where((p) =>
+              AiConfig.normalizeEndpoint(p.baseUrl) == activeNorm && p.model.trim() == activeModel)
+          .firstOrNull;
+      final existingKeyEmpty = (mergedKeys[activeNorm] ?? '').trim().isEmpty;
+
+      if (matchingDefault != null &&
+          !local.hiddenPresetIds.contains(matchingDefault.id) &&
+          existingKeyEmpty &&
+          !localSignatures.contains(activeSig)) {
+        mergedKeys[activeNorm] = activeKey;
+        localSignatures.add(activeSig);
+        addedProviders++;
+      } else {
+        final baseTitle = matchingDefault?.title ??
+            '${Uri.tryParse(incoming.baseUrl)?.host.isNotEmpty == true ? Uri.parse(incoming.baseUrl).host : '导入端点'} · $activeModel';
+        final title = allocateTitle(baseTitle, signature: activeSig);
+        mergedCustom.add(
+          AiPreset(
+            id: 'custom_import_${nowMs}_${seq++}',
+            title: title,
+            baseUrl: incoming.baseUrl.trim(),
+            model: activeModel,
+            visionBaseUrl: incoming.visionBaseUrl.trim(),
+            visionModel: incoming.visionModel.trim(),
+            note: '导入配置',
+            apiKey: activeKey,
+          ),
+        );
+        mergedKeys.putIfAbsent(activeNorm, () => activeKey);
+        localSignatures.add(activeSig);
+        addedProviders++;
+      }
+    }
+
+    for (final kv in incoming.providerKeys.entries) {
+      final norm = AiConfig.normalizeEndpoint(kv.key);
+      final key = kv.value.trim();
+      if (norm.isEmpty || key.isEmpty) continue;
+      if ((mergedKeys[norm] ?? '').trim().isEmpty) {
+        mergedKeys[norm] = key;
+        addedProviders++;
+        continue;
+      }
+      final alreadyCaptured = mergedCustom.any(
+            (p) => AiConfig.normalizeEndpoint(p.baseUrl) == norm && p.apiKey.trim() == key,
+          ) ||
+          mergedKeys[norm] == key;
+      if (alreadyCaptured) continue;
+
+      final matchingDefault =
+          kAiPresets.where((p) => AiConfig.normalizeEndpoint(p.baseUrl) == norm).firstOrNull;
+      if (matchingDefault != null) {
+        final sig = '$norm|${matchingDefault.model}';
+        final title = allocateTitle(matchingDefault.title, signature: sig);
+        mergedCustom.add(
+          AiPreset(
+            id: 'custom_import_${nowMs}_${seq++}',
+            title: title,
+            baseUrl: matchingDefault.baseUrl,
+            model: matchingDefault.model,
+            visionBaseUrl: matchingDefault.visionBaseUrl,
+            visionModel: matchingDefault.visionModel,
+            note: '导入配置',
+            apiKey: key,
+          ),
+        );
+        localSignatures.add(sig);
+        addedProviders++;
+      }
+    }
+
+    await saveAiConfig(
+      AiConfig(
+        baseUrl: local.baseUrl,
+        apiKey: local.apiKey,
+        model: local.model,
+        visionBaseUrl: local.visionBaseUrl,
+        visionApiKey: local.visionApiKey,
+        visionModel: local.visionModel,
+        providerKeys: mergedKeys,
+        customProviders: mergedCustom,
+        hiddenPresetIds: local.hiddenPresetIds,
+      ),
+    );
+    return (imported: true, addedProviders: addedProviders);
   }
 
   Future<String?> _getSetting(String key) async {

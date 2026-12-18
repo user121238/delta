@@ -68,8 +68,10 @@ class _TrendsPageState extends State<TrendsPage> {
 
     final latestWeightJin =
         weightPoints.isNotEmpty ? weightPoints.last.weightJin : today.weightJin;
-    final double? gapJin =
-        latestWeightJin != null ? (widget.targetWeightJin - latestWeightJin) : null;
+    final double? diffFromTarget =
+        latestWeightJin != null ? (latestWeightJin - widget.targetWeightJin) : null;
+    final bool goalReached = diffFromTarget != null && diffFromTarget <= 0;
+    final weekly = widget.trends.weeklySummary;
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 24),
@@ -196,6 +198,8 @@ class _TrendsPageState extends State<TrendsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              _weeklySummaryBand(weekly),
+              const SizedBox(height: 16),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -219,19 +223,23 @@ class _TrendsPageState extends State<TrendsPage> {
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      if (gapJin != null)
+                      if (diffFromTarget != null)
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(
-                            color: kEmeraldAccent.withValues(alpha: 0.10),
+                            color: goalReached
+                                ? kEmeraldAccent
+                                : kEmeraldAccent.withValues(alpha: 0.10),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            '距目标 ${gapJin <= 0 ? gapJin.toStringAsFixed(1) : '+${gapJin.toStringAsFixed(1)}'} 斤',
-                            style: const TextStyle(
+                            goalReached
+                                ? '已达标'
+                                : '距目标 -${diffFromTarget.toStringAsFixed(1)} 斤',
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: kEmeraldAccent,
+                              color: goalReached ? Colors.white : kEmeraldAccent,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
@@ -265,25 +273,48 @@ class _TrendsPageState extends State<TrendsPage> {
                 )
               else ...[
                 if (activeWeight != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: kInk,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '${activeWeight.date.substring(5)} · 晨重 ${activeWeight.weightJin.toStringAsFixed(1)}'
-                        '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${activeWeight.movingAvg7Jin!.toStringAsFixed(2)}' : ''}',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white,
-                          fontFeatures: kTabularFigures,
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: kInk,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${activeWeight.date.substring(5)} · 晨重 ${activeWeight.weightJin.toStringAsFixed(1)}'
+                            '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${activeWeight.movingAvg7Jin!.toStringAsFixed(2)}' : ''}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: Colors.white,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
                         ),
-                      ),
+                        for (final tag in activeWeight.bodyTags)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: kSurface,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: kHairline),
+                            ),
+                            child: Text(
+                              tag,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w500,
+                                color: kSub,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 LayoutBuilder(
@@ -419,6 +450,75 @@ class _TrendsPageState extends State<TrendsPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _weeklySummaryBand(WeeklySummary weekly) {
+    final ma = weekly.maDeltaJin;
+    final maText = ma == null
+        ? '--'
+        : '${ma <= 0 ? '↓' : '↑'}${ma.abs().toStringAsFixed(1)} 斤';
+    final maColor = ma == null ? kMuted : (ma <= 0 ? kEmeraldAccent : kAmberAccent);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _summaryCell(
+              label: '7日距离',
+              value: '${weekly.distanceKm.toStringAsFixed(1)} km',
+              valueColor: kInk,
+            ),
+          ),
+          Container(width: 1, height: 14, color: kHairline),
+          Expanded(
+            child: _summaryCell(
+              label: '均心率',
+              value: weekly.avgHr != null ? '${weekly.avgHr}' : '--',
+              valueColor: kCobaltAccent,
+            ),
+          ),
+          Container(width: 1, height: 14, color: kHairline),
+          Expanded(
+            child: _summaryCell(
+              label: '7日均重',
+              value: maText,
+              valueColor: maColor,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _summaryCell({
+    required String label,
+    required String value,
+    required Color valueColor,
+  }) {
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+          const SizedBox(width: 5),
+          Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: valueColor,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ],
+      ),
     );
   }
 

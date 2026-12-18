@@ -11,8 +11,12 @@ import 'media_store.dart';
 class BackupService {
   BackupService._();
 
-  static Future<Uint8List> exportZipBytes(AppDb db, MediaStore media) async {
-    final snapshot = await db.exportSnapshot();
+  static Future<Uint8List> exportZipBytes(
+    AppDb db,
+    MediaStore media, {
+    bool includeAiConfig = false,
+  }) async {
+    final snapshot = await db.exportSnapshot(includeAiConfig: includeAiConfig);
     final jsonText = const JsonEncoder.withIndent('  ').convert(snapshot.toJson());
 
     final archive = Archive()

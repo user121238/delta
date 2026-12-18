@@ -37,6 +37,8 @@ class TimelinePage extends StatefulWidget {
   final MediaStore media;
   final List<EntryItem> entries;
   final UserProfile profile;
+  final Map<String, List<String>> bodyTags;
+  final Future<void> Function(String date, String tag)? onToggleBodyTag;
   final String filterKind;
   final ValueChanged<String> onFilterKindChanged;
   final String selectedDate;
@@ -57,6 +59,8 @@ class TimelinePage extends StatefulWidget {
     required this.media,
     required this.entries,
     required this.profile,
+    this.bodyTags = const {},
+    this.onToggleBodyTag,
     required this.filterKind,
     required this.onFilterKindChanged,
     required this.selectedDate,
@@ -91,6 +95,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   Map<String, _DayRollup> _rollups = const {};
   List<String> _weightDatesAsc = const [];
   List<String> _navigableDates = const [];
+  Map<String, List<String>> _localBodyTags = {};
 
   bool _syncingWeekPage = false;
   bool _syncingDayPage = false;
@@ -163,6 +168,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
+    _localBodyTags = Map<String, List<String>>.from(widget.bodyTags);
     _rebuildRollupCache();
     final activeDate =
         widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
@@ -183,6 +189,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   @override
   void didUpdateWidget(covariant TimelinePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(widget.bodyTags, oldWidget.bodyTags)) {
+      _localBodyTags = Map<String, List<String>>.from(widget.bodyTags);
+    }
     final entriesChanged = !identical(widget.entries, oldWidget.entries);
     if (entriesChanged) {
       _rebuildRollupCache();
@@ -472,7 +481,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
                   // 2. Real 1:1 Finger-Following Day PageView (only dates with data + today)
                   SizedBox(
-                    height: 216,
+                    height: 260,
                     child: PageView.builder(
                       controller: _dayPageCtrl,
                       itemCount: _navigableDates.length,
@@ -770,37 +779,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               ),
             ),
           ],
-          const SizedBox(width: 8),
-          InkWell(
-            onTap: () => widget.onToggleMonthCalendar(null),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.monthCalendarOpen ? '收起' : '月历',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: kSub,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  AnimatedRotation(
-                    turns: widget.monthCalendarOpen ? 0.5 : 0.0,
-                    duration: const Duration(milliseconds: 200),
-                    child: const Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      size: 16,
-                      color: kSub,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -1438,6 +1416,56 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     );
   }
 
+  Future<void> _handleToggleBodyTag(String dateKey, String tag) async {
+    HapticFeedback.selectionClick();
+    final cur = List<String>.from(_localBodyTags[dateKey] ?? const <String>[]);
+    if (cur.contains(tag)) {
+      cur.remove(tag);
+    } else {
+      cur.add(tag);
+    }
+    setState(() {
+      if (cur.isEmpty) {
+        _localBodyTags.remove(dateKey);
+      } else {
+        _localBodyTags[dateKey] = cur;
+      }
+    });
+    if (widget.onToggleBodyTag != null) {
+      await widget.onToggleBodyTag!(dateKey, tag);
+    } else {
+      await widget.db.toggleBodyTag(dateKey, tag);
+    }
+  }
+
+  Widget _bodyStateChip({
+    required String tag,
+    required bool active,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: active ? kInk : kCanvas,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: active ? kInk : kHairline),
+        ),
+        child: Text(
+          tag,
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.15,
+            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+            color: active ? Colors.white : kSub,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildHeroBand({
     required String activeDateKey,
     required _DayRollup rollup,
@@ -1445,11 +1473,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     required double? displayDelta,
     required String today,
   }) {
-    final effBudget = widget.profile.dailyCalorieBudget + (rollup.burnKcal * 0.5).round();
+    final effBudget =
+        widget.profile.dailyCalorieBudget + (rollup.burnKcal * widget.profile.exerciseBonusRatio).round();
     final remaining = effBudget - rollup.intakeKcal;
     final denom = effBudget > 0 ? effBudget : 1900;
     final intakePct = (rollup.intakeKcal / denom).clamp(0.0, 0.85);
     final burnPct = (rollup.burnKcal / denom).clamp(0.0, (1.0 - intakePct).clamp(0.0, 1.0));
+    final dayTags = _localBodyTags[activeDateKey] ?? const <String>[];
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
@@ -1681,6 +1711,39 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                 ),
               );
             },
+          ),
+
+          // Lightweight Body-State Micro Tags
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.only(top: 10),
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: kHairline, width: 0.7)),
+            ),
+            child: Row(
+              children: [
+                const Text('状态', style: TextStyle(fontSize: 12, color: kMuted)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < kBodyStateTags.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          _bodyStateChip(
+                            tag: kBodyStateTags[i],
+                            active: dayTags.contains(kBodyStateTags[i]),
+                            onTap: () => _handleToggleBodyTag(activeDateKey, kBodyStateTags[i]),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -2414,41 +2477,114 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                               ),
                             ),
                             if (pickedImages.isNotEmpty) ...[
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 12),
                               SizedBox(
-                                height: 58,
+                                height: 70,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
-                                  itemCount: pickedImages.length,
-                                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                                  itemBuilder: (_, idx) => Stack(
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(10),
-                                        child: Image.file(
-                                          pickedImages[idx],
-                                          width: 56,
-                                          height: 56,
-                                          fit: BoxFit.cover,
-                                        ),
-                                      ),
-                                      Positioned(
-                                        right: 2,
-                                        top: 2,
-                                        child: InkWell(
-                                          onTap: () => setSheetState(() => pickedImages.removeAt(idx)),
-                                          child: Container(
-                                            padding: const EdgeInsets.all(2),
-                                            decoration: const BoxDecoration(
-                                              color: kInk,
-                                              shape: BoxShape.circle,
-                                            ),
-                                            child: const Icon(Icons.close, size: 11, color: Colors.white),
+                                  itemCount: pickedImages.length < 9
+                                      ? pickedImages.length + 1
+                                      : pickedImages.length,
+                                  separatorBuilder: (_, _) => const SizedBox(width: 10),
+                                  itemBuilder: (_, idx) {
+                                    if (idx >= pickedImages.length) {
+                                      return InkWell(
+                                        onTap: sheetBusy ? null : () => pickFrom(camera: false),
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: Container(
+                                          width: 64,
+                                          height: 64,
+                                          margin: const EdgeInsets.only(top: 4),
+                                          decoration: BoxDecoration(
+                                            color: kSurface,
+                                            borderRadius: BorderRadius.circular(12),
+                                            border: Border.all(color: kHairline),
                                           ),
+                                          alignment: Alignment.center,
+                                          child: const Icon(Icons.add_rounded, size: 22, color: kMuted),
                                         ),
+                                      );
+                                    }
+                                    return SizedBox(
+                                      width: 68,
+                                      height: 68,
+                                      child: Stack(
+                                        clipBehavior: Clip.none,
+                                        children: [
+                                          Positioned(
+                                            left: 0,
+                                            top: 4,
+                                            child: Container(
+                                              decoration: BoxDecoration(
+                                                borderRadius: BorderRadius.circular(12),
+                                                border: Border.all(color: kHairline),
+                                              ),
+                                              child: ClipRRect(
+                                                borderRadius: BorderRadius.circular(11),
+                                                child: Image.file(
+                                                  pickedImages[idx],
+                                                  width: 64,
+                                                  height: 64,
+                                                  fit: BoxFit.cover,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            left: 4,
+                                            top: 8,
+                                            child: Container(
+                                              width: 18,
+                                              height: 18,
+                                              alignment: Alignment.center,
+                                              decoration: const BoxDecoration(
+                                                color: kInk,
+                                                shape: BoxShape.circle,
+                                              ),
+                                              child: Text(
+                                                '${idx + 1}',
+                                                style: const TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white,
+                                                  fontFeatures: kTabularFigures,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          Positioned(
+                                            right: 0,
+                                            top: 0,
+                                            child: InkWell(
+                                              onTap: () =>
+                                                  setSheetState(() => pickedImages.removeAt(idx)),
+                                              child: Container(
+                                                width: 20,
+                                                height: 20,
+                                                alignment: Alignment.center,
+                                                decoration: BoxDecoration(
+                                                  color: kSurface,
+                                                  shape: BoxShape.circle,
+                                                  border: Border.all(color: kHairline),
+                                                ),
+                                                child: const Icon(Icons.close_rounded,
+                                                    size: 12, color: kSub),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
-                                    ],
-                                  ),
+                                    );
+                                  },
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '已选 ${pickedImages.length} 张 · 提交将按序编号【图0】~【图${pickedImages.length - 1}】防串图（最多 9 张）',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: kMuted,
+                                  fontFeatures: kTabularFigures,
                                 ),
                               ),
                             ],

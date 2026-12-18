@@ -32,17 +32,23 @@ void main() {
       ),
       weightPoints: [
         WeightPoint(date: '2026-12-17', weightJin: 140.8, movingAvg7Jin: 140.8),
-        WeightPoint(date: '2026-12-18', weightJin: 140.5, movingAvg7Jin: 140.65),
+        WeightPoint(
+          date: '2026-12-18',
+          weightJin: 137.8,
+          movingAvg7Jin: 139.9,
+          bodyTags: ['晚睡', '酸痛'],
+        ),
       ],
       calorieDays: [
         CalorieDay(date: '2026-12-18', intakeKcal: 1032, workoutKcal: 405, budgetKcal: 1900),
       ],
+      weeklySummary: WeeklySummary(distanceKm: 75.3, avgHr: 141, maDeltaJin: -0.9),
     );
 
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: TrendsPage(trends: snapshot, targetWeightJin: 132, dailyBudgetKcal: 1900),
+          body: TrendsPage(trends: snapshot, targetWeightJin: 138, dailyBudgetKcal: 1900),
         ),
       ),
     );
@@ -51,6 +57,12 @@ void main() {
     expect(find.text('405'), findsOneWidget);
     expect(find.text('蛋白质'), findsOneWidget);
     expect(find.text('碳水化合物'), findsOneWidget);
+    expect(find.text('75.3 km'), findsOneWidget);
+    expect(find.text('141'), findsOneWidget);
+    expect(find.text('↓0.9 斤'), findsOneWidget);
+    expect(find.text('已达标'), findsOneWidget);
+    expect(find.text('晚睡'), findsOneWidget);
+    expect(find.text('酸痛'), findsOneWidget);
   });
 
   testWidgets(
@@ -155,7 +167,18 @@ void main() {
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-18');
 
-    // 0c. Flinging left on Hero today is blocked (no future swipe).
+    // 0c. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
+    await tester.tap(find.text('晚睡'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    final savedTags = await tester.runAsync(() => db.getAllBodyTags());
+    expect(savedTags?['2026-12-18'], contains('晚睡'));
+    final snapTxt = await tester.runAsync(() => db.buildDynamicContextSnapshot('2026-12-18'));
+    expect(snapTxt, contains('[近期身体状态标签]'));
+    expect(snapTxt, contains('晚睡'));
+
+    // 0d. Flinging left on Hero today is blocked (no future swipe).
     await tester.fling(find.text('空腹体重'), const Offset(-450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-18');
@@ -193,9 +216,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(filterKind, 'meal');
 
-    // 3. Open floating month calendar (replaces top bar, no second calendar below)
-    // and fling right from 5-row 2026-12 to 6-row 2026-11 without any overflow!
-    await tester.tap(find.text('月历'));
+    // 3. Route strip no longer renders redundant '月历' button; floating month calendar opens via header state
+    // and flings right from 5-row 2026-12 to 6-row 2026-11 without any overflow!
+    expect(find.text('月历'), findsNothing);
+    hostSetState(() => monthCalendarOpen = true);
     await tester.pumpAndSettle();
     expect(monthCalendarOpen, isTrue);
     expect(find.text('2026年12月'), findsOneWidget);
@@ -269,12 +293,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2,088 kcal'), findsOneWidget);
 
+    // Select exercise bonus ratio '100% 全吃回' via segmented control
+    await tester.tap(find.text('100% 全吃回'));
+    await tester.pumpAndSettle();
+    expect(find.text('100% 全吃回'), findsWidgets);
+
     await tester.tap(find.text('保存'));
     await tester.pump();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
     await tester.pumpAndSettle();
     expect(changedCount, 1);
     expect(find.text('个人目标与偏好已保存'), findsOneWidget);
+
+    final savedProfile = await tester.runAsync(() => db.getProfile());
+    expect(savedProfile?.exerciseBonusRatio, 1.0);
 
     // Pop back to Level 1 and confirm summary updated
     await tester.tap(find.byTooltip('返回'));
@@ -314,9 +346,14 @@ void main() {
     expect(savedAi?.apiKey, 'sk-custom-silicon-123');
     expect(savedAi?.customProviders.length, 1);
 
+    // Scroll back up so built-in presets are cleanly visible below AppBar
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+
     // Long-press a built-in default preset ('DeepSeek · Chat') -> confirm delete -> verify persistence + restore option
     final deepSeekRow = find.text('DeepSeek · Chat');
     await tester.ensureVisible(deepSeekRow);
+    await tester.pumpAndSettle();
     await tester.longPress(deepSeekRow);
     await tester.pumpAndSettle();
     expect(find.text('删除供应商？'), findsOneWidget);
@@ -331,6 +368,20 @@ void main() {
 
     final afterDel = await tester.runAsync(() => db.getAiConfig());
     expect(afterDel?.hiddenPresetIds, contains('deepseek-chat'));
+
+    // Test connection button validates empty Key cleanly without network calls
+    final testConnBtn = find.text('测试连接');
+    await tester.ensureVisible(testConnBtn);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(of: find.byType(ListView), matching: find.byType(TextField)).at(2),
+      '',
+    );
+    await tester.tap(testConnBtn);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 40)));
+    await tester.pumpAndSettle();
+    expect(find.text('连接失败 · 请先填写 API Key'), findsOneWidget);
 
     await tester.tap(find.byTooltip('返回'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));

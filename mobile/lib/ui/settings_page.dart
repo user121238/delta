@@ -10,6 +10,7 @@ import '../data/app_db.dart';
 import '../data/backup_service.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
+import '../services/ai_client.dart';
 import 'widgets/shared_widgets.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -559,6 +560,7 @@ class _PersonalGoalSubPageState extends State<_PersonalGoalSubPage> {
   late double _heightCm;
   late double _targetWeightJin;
   late int _dailyBudgetKcal;
+  late double _exerciseBonusRatio;
   late final TextEditingController _prefCtrl;
   bool _busy = false;
   String? _statusMsg;
@@ -569,6 +571,7 @@ class _PersonalGoalSubPageState extends State<_PersonalGoalSubPage> {
     _heightCm = widget.initialProfile.heightCm;
     _targetWeightJin = widget.initialProfile.targetWeightJin;
     _dailyBudgetKcal = widget.initialProfile.dailyCalorieBudget;
+    _exerciseBonusRatio = widget.initialProfile.exerciseBonusRatio;
     _prefCtrl = TextEditingController(text: widget.initialProfile.preferences);
   }
 
@@ -590,6 +593,7 @@ class _PersonalGoalSubPageState extends State<_PersonalGoalSubPage> {
           heightCm: _heightCm,
           targetWeightJin: _targetWeightJin,
           dailyCalorieBudget: _dailyBudgetKcal,
+          exerciseBonusRatio: _exerciseBonusRatio,
           preferences: _prefCtrl.text.trim(),
         ),
       );
@@ -687,6 +691,103 @@ class _PersonalGoalSubPageState extends State<_PersonalGoalSubPage> {
     );
   }
 
+  String _exerciseRatioLabel(double ratio) {
+    if (ratio <= 0.05) return '0% 不吃回';
+    if ((ratio - 0.5).abs() <= 0.05) return '50% 稳健';
+    if (ratio >= 0.95) return '100% 全吃回';
+    return '${(ratio * 100).round()}%';
+  }
+
+  Widget _exerciseRatioRow() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 13, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _iosIconTile(Icons.directions_bike_rounded, kEmeraldAccent),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text(
+                  '运动消耗折算额度',
+                  style: TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w500,
+                    color: kInk,
+                  ),
+                ),
+              ),
+              Text(
+                _exerciseRatioLabel(_exerciseBonusRatio),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: kCobaltAccent,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: kSurface,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                for (final opt in const [
+                  (0.0, '0% 不吃回'),
+                  (0.5, '50% 稳健'),
+                  (1.0, '100% 全吃回'),
+                ])
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _exerciseBonusRatio = opt.$1),
+                      borderRadius: BorderRadius.circular(8),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(vertical: 7),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: (_exerciseBonusRatio - opt.$1).abs() < 0.01
+                              ? kCanvas
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: (_exerciseBonusRatio - opt.$1).abs() < 0.01
+                              ? const [
+                                  BoxShadow(
+                                    color: Color(0x14000000),
+                                    blurRadius: 3,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Text(
+                          opt.$2,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: (_exerciseBonusRatio - opt.$1).abs() < 0.01
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: (_exerciseBonusRatio - opt.$1).abs() < 0.01 ? kInk : kSub,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -723,6 +824,8 @@ class _PersonalGoalSubPageState extends State<_PersonalGoalSubPage> {
                 valueText: '${formatCommaInt(_dailyBudgetKcal)} kcal',
                 onTap: _pickDailyBudget,
               ),
+              const Divider(height: 1, indent: 56, color: kHairline),
+              _exerciseRatioRow(),
             ],
           ),
           _groupHeader('AI 上下文偏好'),
@@ -791,6 +894,9 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
   bool _obscureApiKey = true;
   bool _visionExpanded = false;
   bool _busy = false;
+  bool _testingConn = false;
+  bool? _connOk;
+  String? _connMessage;
   String? _statusMsg;
 
   List<AiPreset> get _visibleDefaultPresets =>
@@ -837,16 +943,50 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     _stashCurrentKeys();
     final nextNorm = AiConfig.normalizeEndpoint(preset.baseUrl);
     final nextVNorm = AiConfig.normalizeEndpoint(preset.visionBaseUrl);
+    final nextKey =
+        preset.apiKey.trim().isNotEmpty ? preset.apiKey.trim() : (_providerKeys[nextNorm] ?? '');
 
     setState(() {
       _baseUrlCtrl.text = preset.baseUrl;
       _modelCtrl.text = preset.model;
-      _apiKeyCtrl.text = _providerKeys[nextNorm] ?? '';
+      _apiKeyCtrl.text = nextKey;
       _visionBaseUrlCtrl.text = preset.visionBaseUrl;
       _visionModelCtrl.text = preset.visionModel;
       _visionKeyCtrl.text = nextVNorm.isNotEmpty ? (_providerKeys[nextVNorm] ?? '') : '';
       if (preset.visionModel.isNotEmpty) _visionExpanded = true;
+      _connOk = null;
+      _connMessage = null;
     });
+  }
+
+  Future<void> _testConnection() async {
+    if (_testingConn || _busy) return;
+    setState(() {
+      _testingConn = true;
+      _connOk = null;
+      _connMessage = '正在检测端点与鉴权…';
+    });
+    try {
+      final res = await AiClient.testConnection(
+        baseUrl: _baseUrlCtrl.text,
+        apiKey: _apiKeyCtrl.text,
+        model: _modelCtrl.text,
+      );
+      if (!mounted) return;
+      setState(() {
+        _testingConn = false;
+        _connOk = true;
+        _connMessage = res.detail;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final clean = e.toString().replaceFirst(RegExp(r'^(Exception|FormatException):\s*'), '');
+      setState(() {
+        _testingConn = false;
+        _connOk = false;
+        _connMessage = '连接失败 · $clean';
+      });
+    }
   }
 
   String _shortPresetTitle(AiPreset preset) {
@@ -869,6 +1009,7 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     if (_isPresetActive(preset)) {
       return _apiKeyCtrl.text.trim().isNotEmpty;
     }
+    if (preset.apiKey.trim().isNotEmpty) return true;
     final norm = AiConfig.normalizeEndpoint(preset.baseUrl);
     return (_providerKeys[norm] ?? '').trim().isNotEmpty;
   }
@@ -880,16 +1021,37 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     });
     try {
       _stashCurrentKeys();
+      final activeNorm = AiConfig.normalizeEndpoint(_baseUrlCtrl.text);
+      final activeModel = _modelCtrl.text.trim();
+      final activeKey = _apiKeyCtrl.text.trim();
+      final updatedCustom = _customProviders.map((p) {
+        if (AiConfig.normalizeEndpoint(p.baseUrl) == activeNorm &&
+            p.model.trim() == activeModel &&
+            activeKey.isNotEmpty) {
+          return AiPreset(
+            id: p.id,
+            title: p.title,
+            baseUrl: p.baseUrl,
+            model: p.model,
+            visionBaseUrl: p.visionBaseUrl,
+            visionModel: p.visionModel,
+            note: p.note,
+            apiKey: activeKey,
+          );
+        }
+        return p;
+      }).toList();
+      _customProviders = updatedCustom;
       await widget.db.saveAiConfig(
         AiConfig(
           baseUrl: _baseUrlCtrl.text.trim(),
-          apiKey: _apiKeyCtrl.text.trim(),
-          model: _modelCtrl.text.trim(),
+          apiKey: activeKey,
+          model: activeModel,
           visionBaseUrl: _visionBaseUrlCtrl.text.trim(),
           visionApiKey: _visionKeyCtrl.text.trim(),
           visionModel: _visionModelCtrl.text.trim(),
           providerKeys: Map<String, String>.from(_providerKeys),
-          customProviders: List<AiPreset>.from(_customProviders),
+          customProviders: List<AiPreset>.from(updatedCustom),
           hiddenPresetIds: List<String>.from(_hiddenPresetIds),
         ),
       );
@@ -908,7 +1070,9 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     final modelCtrl = TextEditingController(text: existing?.model ?? '');
     final existingNorm = existing != null ? AiConfig.normalizeEndpoint(existing.baseUrl) : '';
     final keyCtrl = TextEditingController(
-      text: existingNorm.isNotEmpty ? (_providerKeys[existingNorm] ?? '') : '',
+      text: existing != null && existing.apiKey.trim().isNotEmpty
+          ? existing.apiKey
+          : (existingNorm.isNotEmpty ? (_providerKeys[existingNorm] ?? '') : ''),
     );
     final visionModelCtrl = TextEditingController(text: existing?.visionModel ?? '');
 
@@ -1049,6 +1213,7 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
                             visionBaseUrl: vModel.isNotEmpty ? url : '',
                             visionModel: vModel,
                             note: '自定义供应商',
+                            apiKey: key,
                           ),
                         );
                       },
@@ -1135,7 +1300,8 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
           final nextVNorm = AiConfig.normalizeEndpoint(next.visionBaseUrl);
           _baseUrlCtrl.text = next.baseUrl;
           _modelCtrl.text = next.model;
-          _apiKeyCtrl.text = _providerKeys[nextNorm] ?? '';
+          _apiKeyCtrl.text =
+              next.apiKey.trim().isNotEmpty ? next.apiKey.trim() : (_providerKeys[nextNorm] ?? '');
           _visionBaseUrlCtrl.text = next.visionBaseUrl;
           _visionModelCtrl.text = next.visionModel;
           _visionKeyCtrl.text = nextVNorm.isNotEmpty ? (_providerKeys[nextVNorm] ?? '') : '';
@@ -1407,6 +1573,56 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
                   ],
                 ),
               ),
+              const Divider(height: 1, indent: 16, color: kHairline),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _testingConn
+                            ? kAmberAccent
+                            : _connOk == null
+                                ? kMuted
+                                : (_connOk! ? kEmeraldAccent : kDanger),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _connMessage ?? '尚未测试连通性',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: _connOk == false ? kDanger : kSub,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      onPressed: (_testingConn || _busy) ? null : _testConnection,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kInk,
+                        side: const BorderSide(color: kHairline),
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: Text(
+                        _testingConn ? '测试中…' : '测试连接',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
 
@@ -1588,14 +1804,100 @@ class _DataSyncBackupSubPageState extends State<_DataSyncBackupSubPage> {
     }
   }
 
-  Future<void> _exportZip() async {
+  Future<void> _openExportModeSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                '导出离线备份 (.zip)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kInk),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '可按需决定是否在备份中打包 AI 供应商与 API Key',
+                style: TextStyle(fontSize: 12, color: kSub),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _exportZip(includeAiConfig: false);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kInk,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    '仅导出记录与图片（不含 AI 密钥）',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _exportZip(includeAiConfig: true);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kInk,
+                    side: const BorderSide(color: kHairline),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    '含 AI 配置与密钥一并导出',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportZip({required bool includeAiConfig}) async {
     setState(() {
       _busy = true;
       _statusIsError = false;
-      _statusMsg = '正在打包完整备份（含图片）…';
+      _statusMsg = includeAiConfig
+          ? '正在打包完整备份（含图片与 AI 配置）…'
+          : '正在打包离线备份（含图片，不含 AI 密钥）…';
     });
     try {
-      final zipBytes = await BackupService.exportZipBytes(widget.db, widget.media);
+      final zipBytes = await BackupService.exportZipBytes(
+        widget.db,
+        widget.media,
+        includeAiConfig: includeAiConfig,
+      );
       final tempDir = await getTemporaryDirectory();
       final name = 'delta-backup-${localTodayIso().replaceAll('-', '')}.zip';
       final outFile = File(p.join(tempDir.path, name));
@@ -1739,8 +2041,11 @@ class _DataSyncBackupSubPageState extends State<_DataSyncBackupSubPage> {
       );
       widget.onDataChanged();
       if (mounted) {
+        final aiMsg = res.aiConfigImported
+            ? '，含 AI 配置（新增 ${res.importedAiProviders} 项）'
+            : '';
         setState(() => _statusMsg =
-            '导入完成：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图'
+            '导入完成：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图$aiMsg'
             '${res.skippedDuplicates > 0 ? '（跳过重复 ${res.skippedDuplicates} 条）' : ''}');
       }
     } catch (e) {
@@ -1922,7 +2227,7 @@ class _DataSyncBackupSubPageState extends State<_DataSyncBackupSubPage> {
               _navRow(
                 title: '导出 .zip 离线备份',
                 trailing: const Icon(Icons.download_outlined, size: 18, color: kMuted),
-                onTap: _busy ? null : _exportZip,
+                onTap: _busy ? null : _openExportModeSheet,
               ),
               const Divider(height: 1, indent: 16, color: kHairline),
               _navRow(
