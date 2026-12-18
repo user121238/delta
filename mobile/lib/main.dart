@@ -178,47 +178,47 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
 
     return Scaffold(
       backgroundColor: kPaper,
-      appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(62),
-        child: Container(
-          color: kPaper,
-          child: SafeArea(
-            bottom: false,
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  child: Row(
+      body: SafeArea(
+        bottom: false,
+        child: Column(
+          children: [
+            Container(
+              color: kPaper,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                children: [
+                  Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: kInk,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Δ',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 30,
-                        height: 30,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: kInk,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Text(
-                          'Δ',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('Delta · 轻迹',
-                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: kInk)),
-                          Text('离线可用 · 记下三餐与风',
-                              style: TextStyle(fontSize: 10, color: kMuted)),
-                        ],
-                      ),
-                      const Spacer(),
-                      Container(
+                      Text('Delta · 轻迹',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: kInk)),
+                      Text('离线可用 · 记下三餐与风',
+                          style: TextStyle(fontSize: 10, color: kMuted)),
+                    ],
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(
                           color: Colors.white,
@@ -227,42 +227,42 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                         ),
                         child: Text(
                           '$intake/$budget · 燃$burn · ${weight != null ? '$weight斤' : '--'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: kInk),
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      IconButton(
-                        onPressed: () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => SettingsPage(
-                                db: _db!,
-                                media: _media!,
-                                onChanged: () => _reloadAll(),
-                                onLockNow: () => setState(() => _pinLocked = true),
-                              ),
-                            ),
-                          );
-                        },
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                        icon: const Icon(Icons.settings_outlined, size: 20, color: kInk),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 2,
-                  backgroundColor: kBorder,
-                  color: over ? const Color(0xFFE11D48) : kInk,
-                ),
-              ],
+                  const SizedBox(width: 6),
+                  IconButton(
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => SettingsPage(
+                            db: _db!,
+                            media: _media!,
+                            onChanged: () => _reloadAll(),
+                            onLockNow: () => setState(() => _pinLocked = true),
+                          ),
+                        ),
+                      );
+                    },
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                    icon: const Icon(Icons.settings_outlined, size: 20, color: kInk),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ),
-      ),
-      body: IndexedStack(
+            LinearProgressIndicator(
+              value: progress,
+              minHeight: 2,
+              backgroundColor: kBorder,
+              color: over ? const Color(0xFFE11D48) : kInk,
+            ),
+            Expanded(
+              child: IndexedStack(
         index: _tabIndex,
         children: [
           TimelinePage(
@@ -310,6 +310,10 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
             onJumpToEntry: _jumpToEntry,
           ),
         ],
+      ),
+            ),
+          ],
+        ),
       ),
       bottomNavigationBar: NavigationBar(
         backgroundColor: Colors.white,
