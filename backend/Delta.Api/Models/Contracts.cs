@@ -54,7 +54,8 @@ public sealed record UpdateEntryRequest(
     string? Summary = null,
     JsonElement? Payload = null,
     string? AiComment = null,
-    string? Status = null);
+    string? Status = null,
+    List<string>? MediaUrls = null);
 
 public sealed record RecalculateEntryRequest(
     string? Hint = null,
@@ -87,6 +88,13 @@ public sealed record UserProfileDto(
     int DailyCalorieBudget,
     string Preferences);
 
+public sealed record AuthStatusResponse(
+    bool PinRequired,
+    bool Authenticated);
+
+public sealed record AuthLoginRequest(
+    string Pin);
+
 public sealed record AiConfigView(
     string BaseUrl,
     string ApiKeyMasked,
@@ -95,7 +103,11 @@ public sealed record AiConfigView(
     string VisionBaseUrl,
     string VisionApiKeyMasked,
     bool HasVisionApiKey,
-    string VisionModel);
+    string VisionModel,
+    string PrimarySource = "none",
+    string VisionSource = "none",
+    bool HasDbOverride = false,
+    Dictionary<string, string>? SavedKeysMasked = null);
 
 public sealed record AiConfigUpdate(
     string? BaseUrl,
@@ -143,3 +155,20 @@ public sealed record TrendsResponse(
     DailySummaryDto Today,
     List<WeightPointDto> WeightPoints,
     List<CalorieDayDto> CalorieDays);
+
+public sealed record ExportSnapshotDto(
+    string ExportedAt,
+    UserProfileDto Profile,
+    List<EntryDto> Entries,
+    List<EntryDto> TrashEntries,
+    List<ChatMessageDto> Messages);
+
+public sealed record ImportResultResponse(
+    string Mode,
+    int ImportedEntries,
+    int ImportedTrash,
+    int ImportedMessages,
+    int ImportedMediaFiles,
+    int SkippedDuplicates,
+    bool ProfileRestored,
+    string? PreImportBackupFile = null);

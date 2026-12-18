@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Camera, Loader2, Send, Sparkles, X } from 'lucide-react';
-import { compressImageToDataUrl, formatUnknownError, localOffsetDateIso, localTodayIso, MAX_UPLOAD_IMAGES } from '../api';
+import { compressImageFiles, formatUnknownError, localOffsetDateIso, localTodayIso, MAX_UPLOAD_IMAGES } from '../api';
 import type { EntryKind, EntryPayload } from '../types';
 
 interface Props {
@@ -25,6 +25,7 @@ export function ComposerBar({ onSubmitLog }: Props) {
   const [manualSubNum, setManualSubNum] = useState('');
   const [busy, setBusy] = useState(false);
   const [convertingImg, setConvertingImg] = useState(false);
+  const [progressText, setProgressText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -33,15 +34,13 @@ export function ComposerBar({ onSubmitLog }: Props) {
     setError(null);
     setConvertingImg(true);
     try {
-      const next: string[] = [];
-      for (const f of Array.from(files).slice(0, MAX_UPLOAD_IMAGES - images.length)) {
-        next.push(await compressImageToDataUrl(f, 1024, 0.8));
-      }
+      const next = await compressImageFiles(files, MAX_UPLOAD_IMAGES - images.length, setProgressText);
       setImages((prev) => [...prev, ...next].slice(0, MAX_UPLOAD_IMAGES));
     } catch (e) {
       setError(formatUnknownError(e, '图片处理失败'));
     } finally {
       setConvertingImg(false);
+      setProgressText(null);
       if (fileRef.current) fileRef.current.value = '';
     }
   }
@@ -54,6 +53,11 @@ export function ComposerBar({ onSubmitLog }: Props) {
     if (useAi) {
       if (!text.trim() && images.length === 0) return;
       setBusy(true);
+      setProgressText(
+        images.length > 0
+          ? `AI 正在识图（${images.length} 张）并拆解账本，多图约需 5–20 秒…`
+          : 'AI 正在解析并整理时间线…'
+      );
       try {
         await onSubmitLog({
           rawText: text.trim(),
@@ -67,6 +71,7 @@ export function ComposerBar({ onSubmitLog }: Props) {
         setError(err instanceof Error ? err.message : '提交失败');
       } finally {
         setBusy(false);
+        setProgressText(null);
       }
       return;
     }
@@ -297,6 +302,13 @@ export function ComposerBar({ onSubmitLog }: Props) {
           <span>{useAi ? '记录' : '保存'}</span>
         </button>
       </div>
+
+      {progressText ? (
+        <div className="mt-2 flex items-center gap-1.5 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-xs text-zinc-600">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-500" />
+          <span>{progressText}</span>
+        </div>
+      ) : null}
 
       {error ? (
         <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{error}</p>

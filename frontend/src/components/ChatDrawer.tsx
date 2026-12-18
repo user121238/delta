@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import {
   api,
-  compressImageToDataUrl,
+  compressImageFiles,
   formatDayHeading,
   formatUnknownError,
   localTodayIso,
@@ -24,18 +24,20 @@ import { MarkdownView } from './MarkdownView';
 
 interface Props {
   entries: EntryDto[];
+  refreshToken?: number;
   onEntriesCreated: () => Promise<void>;
   onConfirmEntry: (entry: EntryDto) => Promise<void>;
   onToggleHalve: (entry: EntryDto) => Promise<void>;
   onDeleteEntry: (id: number) => Promise<void>;
 }
 
-export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggleHalve, onDeleteEntry }: Props) {
+export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConfirmEntry, onToggleHalve, onDeleteEntry }: Props) {
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
   const [input, setInput] = useState('');
   const [images, setImages] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [convertingImg, setConvertingImg] = useState(false);
+  const [progressText, setProgressText] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<string>(() => localTodayIso());
@@ -78,7 +80,7 @@ export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggle
 
   useEffect(() => {
     void loadChat();
-  }, []);
+  }, [refreshToken]);
 
   async function loadChat() {
     try {
@@ -106,15 +108,13 @@ export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggle
     setError(null);
     setConvertingImg(true);
     try {
-      const next: string[] = [];
-      for (const f of Array.from(files).slice(0, MAX_UPLOAD_IMAGES - images.length)) {
-        next.push(await compressImageToDataUrl(f, 1024, 0.8));
-      }
+      const next = await compressImageFiles(files, MAX_UPLOAD_IMAGES - images.length, setProgressText);
       setImages((prev) => [...prev, ...next].slice(0, MAX_UPLOAD_IMAGES));
     } catch (e) {
       setError(formatUnknownError(e, '图片处理失败'));
     } finally {
       setConvertingImg(false);
+      setProgressText(null);
       if (fileRef.current) fileRef.current.value = '';
     }
   }
@@ -124,6 +124,11 @@ export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggle
     if (busy || (!input.trim() && images.length === 0)) return;
     setError(null);
     setBusy(true);
+    setProgressText(
+      images.length > 0
+        ? `AI 正在识图（${images.length} 张）并复盘…`
+        : 'AI 正在思考并结合近期账本回复…'
+    );
     try {
       const res = await api.sendChat(input.trim(), images);
       setMessages((prev) => [...prev, res.userMessage, res.assistantMessage]);
@@ -138,6 +143,7 @@ export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggle
       setError(err instanceof Error ? err.message : '发送失败');
     } finally {
       setBusy(false);
+      setProgressText(null);
     }
   }
 
@@ -204,7 +210,7 @@ export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggle
         </div>
       ) : null}
 
-      <div ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-3.5">
+      <div ref={listRef} className="thin-scrollbar flex-1 space-y-3 overflow-y-auto p-3.5">
         {messages.length === 0 ? (
           <div className="space-y-2 rounded-xl bg-zinc-50 p-3 text-xs text-zinc-500">
             <p className="font-medium text-zinc-700">你可以随时这样问：</p>
@@ -412,6 +418,13 @@ export function ChatDrawer({ entries, onEntriesCreated, onConfirmEntry, onToggle
                 </button>
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {progressText ? (
+          <div className="mb-1.5 flex items-center gap-1.5 rounded bg-zinc-50 px-2 py-1 text-[11px] text-zinc-600">
+            <Loader2 className="h-3 w-3 animate-spin text-zinc-500" />
+            <span>{progressText}</span>
           </div>
         ) : null}
 

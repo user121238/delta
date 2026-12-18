@@ -1,4 +1,5 @@
 import type {
+  AuthStatusResponse,
   ChatMessageDto,
   ChatReplyResponse,
   CreateLogResponse,
@@ -6,13 +7,21 @@ import type {
   EntryKind,
   EntryPayload,
   EntryStatus,
+  ImportResultResponse,
   SettingsViewResponse,
   TrendsResponse,
   UserProfileDto,
 } from './types';
 
+let authRequiredHandler: (() => void) | null = null;
+
+export function setAuthRequiredHandler(handler: (() => void) | null) {
+  authRequiredHandler = handler;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
+    credentials: 'same-origin',
     headers: {
       'Content-Type': 'application/json',
       ...(init?.headers ?? {}),
@@ -28,12 +37,32 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     } catch {
       // ignore non-json error
     }
+    if (res.status === 401 && url !== '/api/auth/login') {
+      authRequiredHandler?.();
+      msg = '需要输入访问密码解锁';
+    }
     throw new Error(msg);
   }
   return (await res.json()) as T;
 }
 
 export const api = {
+  getAuthStatus(): Promise<AuthStatusResponse> {
+    return request<AuthStatusResponse>('/api/auth/status');
+  },
+
+  login(pin: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    });
+  },
+
+  logout(): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/auth/logout', {
+      method: 'POST',
+    });
+  },
   getEntries(kind?: string): Promise<EntryDto[]> {
     const params = new URLSearchParams();
     if (kind && kind !== 'all') params.set('kind', kind);
@@ -139,7 +168,77 @@ export const api = {
       body: JSON.stringify(body),
     });
   },
+
+  resetAiSettings(): Promise<SettingsViewResponse> {
+    return request<SettingsViewResponse>('/api/settings/reset-ai', {
+      method: 'POST',
+    });
+  },
+
+  async downloadExport(): Promise<void> {
+    const res = await fetch('/api/export', { credentials: 'same-origin' });
+    if (!res.ok) {
+      if (res.status === 401) {
+        authRequiredHandler?.();
+        throw new Error('需要输入访问密码解锁');
+      }
+      throw new Error(`导出备份失败 (${res.status})`);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('Content-Disposition') || '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match?.[1] || `delta-backup-${localTodayIso()}.zip`;
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+
+  async importBackup(file: File, mode: 'merge' | 'replace'): Promise<ImportResultResponse> {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('mode', mode);
+    const res = await fetch('/api/import', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `导入失败 (${res.status})`;
+      try {
+        const data = (await res.json()) as { error?: string };
+        if (data?.error) msg = data.error;
+      } catch {
+        // ignore
+      }
+      if (res.status === 401) {
+        authRequiredHandler?.();
+        msg = '需要输入访问密码解锁';
+      }
+      throw new Error(msg);
+    }
+    return (await res.json()) as ImportResultResponse;
+  },
 };
+
+export async function compressImageFiles(
+  files: FileList,
+  remainingSlots: number,
+  onProgress?: (label: string) => void
+): Promise<string[]> {
+  const picked = Array.from(files).slice(0, Math.max(0, remainingSlots));
+  const next: string[] = [];
+  for (let i = 0; i < picked.length; i++) {
+    onProgress?.(`正在处理图片 ${i + 1}/${picked.length}…`);
+    next.push(await compressImageToDataUrl(picked[i], 1024, 0.8));
+  }
+  return next;
+}
 
 export const MAX_UPLOAD_IMAGES = 9;
 

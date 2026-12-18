@@ -18,26 +18,26 @@
 ```text
 v:\Code\Delta
 ├── backend/Delta.Api/
-│   ├── Program.cs                 # 入口、静态资源与全部 /api/* 路由、.env 加载
-│   ├── Data/DeltaDb.cs            # SQLite WAL 建表/迁移、账本聚合、趋势计算、动态上下文快照
-│   ├── Models/Contracts.cs        # 前后端 DTO 与配置模型
+│   ├── Program.cs                 # 入口、静态资源、PIN 门禁中间件、全量 .zip 备份导出及 /api/* 路由
+│   ├── Data/DeltaDb.cs            # SQLite WAL 建表/迁移、在线热备、账本聚合、趋势计算、动态上下文快照
+│   ├── Models/Contracts.cs        # 前后端 DTO 与配置/鉴权/导出模型
 │   └── Services/
-│       ├── AiClient.cs            # OpenAI 兼容客户端、双阶段识图 OCR、热量重算与复盘对话
+│       ├── AiClient.cs            # OpenAI 兼容客户端、双阶段识图 OCR、热量重算与复盘对话（含 occurred_time）
 │       └── MediaStore.cs          # /uploads/yyyyMM 媒体存储与 DataURL 转换
 ├── frontend/
-│   ├── index.html                 # 页面入口与图标声明
-│   ├── public/                    # favicon.svg / favicon.ico / apple-touch-icon.png / icon-192.png
+│   ├── index.html                 # 页面入口、站点图标与 PWA 元标签
+│   ├── public/                    # manifest.webmanifest / favicon.svg / favicon.ico / apple-touch-icon.png / icon-192.png
 │   └── src/
-│       ├── api.ts                 # API 客户端、9 图限制、HEIC 解码与 Canvas 压缩、日期工具
+│       ├── api.ts                 # API 客户端、PIN 401 处理、图片批压缩进度回调、HEIC 解码、备份导出
 │       ├── types.ts               # 前端类型定义
 │       └── components/
 │           ├── TopSummaryBar.tsx  # 吸顶顶栏（Delta 徽标、当日热量/消耗/体重概览、待确认提醒）
-│           ├── ComposerBar.tsx    # AI 智能入账 / 快捷纯手记、日期选择、多图上传（最多 9 张）
+│           ├── ComposerBar.tsx    # AI 智能入账（分阶段进度提示）/ 快捷纯手记、日期选择、多图上传（最多 9 张）
 │           ├── TimelineFeed.tsx   # 时间线卡片流、分类筛选、回收站、行内编辑/AI 重算、÷2 与二次确认删除
-│           ├── ChatDrawer.tsx     # AI 复盘对话（手机端全高卡片、按天分组、气泡 Markdown、关联草稿确认）
+│           ├── ChatDrawer.tsx     # AI 复盘对话（手机端全高卡片、按天分组、气泡 Markdown、关联草稿确认、细滚动条）
 │           ├── DateFilterBar.tsx  # 共享日历筛选条（今天 / 昨天 / 日历弹窗 / 全部）
 │           ├── TrendsPanel.tsx    # 今日宏量营养汇总、7 日体重移动均线图、14 日热量柱状图
-│           ├── SettingsModal.tsx  # 个人目标、AI 渠道预设（智谱免费组合 / DeepSeek 混合）配置
+│           ├── SettingsModal.tsx  # 个人目标、AI 渠道预设与 Key 来源识别/恢复默认、备份导出与锁定按钮
 │           └── MarkdownView.tsx   # 气泡 Markdown 渲染组件
 ├── scripts/
 │   └── package-arm64.ps1          # 本地编译前端 + dotnet publish linux-arm64 打包脚本
@@ -86,15 +86,16 @@ v:\Code\Delta
 ## 四、后续待完善清单（Roadmap）
 
 ### P0 · 数据安全与备份（优先落地）
-- [ ] **单用户访问门禁**：目前 `/api/*` 与 `/uploads/*` 在局域网 80 端口与 EasyTier 上无鉴权暴露。增加可选环境变量 `DELTA_ACCESS_PIN` + 轻量 Cookie/Token 校验（未配置时默认放行，兼容现有无密码调试习惯）。
-- [ ] **自动化热备与一键导出**：在 PBEM00 增加定时 `sqlite3 .backup` + `uploads/` 增量同步（通过 EasyTier 备份至主力机/NAS），并在后端提供 `/api/export` 导出完整压缩包或 JSON。
+- [x] **单用户访问门禁**：`DELTA_ACCESS_PIN` 环境变量控制，未配置时默认放行；配置后校验 `delta_auth` Cookie 或 `X-Delta-Pin` 请求头保护 `/api/*` 与 `/uploads/*`，前端提供 PIN 解锁界面与「锁定离开」入口。
+- [x] **一键导出与双向导入恢复**：后端 `GET /api/export` 通过 SQLite `BackupDatabase` 在线热备生成一致库文件，打包 `delta-backup.db` + `export.json` + 全部 `uploads/` 为 `.zip` 下载；`POST /api/import` 支持 `.zip` / `.json` / `.db` 双向导入（支持「增量合并去重」与「整库覆盖恢复」，覆盖前自动保留还原前快照），设置弹窗内置导入导出操作区。
+- [ ] **宿主机定时自动热备**：在 PBEM00 增加 cron 定时备份脚本并通过 EasyTier 同步至主力机/NAS（待宿主机上线后配置）。
 
 ### P1 · 移动端体验与 AI 精度
-- [ ] **PWA 主屏幕全屏支持**：补充 `frontend/public/manifest.webmanifest` 及 `apple-mobile-web-app-capable` 元标签，添加到手机主屏幕后隐藏浏览器地址栏。
-- [ ] **补记精准发生时间（`occurred_time`）**：目前跨天补记（如“昨天不到 12 点就睡了”）入库时 `occurred_at` 时间部分固定取当前 `DateTime.Now`，容易让昨天的卡片显示为当前时刻；改为允许 AI 输出可选 `HH:mm`，未提及再回退当前时间。
-- [ ] **窄屏滚动条与加载反馈**：收细或隐藏手机端聊天列表内部原生滚动条；多图（6–9 张）上传识别时展示分阶段进度（“压缩图片 → 识图解析 → 整理入账”），避免弱网或免费接口限流时误判卡死。
-- [ ] **API Key 来源提示**：在设置弹窗中明确区分“当前使用 `.env` 环境变量”与“数据库已覆盖 Key”，并提供一键恢复使用环境变量。
+- [x] **PWA 主屏幕全屏支持**：已补充 `frontend/public/manifest.webmanifest` 及 `apple-mobile-web-app-capable` 元标签，添加到手机主屏幕可全屏使用。
+- [x] **补记精准发生时间（`occurred_time`）**：AI 抽取支持可选 24 小时制 `occurred_time`（`HH:mm`），`Program.cs` 入库优先采用该时间，未提及再回退当前时刻。
+- [x] **窄屏滚动条与加载反馈**：为 `ChatDrawer` 消息区应用 `.thin-scrollbar` 细滚动条；`ComposerBar` 与 `ChatDrawer` 复用 `compressImageFiles` 展示图片处理进度与 AI 识图阶段提示。
+- [x] **API Key 来源提示与恢复默认**：`AiConfigView` 返回 `primarySource` / `visionSource` / `hasDbOverride`，设置弹窗标注来源（`.env` / 数据库覆盖）并提供 `POST /api/settings/reset-ai`（「恢复 .env 默认」）。
 
 ### P2 · 宿主机运维与长期稳定性
-- [ ] **验证手机整机重启自恢复**：确认 PBEM00 断电重启后 `/data/linux/exposed_ports.conf` 中的 `tcp 80` 规则是否由启动脚本自动重新下发（保障重启后局域网 `192.168.31.59` 仍可用）。
+- [ ] **部署新版 ARM64 产物并验证整机重启自恢复**：本地 `dist/pbem00-delta` 已重新打包完成；待 EasyTier/局域网连通 PBEM00 后同步升级（保留线上 `.env` 与 `data/`）并验证重启后 `tcp 80` 规则自恢复。
 - [ ] **资源水位观察**：持续使用数周后检查一次 `uploads/` 磁盘增长与 `docker stats` 内存表现，评估是否需要更激进的图片分辨率或旧图归档策略。

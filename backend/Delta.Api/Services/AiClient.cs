@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -23,12 +24,16 @@ public sealed partial class AiClient
         string Summary,
         string AiComment,
         JsonElement Payload,
-        List<int> MediaIndexes);
+        List<int> MediaIndexes,
+        string? OccurredTime = null,
+        long? ReplaceEntryId = null,
+        List<string>? MediaUrls = null);
 
     public sealed record AiParseResult(
         string Reply,
         List<ExtractedEntry> Entries,
-        List<long> RestoreIds);
+        List<long> RestoreIds,
+        List<long> DeleteIds);
 
     private const string SharedDomainRules = """
         【营养与单位校准铁律（必须严格遵守）】
@@ -47,14 +52,21 @@ public sealed partial class AiClient
     private const string SharedEntrySchema = """
         【entries 数组元素结构（每条独立事件拆成一个对象；多张图对应多餐/多次运动时必须拆分，不能全塞进同一条）】
         {
+          "replace_entry_id": null,
           "occurred_date": "YYYY-MM-DD",
+          "occurred_time": "HH:mm",
           "kind": "meal | workout | weight | note",
           "summary": "简短标题，如：早餐 · 2鸡蛋+玉米+牛奶 / 早高峰通勤骑行 / 晨重 140.5 斤",
           "ai_comment": "针对这一条的简短点评（1句话）",
           "media_indexes": [0],
+          "media_urls": [],
           "payload": { }
         }
-        说明：`media_indexes` 为该事件对应的图片编号数组（0 基，对应【图0】【图1】…）；不涉及图片的事件填 `[]`。
+        说明：
+        - `replace_entry_id`（可选整数）：仅当用户明确要更正、替换或给 `[最近日志]` 中已有某条 `#id` 补绑图片时填写该 `#id`（将直接更新原记录而非制造重复条目！）。新增记录时省略或填 `null`。
+        - `occurred_time` 为 24 小时制 `HH:mm`（可选）：仅当用户或图片明确提到具体发生时间点或早/中/晚时段（如“昨晚不到12点睡”填 `23:45`、“中午12点吃面”填 `12:00`、“早上7点半称重”填 `07:30`）时填写；未提及具体时间时省略或留空。
+        - `media_indexes` 为本轮新上传图片编号数组（0 基，对应【图0】【图1】…）；不涉及新图填 `[]`。
+        - `media_urls`（可选字符串数组）：仅当用户要求将之前对话里发过的图片（见历史消息 `[附带历史图片 ...: /uploads/...]`）补充绑定到记录时，填入对应的 `/uploads/...` 路径；平时留空 `[]`。
 
         【各 kind 的 payload 约定】
         - meal: { "meal_type": "breakfast|lunch|dinner|snack", "kcal": 410, "protein_g": 20, "carbs_g": 45, "fat_g": 12, "is_high_sodium": false, "items": [{"name":"食物名","amount":"分量","kcal":140}] }
@@ -141,17 +153,20 @@ public sealed partial class AiClient
 
             【职责】
             1. 结合动态状态快照，用简洁、直接的风格回答用户的饮食、运动、路线、作息或复盘问题。
-            2. **自动草稿铁律**：只要用户在本次消息中提到了任何**新的**饮食/餐食图片、运动/运动截图、体重数字（含提到的“昨天体重”）、或睡眠/酸痛状态，**必须**同步提取并放进 `entries` 数组生成待确认草稿，绝对不能只在 `reply` 里口头回复而不填 `entries`！
+            2. **结构化动作铁律（禁止只口头承诺）**：
+               - 只要用户在本轮上传了新图片，或提到了任何饮食/运动/体重/睡眠记录，**必须**同步放进 `entries` 生成草稿（禁止只回复不填 `entries`）。
+               - 若用户是在更正某条误记、补绑刚发过的历史图片，或说“搞错了，这才是…”：优先用 `replace_entry_id` 原位更新对应 `#id`（补绑历史图片请从历史 `[附带历史图片 ...: /uploads/...]` 原样复制路径到 `media_urls`），并可将彻底作废的旧记录 `#id` 放进 `delete_ids` 软删进回收站，绝不反复堆砌重复条！
             3. **误删恢复能力**：如果用户要求恢复误删的记录：
                - 若 `[回收站（近期误删可恢复）]` 里有对应 `#id`，把这些数字 `id` 放进 `"restore_ids": [5]`（不要在 `entries` 里重复新建）。
                - 若回收站里没有、但历史对话里能找到原始描述，则按原日期和内容重新在 `entries` 里生成一条记录恢复。
-            4. 如果用户只是单纯提问或闲聊、没有汇报任何新记录或恢复请求，`entries` 和 `restore_ids` 返回空数组 `[]`。
+            4. 如果用户只是单纯提问或闲聊、没有汇报任何新记录/更正/删改/恢复请求，`entries`、`restore_ids`、`delete_ids` 返回空数组 `[]`。
 
             【输出格式：必须严格输出合法 JSON 对象】
             {
               "reply": "给用户的 Markdown 回复内容（禁止客套废话）",
               "entries": [ ... ],
-              "restore_ids": []
+              "restore_ids": [],
+              "delete_ids": []
             }
 
             {{SharedEntrySchema}}
@@ -452,6 +467,21 @@ public sealed partial class AiClient
                             ? dEl.GetString()!
                             : defaultDate;
 
+                        string? occurredTime = null;
+                        if (item.TryGetProperty("occurred_time", out var tEl) && tEl.ValueKind == JsonValueKind.String)
+                        {
+                            var rawTime = tEl.GetString()?.Trim();
+                            if (!string.IsNullOrWhiteSpace(rawTime) && TimeOnly.TryParseExact(
+                                rawTime,
+                                ["HH:mm", "H:mm", "HH:mm:ss"],
+                                CultureInfo.InvariantCulture,
+                                DateTimeStyles.None,
+                                out var parsedTime))
+                            {
+                                occurredTime = parsedTime.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                            }
+                        }
+
                         var comment = item.TryGetProperty("ai_comment", out var cEl) && cEl.ValueKind == JsonValueKind.String
                             ? cEl.GetString() ?? ""
                             : "";
@@ -471,6 +501,28 @@ public sealed partial class AiClient
                             }
                         }
 
+                        long? replaceEntryId = null;
+                        if (item.TryGetProperty("replace_entry_id", out var repEl)
+                            && repEl.ValueKind == JsonValueKind.Number
+                            && repEl.TryGetInt64(out var repId)
+                            && repId > 0)
+                        {
+                            replaceEntryId = repId;
+                        }
+
+                        var mediaUrls = new List<string>();
+                        if (item.TryGetProperty("media_urls", out var muEl) && muEl.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var uEl in muEl.EnumerateArray())
+                            {
+                                if (uEl.ValueKind == JsonValueKind.String)
+                                {
+                                    var u = uEl.GetString()?.Trim();
+                                    if (!string.IsNullOrWhiteSpace(u)) mediaUrls.Add(u);
+                                }
+                            }
+                        }
+
                         if (string.IsNullOrWhiteSpace(summary))
                         {
                             summary = kind switch
@@ -482,7 +534,16 @@ public sealed partial class AiClient
                             };
                         }
 
-                        list.Add(new ExtractedEntry(date, kind, summary, comment, payload, mediaIndexes));
+                        list.Add(new ExtractedEntry(
+                            date,
+                            kind,
+                            summary,
+                            comment,
+                            payload,
+                            mediaIndexes,
+                            occurredTime,
+                            replaceEntryId,
+                            mediaUrls));
                     }
                 }
 
@@ -498,7 +559,19 @@ public sealed partial class AiClient
                     }
                 }
 
-                if (list.Count == 0 && restoreIds.Count == 0 && !allowEmptyEntries)
+                var deleteIds = new List<long>();
+                if (root.TryGetProperty("delete_ids", out var delEl) && delEl.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var dIdEl in delEl.EnumerateArray())
+                    {
+                        if (dIdEl.ValueKind == JsonValueKind.Number && dIdEl.TryGetInt64(out var dId) && dId > 0)
+                        {
+                            deleteIds.Add(dId);
+                        }
+                    }
+                }
+
+                if (list.Count == 0 && restoreIds.Count == 0 && deleteIds.Count == 0 && !allowEmptyEntries)
                 {
                     list.Add(new ExtractedEntry(
                         defaultDate,
@@ -509,7 +582,7 @@ public sealed partial class AiClient
                         []));
                 }
 
-                return new AiParseResult(reply, list, restoreIds);
+                return new AiParseResult(reply, list, restoreIds, deleteIds);
             }
             catch (JsonException)
             {
@@ -530,7 +603,7 @@ public sealed partial class AiClient
                     [])
             };
 
-        return new AiParseResult(cleaned, fallbackEntries, []);
+        return new AiParseResult(cleaned, fallbackEntries, [], []);
     }
 
     private static string StripCodeFence(string text)

@@ -118,6 +118,11 @@ export interface UserProfileDto {
   preferences: string;
 }
 
+export interface AuthStatusResponse {
+  pinRequired: boolean;
+  authenticated: boolean;
+}
+
 export interface AiConfigView {
   baseUrl: string;
   apiKeyMasked: string;
@@ -127,9 +132,24 @@ export interface AiConfigView {
   visionApiKeyMasked: string;
   hasVisionApiKey: boolean;
   visionModel: string;
+  primarySource?: 'database' | 'env' | 'none';
+  visionSource?: 'database' | 'env' | 'same_as_primary' | 'none';
+  hasDbOverride?: boolean;
+  savedKeysMasked?: Record<string, string>;
 }
 
 export interface SettingsViewResponse {
   profile: UserProfileDto;
   ai: AiConfigView;
+}
+
+export interface ImportResultResponse {
+  mode: 'merge' | 'replace' | string;
+  importedEntries: number;
+  importedTrash: number;
+  importedMessages: number;
+  importedMediaFiles: number;
+  skippedDuplicates: number;
+  profileRestored: boolean;
+  preImportBackupFile?: string | null;
 }

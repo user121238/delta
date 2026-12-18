@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Clock, MessageSquare } from 'lucide-react';
-import { api } from './api';
+import { BarChart3, Clock, Loader2, Lock, MessageSquare } from 'lucide-react';
+import { api, setAuthRequiredHandler } from './api';
 import { ChatDrawer } from './components/ChatDrawer';
 import { ComposerBar } from './components/ComposerBar';
 import { SettingsModal } from './components/SettingsModal';
@@ -13,6 +13,13 @@ type MobileTab = 'timeline' | 'trends' | 'chat';
 type DesktopRightTab = 'trends' | 'chat';
 
 export function App() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [pinRequired, setPinRequired] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
+
   const [entries, setEntries] = useState<EntryDto[]>([]);
   const [trashEntries, setTrashEntries] = useState<EntryDto[]>([]);
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
@@ -21,7 +28,27 @@ export function App() {
   const [mobileTab, setMobileTab] = useState<MobileTab>('timeline');
   const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>('trends');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [chatRefreshToken, setChatRefreshToken] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAuthRequiredHandler(() => {
+      setPinRequired(true);
+      setAuthenticated(false);
+    });
+    api
+      .getAuthStatus()
+      .then((res) => {
+        setPinRequired(res.pinRequired);
+        setAuthenticated(res.authenticated);
+      })
+      .catch(() => {
+        setAuthenticated(true);
+      })
+      .finally(() => setAuthChecked(true));
+
+    return () => setAuthRequiredHandler(null);
+  }, []);
 
   const refreshAll = useCallback(async (kind = filterKind) => {
     const [entriesData, trashData, trendsData, settingsData] = await Promise.all([
@@ -37,8 +64,31 @@ export function App() {
   }, [filterKind]);
 
   useEffect(() => {
+    if (!authChecked || !authenticated) return;
     void refreshAll(filterKind);
-  }, [filterKind, refreshAll]);
+  }, [authChecked, authenticated, filterKind, refreshAll]);
+
+  async function handlePinSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (pinBusy || !pinInput.trim()) return;
+    setPinBusy(true);
+    setPinError(null);
+    try {
+      await api.login(pinInput.trim());
+      setPinInput('');
+      setAuthenticated(true);
+    } catch (err) {
+      setPinError(err instanceof Error ? err.message : '解锁失败');
+    } finally {
+      setPinBusy(false);
+    }
+  }
+
+  async function handleLogout() {
+    await api.logout();
+    setSettingsOpen(false);
+    setAuthenticated(false);
+  }
 
   function showToast(msg: string) {
     setToast(msg);
@@ -99,6 +149,61 @@ export function App() {
   async function handlePurge(id: number) {
     await api.purgeEntry(id);
     await refreshAll(filterKind);
+  }
+
+  if (!authChecked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5] text-zinc-400">
+        <Loader2 className="h-5 w-5 animate-spin" />
+      </div>
+    );
+  }
+
+  if (pinRequired && !authenticated) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F7F7F5] px-4">
+        <form
+          onSubmit={(e) => void handlePinSubmit(e)}
+          className="w-full max-w-xs space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
+        >
+          <div className="flex items-center gap-2.5">
+            <img src="/favicon.svg" alt="Delta" className="h-8 w-8 rounded-lg" />
+            <div>
+              <h1 className="text-sm font-semibold text-zinc-900">Delta · 轻迹</h1>
+              <p className="text-[11px] text-zinc-400">记下三餐与风，静候微小的改变</p>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-zinc-700">
+              <Lock className="h-3.5 w-3.5 text-zinc-400" />
+              请输入访问密码
+            </label>
+            <input
+              type="password"
+              autoFocus
+              value={pinInput}
+              onChange={(e) => setPinInput(e.target.value)}
+              placeholder="输入 PIN 解锁个人账本"
+              className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm focus:border-zinc-400 focus:bg-white focus:outline-none"
+            />
+          </div>
+
+          {pinError ? (
+            <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-xs text-rose-700">{pinError}</p>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={pinBusy || !pinInput.trim()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-zinc-900 py-2 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+          >
+            {pinBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            解锁进入
+          </button>
+        </form>
+      </div>
+    );
   }
 
   return (
@@ -188,6 +293,7 @@ export function App() {
             <div className={mobileTab === 'chat' ? 'block lg:hidden' : 'hidden'}>
               <ChatDrawer
                 entries={entries}
+                refreshToken={chatRefreshToken}
                 onEntriesCreated={() => refreshAll(filterKind)}
                 onConfirmEntry={handleConfirm}
                 onToggleHalve={handleToggleHalve}
@@ -206,6 +312,7 @@ export function App() {
               ) : (
                 <ChatDrawer
                   entries={entries}
+                  refreshToken={chatRefreshToken}
                   onEntriesCreated={() => refreshAll(filterKind)}
                   onConfirmEntry={handleConfirm}
                   onToggleHalve={handleToggleHalve}
@@ -253,8 +360,13 @@ export function App() {
 
       <SettingsModal
         open={settingsOpen}
+        pinRequired={pinRequired}
         onClose={() => setSettingsOpen(false)}
-        onSaved={() => refreshAll(filterKind)}
+        onSaved={async () => {
+          await refreshAll(filterKind);
+          setChatRefreshToken((t) => t + 1);
+        }}
+        onLogout={handleLogout}
       />
     </div>
   );
