@@ -78,9 +78,9 @@ class _TrendsPageState extends State<TrendsPage> {
                 children: [
                   const Text(
                     '今日能量账本',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kInk),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk),
                   ),
-                  Text(today.date, style: const TextStyle(fontSize: 11, color: kMuted)),
+                  Text(today.date, style: const TextStyle(fontSize: 12.5, color: kMuted)),
                 ],
               ),
               const SizedBox(height: 12),
@@ -106,22 +106,22 @@ class _TrendsPageState extends State<TrendsPage> {
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF4F4F5),
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text('蛋白 ${today.proteinG}g',
-                        style: const TextStyle(fontSize: 11.5, color: kInk, fontWeight: FontWeight.w500)),
+                        style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
                     Text('碳水 ${today.carbsG}g',
-                        style: const TextStyle(fontSize: 11.5, color: kInk, fontWeight: FontWeight.w500)),
+                        style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
                     Text('脂肪 ${today.fatG}g',
-                        style: const TextStyle(fontSize: 11.5, color: kInk, fontWeight: FontWeight.w500)),
+                        style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
                   ],
                 ),
               ),
@@ -385,10 +385,10 @@ class _TrendsPageState extends State<TrendsPage> {
 
   Widget _card({required Widget child}) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: kBorder),
       ),
       child: child,
@@ -397,20 +397,20 @@ class _TrendsPageState extends State<TrendsPage> {
 
   Widget _metricBox(String label, String value, String unit, Color valColor) {
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
       decoration: BoxDecoration(
         color: const Color(0xFFFAFAFA),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Column(
         children: [
-          Text(label, style: const TextStyle(fontSize: 11, color: kMuted)),
-          const SizedBox(height: 3),
+          Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+          const SizedBox(height: 4),
           Text(
             value,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: valColor),
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: valColor),
           ),
-          Text(unit, style: const TextStyle(fontSize: 10, color: kMuted)),
+          Text(unit, style: const TextStyle(fontSize: 11, color: kMuted)),
         ],
       ),
     );

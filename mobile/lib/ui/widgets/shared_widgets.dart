@@ -92,10 +92,10 @@ class DateFilterBar extends StatelessWidget {
             onTap: () => onSelectDate('all'),
           ),
           if (activeDates.isNotEmpty) ...[
-            const SizedBox(width: 8),
+            const SizedBox(width: 10),
             Text(
               '有记录 ${activeDates.length} 天',
-              style: const TextStyle(fontSize: 11, color: kMuted),
+              style: const TextStyle(fontSize: 12, color: kMuted),
             ),
           ],
         ],
@@ -111,26 +111,28 @@ class DateFilterBar extends StatelessWidget {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
+        height: 36,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: active ? kInk : const Color(0xFFF4F4F5),
-          borderRadius: BorderRadius.circular(8),
+          color: active ? kInk : const Color(0xFFEFEFF2),
+          borderRadius: BorderRadius.circular(10),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 11.5, color: active ? Colors.white : kMuted),
-              const SizedBox(width: 4),
+              Icon(icon, size: 14, color: active ? Colors.white : kMuted),
+              const SizedBox(width: 5),
             ],
             Text(
               label,
               style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: active ? Colors.white : kMuted,
+                fontSize: 13,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? Colors.white : kInk,
               ),
             ),
           ],
@@ -149,7 +151,7 @@ class MarkdownBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = baseStyle ??
-        const TextStyle(fontSize: 13, height: 1.5, color: kInk);
+        const TextStyle(fontSize: 15, height: 1.5, color: kInk);
     return MarkdownBody(
       data: content,
       selectable: true,

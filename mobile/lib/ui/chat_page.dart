@@ -381,58 +381,58 @@ class _ChatPageState extends State<ChatPage> {
                 children: [
                   InkWell(
                     onTap: _busy ? null : _pickImages,
-                    borderRadius: BorderRadius.circular(9),
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
-                      width: 34,
-                      height: 34,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(9),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: kBorder),
                         color: Colors.white,
                       ),
-                      child: const Icon(Icons.photo_library_outlined, size: 17, color: kMuted),
+                      child: const Icon(Icons.photo_library_outlined, size: 21, color: kInk),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: TextField(
                       controller: _inputCtrl,
                       minLines: 1,
-                      maxLines: 3,
-                      style: const TextStyle(fontSize: 13),
+                      maxLines: 4,
+                      style: const TextStyle(fontSize: 15),
                       decoration: InputDecoration(
-                        isDense: true,
                         hintText: '问 AI 复盘或规划…',
+                        hintStyle: const TextStyle(fontSize: 14, color: kMuted),
                         filled: true,
                         fillColor: const Color(0xFFFAFAFA),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: const BorderSide(color: kBorder),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                           borderSide: const BorderSide(color: kBorder),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: 8),
                   FilledButton(
                     onPressed: _busy ? null : _send,
                     style: FilledButton.styleFrom(
                       backgroundColor: kInk,
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      minimumSize: const Size(48, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     child: _busy
                         ? const SizedBox(
-                            width: 13,
-                            height: 13,
+                            width: 16,
+                            height: 16,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.send_rounded, size: 15),
+                        : const Icon(Icons.send_rounded, size: 18),
                   ),
                 ],
               ),
@@ -516,31 +516,34 @@ class _ChatPageState extends State<ChatPage> {
                 ],
                 if (isUser)
                   Text(msg.content,
-                      style: const TextStyle(fontSize: 13, height: 1.45, color: Colors.white))
+                      style: const TextStyle(fontSize: 15, height: 1.45, color: Colors.white))
                 else
                   MarkdownBubble(content: msg.content),
                 if (msg.linkedEntryIds.isNotEmpty) ...[
-                  const Divider(height: 16, color: kBorder),
+                  const Divider(height: 18, color: kBorder),
                   if (linkedDraftIds.length >= 2)
                     Align(
                       alignment: Alignment.centerRight,
                       child: Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.only(bottom: 8),
                         child: InkWell(
                           onTap: () async {
                             await widget.db.confirmDrafts(ids: linkedDraftIds);
                             await widget.onRefresh();
                           },
+                          borderRadius: BorderRadius.circular(10),
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            height: 38,
+                            alignment: Alignment.center,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
                             decoration: BoxDecoration(
                               color: kInk,
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
                               '一键确认本轮草稿 (${linkedDraftIds.length})',
                               style: const TextStyle(
-                                fontSize: 10.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.white,
                               ),
@@ -590,73 +593,98 @@ class _ChatPageState extends State<ChatPage> {
                 : '';
 
     return Padding(
-      padding: const EdgeInsets.only(top: 5),
+      padding: const EdgeInsets.only(top: 8),
       child: InkWell(
         onTap: () => widget.onJumpToEntry(item),
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: const Color(0xFFFAFAFA),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             border: Border.all(color: kBorder),
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  '${item.summary}${metricText.isNotEmpty ? '  $metricText' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500, color: kInk),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.summary,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
+                    ),
+                  ),
+                  if (metricText.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    Text(metricText,
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: kMuted)),
+                  ],
+                  const SizedBox(width: 2),
+                  const Icon(Icons.chevron_right, size: 16, color: kMuted),
+                ],
               ),
-              const SizedBox(width: 6),
-              if (item.kind == EntryKinds.meal) ...[
-                InkWell(
-                  onTap: () async {
-                    await widget.db.toggleHalveMeal(item.id);
-                    await widget.onRefresh();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(5),
-                      border: Border.all(color: kBorder),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (item.kind == EntryKinds.meal) ...[
+                    InkWell(
+                      onTap: () async {
+                        await widget.db.toggleHalveMeal(item.id);
+                        await widget.onRefresh();
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        height: 36,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: kBorder),
+                        ),
+                        child: Text(item.isHalved ? '×2 还原' : '÷2 折半',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: kInk)),
+                      ),
                     ),
-                    child: Text(item.isHalved ? '×2' : '÷2',
-                        style: const TextStyle(fontSize: 10, color: kInk)),
-                  ),
-                ),
-                const SizedBox(width: 5),
-              ],
-              if (item.status == EntryStatuses.draft)
-                InkWell(
-                  onTap: () async {
-                    await widget.db.updateEntry(item.id, status: EntryStatuses.confirmed);
-                    await widget.onRefresh();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: kInk,
-                      borderRadius: BorderRadius.circular(6),
+                    const SizedBox(width: 8),
+                  ],
+                  const Spacer(),
+                  if (item.status == EntryStatuses.draft)
+                    InkWell(
+                      onTap: () async {
+                        await widget.db.updateEntry(item.id, status: EntryStatuses.confirmed);
+                        await widget.onRefresh();
+                      },
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        height: 36,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: kInk,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text('确认记录',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white)),
+                      ),
+                    )
+                  else
+                    Container(
+                      height: 32,
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Text('已记录',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF047857))),
                     ),
-                    child: const Text('确认记录',
-                        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: Colors.white)),
-                  ),
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFECFDF5),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: const Text('已记录',
-                      style: TextStyle(fontSize: 10.5, color: Color(0xFF047857))),
-                ),
+                ],
+              ),
             ],
           ),
         ),

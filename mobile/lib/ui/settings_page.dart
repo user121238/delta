@@ -422,19 +422,31 @@ class _SettingsPageState extends State<SettingsPage> {
                         children: [
                           FilledButton.icon(
                             onPressed: _busy ? null : _exportZip,
-                            style: FilledButton.styleFrom(backgroundColor: kInk),
-                            icon: const Icon(Icons.download, size: 16),
-                            label: const Text('导出 .zip 备份', style: TextStyle(fontSize: 12)),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: kInk,
+                              minimumSize: const Size(0, 44),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.download, size: 18),
+                            label: const Text('导出 .zip 备份', style: TextStyle(fontSize: 13.5)),
                           ),
                           OutlinedButton.icon(
                             onPressed: _busy ? null : () => _importBackup(replaceExisting: false),
-                            icon: const Icon(Icons.merge_type, size: 16),
-                            label: const Text('合并导入', style: TextStyle(fontSize: 12)),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 44),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.merge_type, size: 18),
+                            label: const Text('合并导入', style: TextStyle(fontSize: 13.5)),
                           ),
                           OutlinedButton.icon(
                             onPressed: _busy ? null : () => _importBackup(replaceExisting: true),
-                            icon: const Icon(Icons.restore_page_outlined, size: 16),
-                            label: const Text('整库覆盖导入', style: TextStyle(fontSize: 12)),
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(0, 44),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            icon: const Icon(Icons.restore_page_outlined, size: 18),
+                            label: const Text('整库覆盖导入', style: TextStyle(fontSize: 13.5)),
                           ),
                         ],
                       ),
@@ -457,14 +469,22 @@ class _SettingsPageState extends State<SettingsPage> {
                           Expanded(
                             child: OutlinedButton(
                               onPressed: _busy ? null : () => _syncServer(pull: true),
-                              child: const Text('从服务器拉取合并', style: TextStyle(fontSize: 12)),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              child: const Text('从服务器拉取合并', style: TextStyle(fontSize: 13)),
                             ),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: OutlinedButton(
                               onPressed: _busy ? null : () => _syncServer(pull: false),
-                              child: const Text('推送合并到服务器', style: TextStyle(fontSize: 12)),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              child: const Text('推送合并到服务器', style: TextStyle(fontSize: 13)),
                             ),
                           ),
                         ],
@@ -502,9 +522,13 @@ class _SettingsPageState extends State<SettingsPage> {
                                   _statusMsg = has ? '已启用本机 PIN 锁。' : '已关闭本机 PIN 锁。';
                                 });
                               },
-                        style: FilledButton.styleFrom(backgroundColor: kInk),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: kInk,
+                          minimumSize: const Size(72, 46),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
                         child: Text(_hasPin ? '更新' : '启用',
-                            style: const TextStyle(fontSize: 12)),
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ),
@@ -516,18 +540,18 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _sectionCard(String title, Widget child) {
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: kBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(title,
-              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk)),
-          const SizedBox(height: 10),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: kInk)),
+          const SizedBox(height: 12),
           child,
         ],
       ),
@@ -546,19 +570,19 @@ class _SettingsPageState extends State<SettingsPage> {
       keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : null,
       obscureText: obscure,
       maxLines: obscure ? 1 : maxLines,
-      style: const TextStyle(fontSize: 12.5, color: kInk),
+      style: const TextStyle(fontSize: 14, color: kInk),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: const TextStyle(fontSize: 11.5, color: kMuted),
-        isDense: true,
+        labelStyle: const TextStyle(fontSize: 12.5, color: kMuted),
         filled: true,
         fillColor: const Color(0xFFFAFAFA),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: kBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(12),
           borderSide: const BorderSide(color: kBorder),
         ),
       ),

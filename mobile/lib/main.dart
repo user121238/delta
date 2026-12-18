@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -27,6 +28,12 @@ class DeltaApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: kPaper,
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          },
+        ),
         colorScheme: const ColorScheme.light(
           primary: kInk,
           onPrimary: Colors.white,
@@ -43,10 +50,11 @@ class DeltaApp extends StatelessWidget {
         chipTheme: ChipThemeData(
           backgroundColor: Colors.white,
           selectedColor: kInk,
-          labelStyle: const TextStyle(fontSize: 11.5, color: kInk),
-          secondaryLabelStyle: const TextStyle(fontSize: 11.5, color: Colors.white),
+          labelStyle: const TextStyle(fontSize: 13, color: kInk),
+          secondaryLabelStyle: const TextStyle(fontSize: 13, color: Colors.white),
           side: const BorderSide(color: kBorder),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         ),
         dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
         datePickerTheme: const DatePickerThemeData(backgroundColor: Colors.white),
@@ -204,43 +212,43 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
           children: [
             Container(
               color: kPaper,
-              padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
               child: Row(
                 children: [
                   Container(
-                    width: 28,
-                    height: 28,
+                    width: 34,
+                    height: 34,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: kInk,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     child: const Text(
                       'Δ',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 15,
+                        fontSize: 17,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 7),
+                  const SizedBox(width: 8),
                   const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text('Delta',
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 15,
                             fontWeight: FontWeight.w700,
                             height: 1.1,
                             color: kInk,
                           )),
                       Text('轻迹',
-                          style: TextStyle(fontSize: 10, height: 1.15, color: kMuted)),
+                          style: TextStyle(fontSize: 11, height: 1.2, color: kMuted)),
                     ],
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,
@@ -248,53 +256,54 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                          height: 38,
+                          padding: const EdgeInsets.symmetric(horizontal: 11),
                           decoration: BoxDecoration(
                             color: Colors.white,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                             border: Border.all(color: kBorder),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.restaurant, size: 12, color: Color(0xFFD97706)),
-                              const SizedBox(width: 3),
+                              const Icon(Icons.restaurant, size: 13.5, color: Color(0xFFD97706)),
+                              const SizedBox(width: 4),
                               Text(
                                 '$intake',
                                 style: const TextStyle(
-                                    fontSize: 11.5, fontWeight: FontWeight.w700, color: kInk),
+                                    fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
                               ),
                               Text(
                                 '/$budget',
-                                style: const TextStyle(fontSize: 11, color: kMuted),
+                                style: const TextStyle(fontSize: 12, color: kMuted),
                               ),
                               Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 6),
+                                margin: const EdgeInsets.symmetric(horizontal: 7),
                                 width: 1,
-                                height: 10,
+                                height: 12,
                                 color: kBorder,
                               ),
                               const Icon(Icons.local_fire_department,
-                                  size: 12, color: Color(0xFF0284C7)),
-                              const SizedBox(width: 2),
+                                  size: 13.5, color: Color(0xFF0284C7)),
+                              const SizedBox(width: 3),
                               Text(
                                 '$burn',
                                 style: const TextStyle(
-                                    fontSize: 11.5, fontWeight: FontWeight.w700, color: kInk),
+                                    fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
                               ),
                               Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 6),
+                                margin: const EdgeInsets.symmetric(horizontal: 7),
                                 width: 1,
-                                height: 10,
+                                height: 12,
                                 color: kBorder,
                               ),
                               const Icon(Icons.monitor_weight_outlined,
-                                  size: 12, color: Color(0xFF7C3AED)),
-                              const SizedBox(width: 2),
+                                  size: 13.5, color: Color(0xFF7C3AED)),
+                              const SizedBox(width: 3),
                               Text(
                                 weight != null ? '$weight斤' : '--',
                                 style: const TextStyle(
-                                    fontSize: 11.5, fontWeight: FontWeight.w700, color: kInk),
+                                    fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
                               ),
                             ],
                           ),
@@ -302,7 +311,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 8),
                   InkWell(
                     onTap: () {
                       Navigator.of(context).push(
@@ -316,16 +325,16 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                         ),
                       );
                     },
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
-                      width: 30,
-                      height: 30,
+                      width: 40,
+                      height: 40,
                       decoration: BoxDecoration(
                         color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: kBorder),
                       ),
-                      child: const Icon(Icons.settings_outlined, size: 16, color: kInk),
+                      child: const Icon(Icons.settings_outlined, size: 20, color: kInk),
                     ),
                   ),
                 ],
@@ -399,7 +408,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 54,
+            height: 60,
             child: Row(
               children: [
                 for (final item in const [
@@ -415,14 +424,14 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                         children: [
                           Icon(
                             _tabIndex == item.$1 ? item.$3 : item.$2,
-                            size: 19,
+                            size: 22,
                             color: _tabIndex == item.$1 ? kInk : const Color(0xFFA1A1AA),
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 3),
                           Text(
                             item.$4,
                             style: TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 11.5,
                               fontWeight: _tabIndex == item.$1 ? FontWeight.w600 : FontWeight.w500,
                               color: _tabIndex == item.$1 ? kInk : const Color(0xFFA1A1AA),
                             ),
