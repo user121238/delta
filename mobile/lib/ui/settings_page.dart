@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -785,11 +786,15 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
   late final TextEditingController _visionKeyCtrl;
   late Map<String, String> _providerKeys;
   late List<AiPreset> _customProviders;
+  late List<String> _hiddenPresetIds;
 
   bool _obscureApiKey = true;
   bool _visionExpanded = false;
   bool _busy = false;
   String? _statusMsg;
+
+  List<AiPreset> get _visibleDefaultPresets =>
+      kAiPresets.where((p) => !_hiddenPresetIds.contains(p.id)).toList();
 
   @override
   void initState() {
@@ -802,6 +807,7 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     _visionKeyCtrl = TextEditingController(text: widget.initialAi.visionApiKey);
     _providerKeys = Map<String, String>.from(widget.initialAi.providerKeys);
     _customProviders = List<AiPreset>.from(widget.initialAi.customProviders);
+    _hiddenPresetIds = List<String>.from(widget.initialAi.hiddenPresetIds);
     _visionExpanded = widget.initialAi.visionModel.trim().isNotEmpty;
   }
 
@@ -884,6 +890,7 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
           visionModel: _visionModelCtrl.text.trim(),
           providerKeys: Map<String, String>.from(_providerKeys),
           customProviders: List<AiPreset>.from(_customProviders),
+          hiddenPresetIds: List<String>.from(_hiddenPresetIds),
         ),
       );
       widget.onSaved();
@@ -1110,11 +1117,87 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     );
   }
 
-  Future<void> _deleteCustomProvider(AiPreset preset) async {
+  Future<void> _deleteProvider(AiPreset preset, {required bool isCustom}) async {
+    final wasActive = _isPresetActive(preset);
+    final norm = AiConfig.normalizeEndpoint(preset.baseUrl);
+
     setState(() {
-      _customProviders.removeWhere((p) => p.id == preset.id);
+      if (isCustom) {
+        _customProviders.removeWhere((p) => p.id == preset.id);
+      } else if (!_hiddenPresetIds.contains(preset.id)) {
+        _hiddenPresetIds.add(preset.id);
+      }
+      final remaining = [..._visibleDefaultPresets, ..._customProviders];
+      if (wasActive) {
+        if (remaining.isNotEmpty) {
+          final next = remaining.first;
+          final nextNorm = AiConfig.normalizeEndpoint(next.baseUrl);
+          final nextVNorm = AiConfig.normalizeEndpoint(next.visionBaseUrl);
+          _baseUrlCtrl.text = next.baseUrl;
+          _modelCtrl.text = next.model;
+          _apiKeyCtrl.text = _providerKeys[nextNorm] ?? '';
+          _visionBaseUrlCtrl.text = next.visionBaseUrl;
+          _visionModelCtrl.text = next.visionModel;
+          _visionKeyCtrl.text = nextVNorm.isNotEmpty ? (_providerKeys[nextVNorm] ?? '') : '';
+          if (next.visionModel.isNotEmpty) _visionExpanded = true;
+        } else {
+          _baseUrlCtrl.clear();
+          _modelCtrl.clear();
+          _apiKeyCtrl.clear();
+          _visionBaseUrlCtrl.clear();
+          _visionModelCtrl.clear();
+          _visionKeyCtrl.clear();
+        }
+      }
+      final stillUsed = remaining.any(
+        (p) => AiConfig.normalizeEndpoint(p.baseUrl) == norm,
+      );
+      if (!stillUsed && norm.isNotEmpty) {
+        _providerKeys.remove(norm);
+      }
     });
-    await _persistConfig(statusMessage: '已移除供应商「${preset.title}」');
+    await _persistConfig(statusMessage: '已删除供应商「${_shortPresetTitle(preset)}」');
+  }
+
+  Future<void> _confirmDeleteProvider(
+    AiPreset preset, {
+    required bool isCustom,
+  }) async {
+    final title = _shortPresetTitle(preset);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text(
+          '删除供应商？',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
+        content: Text(
+          isCustom
+              ? '确定要移除自定义供应商「$title」吗？'
+              : '确定要移除默认供应商「$title」吗？后续可随时点击「恢复默认预设」找回。',
+          style: const TextStyle(fontSize: 13.5, color: kSub),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: kDanger),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await _deleteProvider(preset, isCustom: isCustom);
+    }
+  }
+
+  Future<void> _restoreDefaultPresets() async {
+    setState(() => _hiddenPresetIds.clear());
+    await _persistConfig(statusMessage: '已恢复全部默认供应商');
   }
 
   Widget _providerRow(AiPreset preset, {required bool isCustom}) {
@@ -1122,6 +1205,12 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
     final hasKey = _hasKeyForPreset(preset);
     return InkWell(
       onTap: () => _applyPreset(preset),
+      onLongPress: _busy
+          ? null
+          : () {
+              HapticFeedback.mediumImpact();
+              _confirmDeleteProvider(preset, isCustom: isCustom);
+            },
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
         child: Row(
@@ -1179,7 +1268,7 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
                 ],
               ),
             ),
-            if (isCustom) ...[
+            if (isCustom)
               IconButton(
                 onPressed: () => _openCustomProviderSheet(existing: preset),
                 tooltip: '编辑',
@@ -1187,14 +1276,6 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
                 padding: EdgeInsets.zero,
                 icon: const Icon(Icons.edit_outlined, size: 17, color: kSub),
               ),
-              IconButton(
-                onPressed: () => _deleteCustomProvider(preset),
-                tooltip: '删除',
-                constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                padding: EdgeInsets.zero,
-                icon: const Icon(Icons.delete_outline_rounded, size: 17, color: kMuted),
-              ),
-            ],
             SizedBox(
               width: 24,
               child: active
@@ -1209,6 +1290,7 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final visibleDefaults = _visibleDefaultPresets;
     return Scaffold(
       backgroundColor: kBackdrop,
       appBar: _subPageAppBar(context, title: 'AI 模型设置'),
@@ -1217,10 +1299,38 @@ class _AiModelSubPageState extends State<_AiModelSubPage> {
         padding: const EdgeInsets.only(top: 4, bottom: 36),
         children: [
           if (_statusMsg != null) _statusBanner(_statusMsg!),
-          _groupHeader('供应商与预设'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 18, 20, 7),
+            child: Row(
+              children: [
+                const Text(
+                  '供应商与预设',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: kSub,
+                    letterSpacing: 0.2,
+                  ),
+                ),
+                const Spacer(),
+                if (_hiddenPresetIds.isNotEmpty)
+                  GestureDetector(
+                    onTap: _busy ? null : _restoreDefaultPresets,
+                    child: const Text(
+                      '恢复默认预设',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: kCobaltAccent,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           _groupedContainer(
             children: [
-              for (final preset in kAiPresets) ...[
+              for (final preset in visibleDefaults) ...[
                 _providerRow(preset, isCustom: false),
                 const Divider(height: 1, indent: 56, color: kHairline),
               ],

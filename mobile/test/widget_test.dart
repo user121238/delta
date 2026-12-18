@@ -314,6 +314,24 @@ void main() {
     expect(savedAi?.apiKey, 'sk-custom-silicon-123');
     expect(savedAi?.customProviders.length, 1);
 
+    // Long-press a built-in default preset ('DeepSeek · Chat') -> confirm delete -> verify persistence + restore option
+    final deepSeekRow = find.text('DeepSeek · Chat');
+    await tester.ensureVisible(deepSeekRow);
+    await tester.longPress(deepSeekRow);
+    await tester.pumpAndSettle();
+    expect(find.text('删除供应商？'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(find.text('DeepSeek · Chat'), findsNothing);
+    await tester.drag(find.byType(ListView), const Offset(0, 400));
+    await tester.pumpAndSettle();
+    expect(find.text('恢复默认预设'), findsOneWidget);
+
+    final afterDel = await tester.runAsync(() => db.getAiConfig());
+    expect(afterDel?.hiddenPresetIds, contains('deepseek-chat'));
+
     await tester.tap(find.byTooltip('返回'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
     await tester.pumpAndSettle();

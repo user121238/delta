@@ -347,6 +347,7 @@ class AiConfig {
   final String visionModel;
   final Map<String, String> providerKeys;
   final List<AiPreset> customProviders;
+  final List<String> hiddenPresetIds;
 
   const AiConfig({
     this.baseUrl = 'https://token.sensenova.cn/v1',
@@ -357,6 +358,7 @@ class AiConfig {
     this.visionModel = '',
     this.providerKeys = const {},
     this.customProviders = const [],
+    this.hiddenPresetIds = const [],
   });
 
   static String normalizeEndpoint(String? url) {
@@ -421,6 +423,15 @@ class AiConfig {
       }
     }
 
+    final rawHidden = json['hiddenPresetIds'];
+    final parsedHidden = <String>[];
+    if (rawHidden is List) {
+      for (final item in rawHidden) {
+        final s = item.toString().trim();
+        if (s.isNotEmpty) parsedHidden.add(s);
+      }
+    }
+
     return AiConfig(
       baseUrl: bUrl,
       apiKey: key,
@@ -430,6 +441,7 @@ class AiConfig {
       visionModel: (json['visionModel'] ?? '').toString(),
       providerKeys: mappedKeys,
       customProviders: parsedCustom,
+      hiddenPresetIds: parsedHidden,
     );
   }
 
@@ -443,6 +455,7 @@ class AiConfig {
         'providerKeys': providerKeys,
         if (customProviders.isNotEmpty)
           'customProviders': customProviders.map((e) => e.toJson()).toList(),
+        if (hiddenPresetIds.isNotEmpty) 'hiddenPresetIds': hiddenPresetIds,
       };
 }
 
