@@ -110,12 +110,14 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       _utcEpochMonday.add(Duration(days: weekIndex * 7));
 
   int _dayPageIndexForDate(String dateKey) {
+    if (_navigableDates.isEmpty) return 0;
     final idx = _navigableDates.indexOf(dateKey);
     if (idx >= 0) return idx;
+    if (dateKey.compareTo(_navigableDates.first) < 0) return 0;
     for (var i = _navigableDates.length - 1; i >= 0; i--) {
       if (_navigableDates[i].compareTo(dateKey) <= 0) return i;
     }
-    return _navigableDates.isNotEmpty ? _navigableDates.length - 1 : 0;
+    return _navigableDates.length - 1;
   }
 
   String _dateFromDayPageIndex(int index) {
@@ -219,10 +221,14 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             .whenComplete(() => _syncingDayPage = false);
       }
     } else if (entriesChanged && widget.selectedDate != 'all') {
-      final targetDay = _dayPageIndexForDate(widget.selectedDate);
+      final resolvedDate = _dateFromDayPageIndex(_dayPageIndexForDate(widget.selectedDate));
+      final targetDay = _dayPageIndexForDate(resolvedDate);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_dayPageCtrl.hasClients) return;
-        if ((_dayPageCtrl.page?.round() ?? targetDay) != targetDay) {
+        if (!mounted) return;
+        if (resolvedDate != widget.selectedDate) {
+          widget.onSelectDate(resolvedDate);
+        } else if (_dayPageCtrl.hasClients &&
+            (_dayPageCtrl.page?.round() ?? targetDay) != targetDay) {
           _syncingDayPage = true;
           _dayPageCtrl.jumpToPage(targetDay);
           _syncingDayPage = false;
@@ -2346,9 +2352,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                               final initial = DateTime.tryParse(composerDate) ?? DateTime.now();
                               final picked = await showDatePicker(
                                 context: ctx,
-                                initialDate: initial,
+                                initialDate: initial.isAfter(DateTime.now()) ? DateTime.now() : initial,
                                 firstDate: DateTime(2024),
-                                lastDate: DateTime.now().add(const Duration(days: 7)),
+                                lastDate: DateTime.now(),
                               );
                               if (picked != null) {
                                 setSheetState(() => composerDate = fmtIsoDate(picked));
@@ -2810,9 +2816,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                       onTap: () async {
                                         final p = await showDatePicker(
                                           context: ctx,
-                                          initialDate: DateTime.tryParse(editDate) ?? DateTime.now(),
+                                          initialDate: (DateTime.tryParse(editDate) ?? DateTime.now())
+                                                  .isAfter(DateTime.now())
+                                              ? DateTime.now()
+                                              : (DateTime.tryParse(editDate) ?? DateTime.now()),
                                           firstDate: DateTime(2024),
-                                          lastDate: DateTime.now().add(const Duration(days: 7)),
+                                          lastDate: DateTime.now(),
                                         );
                                         if (p != null) setModalState(() => editDate = fmtIsoDate(p));
                                       },
@@ -2866,6 +2875,22 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                   ),
                                 ),
                               ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () => _confirmDeleteEntry(
+                              entry,
+                              onDeleted: () {
+                                if (ctx.mounted) Navigator.pop(ctx);
+                              },
+                            ),
+                            tooltip: '移入回收站',
+                            constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 19,
+                              color: kMuted,
                             ),
                           ),
                           TextButton(
@@ -3297,7 +3322,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     );
   }
 
-  Future<void> _confirmDeleteEntry(EntryItem entry) async {
+  Future<void> _confirmDeleteEntry(EntryItem entry, {VoidCallback? onDeleted}) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -3325,7 +3350,36 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     if (confirmed != true) return;
     await widget.db.deleteEntry(entry.id);
     await widget.onRefresh();
-    widget.onToast('已移入回收站');
+    onDeleted?.call();
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              '已将「${entry.summary}」移入回收站',
+              style: const TextStyle(fontSize: 13, color: Colors.white),
+            ),
+            backgroundColor: kInk,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+            duration: const Duration(seconds: 3),
+            action: SnackBarAction(
+              label: '撤销',
+              textColor: const Color(0xFF38BDF8),
+              onPressed: () async {
+                await widget.db.restoreEntry(entry.id);
+                await widget.onRefresh();
+              },
+            ),
+          ),
+        );
+    } else {
+      widget.onToast('已移入回收站');
+    }
   }
 
   Widget _sheetSegment(String label, bool active, VoidCallback onTap) {

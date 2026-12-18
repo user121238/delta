@@ -252,7 +252,14 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
     final showMainHeader = _tabIndex != 3;
     final headerMonthText = '${_calendarMonth.year}年${_calendarMonth.month}月';
 
-    return Scaffold(
+    return PopScope(
+      canPop: !(_tabIndex == 0 && _monthCalendarOpen),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _monthCalendarOpen) {
+          setState(() => _monthCalendarOpen = false);
+        }
+      },
+      child: Scaffold(
       backgroundColor: kCanvas,
       body: SafeArea(
         bottom: false,
@@ -515,6 +522,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
           ),
         ),
       ),
+    ),
     );
   }
 

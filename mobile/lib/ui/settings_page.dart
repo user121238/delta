@@ -453,44 +453,52 @@ Widget _subPageBottomSaveBar({
   required VoidCallback onTap,
   String label = '保存',
 }) {
-  return Container(
-    decoration: const BoxDecoration(
-      color: kCanvas,
-      border: Border(top: BorderSide(color: kHairline)),
-    ),
-    child: SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-        child: SizedBox(
-          width: double.infinity,
-          height: 48,
-          child: FilledButton(
-            onPressed: busy ? null : onTap,
-            style: FilledButton.styleFrom(
-              backgroundColor: kInk,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
+  return Builder(
+    builder: (ctx) {
+      // Yield space to the soft keyboard while typing inside secondary setting fields.
+      if (MediaQuery.viewInsetsOf(ctx).bottom > 20) {
+        return const SizedBox.shrink();
+      }
+      return Container(
+        decoration: const BoxDecoration(
+          color: kCanvas,
+          border: Border(top: BorderSide(color: kHairline)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: FilledButton(
+                onPressed: busy ? null : onTap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: kInk,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
               ),
             ),
-            child: busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                : Text(
-                    label,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                    ),
-                  ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 

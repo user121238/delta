@@ -489,7 +489,9 @@ class _IosIntWheelSheet extends StatefulWidget {
 class _IosIntWheelSheetState extends State<_IosIntWheelSheet> {
   late final List<int> _values;
   late final FixedExtentScrollController _ctrl;
+  late final TextEditingController _numCtrl;
   late int _selectedIdx;
+  bool _keyboardMode = false;
 
   @override
   void initState() {
@@ -505,43 +507,94 @@ class _IosIntWheelSheetState extends State<_IosIntWheelSheet> {
     }
     _selectedIdx = _values.indexOf(clamped);
     _ctrl = FixedExtentScrollController(initialItem: _selectedIdx);
+    _numCtrl = TextEditingController(text: '${_values[_selectedIdx]}');
   }
 
   @override
   void dispose() {
     _ctrl.dispose();
+    _numCtrl.dispose();
     super.dispose();
+  }
+
+  void _confirm() {
+    if (_keyboardMode) {
+      final parsed = int.tryParse(_numCtrl.text.trim()) ??
+          double.tryParse(_numCtrl.text.trim())?.round();
+      final out = (parsed ?? _values[_selectedIdx]).clamp(widget.min, widget.max);
+      Navigator.of(context).pop(out);
+      return;
+    }
+    Navigator.of(context).pop(_values[_selectedIdx]);
+  }
+
+  void _toggleKeyboardMode() {
+    setState(() {
+      if (!_keyboardMode) {
+        _numCtrl.text = '${_values[_selectedIdx]}';
+        _numCtrl.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _numCtrl.text.length,
+        );
+        _keyboardMode = true;
+      } else {
+        final parsed = int.tryParse(_numCtrl.text.trim()) ??
+            double.tryParse(_numCtrl.text.trim())?.round();
+        if (parsed != null) {
+          final clamped = parsed.clamp(widget.min, widget.max);
+          if (!_values.contains(clamped)) {
+            _values
+              ..add(clamped)
+              ..sort();
+          }
+          _selectedIdx = _values.indexOf(clamped);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_ctrl.hasClients) _ctrl.jumpToItem(_selectedIdx);
+          });
+        }
+        _keyboardMode = false;
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
     return _IosWheelContainer(
       title: widget.title,
-      onConfirm: () => Navigator.of(context).pop(_values[_selectedIdx]),
-      child: CupertinoPicker(
-        scrollController: _ctrl,
-        itemExtent: 40,
-        useMagnifier: true,
-        magnification: 1.08,
-        squeeze: 1.15,
-        onSelectedItemChanged: (idx) => setState(() => _selectedIdx = idx),
-        children: [
-          for (final v in _values)
-            Center(
-              child: Text(
-                '$v ${widget.unit}',
-                style: const TextStyle(
-                  fontFamily: kAppFontFamily,
-                  fontFamilyFallback: kAppFontFallback,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w500,
-                  color: kInk,
-                  fontFeatures: kTabularFigures,
-                ),
-              ),
+      keyboardMode: _keyboardMode,
+      onToggleKeyboard: _toggleKeyboardMode,
+      onConfirm: _confirm,
+      child: _keyboardMode
+          ? _IosWheelKeyboardInput(
+              controller: _numCtrl,
+              unit: widget.unit,
+              decimal: false,
+              onSubmitted: _confirm,
+            )
+          : CupertinoPicker(
+              scrollController: _ctrl,
+              itemExtent: 40,
+              useMagnifier: true,
+              magnification: 1.08,
+              squeeze: 1.15,
+              onSelectedItemChanged: (idx) => setState(() => _selectedIdx = idx),
+              children: [
+                for (final v in _values)
+                  Center(
+                    child: Text(
+                      '$v ${widget.unit}',
+                      style: const TextStyle(
+                        fontFamily: kAppFontFamily,
+                        fontFamilyFallback: kAppFontFallback,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                        color: kInk,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }
@@ -570,13 +623,13 @@ class _IosDecimalWheelSheet extends StatefulWidget {
 class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
   late final FixedExtentScrollController _wholeCtrl;
   late final FixedExtentScrollController _decCtrl;
+  late final TextEditingController _numCtrl;
   late int _wholeIdx;
   late int _decIdx;
+  bool _keyboardMode = false;
 
-  @override
-  void initState() {
-    super.initState();
-    final clamped = widget.initialValue.clamp(
+  void _syncIndicesFromValue(double v) {
+    final clamped = v.clamp(
       widget.minWhole.toDouble(),
       widget.maxWhole + (widget.decimals.last / 10.0),
     );
@@ -597,15 +650,67 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
       }
     }
     _decIdx = bestDecIdx;
+  }
+
+  double get _currentWheelValue {
+    final whole = widget.minWhole + _wholeIdx;
+    final dec = widget.decimals[_decIdx];
+    return double.parse('$whole.$dec');
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _syncIndicesFromValue(widget.initialValue);
     _wholeCtrl = FixedExtentScrollController(initialItem: _wholeIdx);
     _decCtrl = FixedExtentScrollController(initialItem: _decIdx);
+    _numCtrl = TextEditingController(
+      text: widget.initialValue.toStringAsFixed(1),
+    );
   }
 
   @override
   void dispose() {
     _wholeCtrl.dispose();
     _decCtrl.dispose();
+    _numCtrl.dispose();
     super.dispose();
+  }
+
+  void _confirm() {
+    if (_keyboardMode) {
+      final parsed = double.tryParse(_numCtrl.text.trim());
+      if (parsed != null) {
+        final maxAllowed = widget.maxWhole + 0.99;
+        final out = parsed.clamp(widget.minWhole.toDouble(), maxAllowed);
+        Navigator.of(context).pop(double.parse(out.toStringAsFixed(2)));
+        return;
+      }
+    }
+    Navigator.of(context).pop(_currentWheelValue);
+  }
+
+  void _toggleKeyboardMode() {
+    setState(() {
+      if (!_keyboardMode) {
+        _numCtrl.text = _currentWheelValue.toStringAsFixed(1);
+        _numCtrl.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _numCtrl.text.length,
+        );
+        _keyboardMode = true;
+      } else {
+        final parsed = double.tryParse(_numCtrl.text.trim());
+        if (parsed != null) {
+          _syncIndicesFromValue(parsed);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_wholeCtrl.hasClients) _wholeCtrl.jumpToItem(_wholeIdx);
+            if (_decCtrl.hasClients) _decCtrl.jumpToItem(_decIdx);
+          });
+        }
+        _keyboardMode = false;
+      }
+    });
   }
 
   @override
@@ -613,91 +718,162 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
     final wholeCount = widget.maxWhole - widget.minWhole + 1;
     return _IosWheelContainer(
       title: widget.title,
-      onConfirm: () {
-        final whole = widget.minWhole + _wholeIdx;
-        final dec = widget.decimals[_decIdx];
-        final val = double.parse('$whole.$dec');
-        Navigator.of(context).pop(val);
-      },
-      child: Row(
-        children: [
-          const SizedBox(width: 24),
-          Expanded(
-            flex: 2,
-            child: CupertinoPicker.builder(
-              scrollController: _wholeCtrl,
-              itemExtent: 40,
-              useMagnifier: true,
-              magnification: 1.08,
-              squeeze: 1.15,
-              childCount: wholeCount,
-              onSelectedItemChanged: (idx) => setState(() => _wholeIdx = idx),
-              itemBuilder: (_, idx) => Center(
-                child: Text(
-                  '${widget.minWhole + idx}',
-                  style: const TextStyle(
-                    fontFamily: kAppFontFamily,
-                    fontFamilyFallback: kAppFontFallback,
-                    fontSize: 21,
-                    fontWeight: FontWeight.w600,
-                    color: kInk,
-                    fontFeatures: kTabularFigures,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const Text(
-            '.',
-            style: TextStyle(
-              fontFamily: kAppFontFamily,
-              fontFamilyFallback: kAppFontFallback,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              color: kInk,
-            ),
-          ),
-          Expanded(
-            flex: 1,
-            child: CupertinoPicker(
-              scrollController: _decCtrl,
-              itemExtent: 40,
-              useMagnifier: true,
-              magnification: 1.08,
-              squeeze: 1.15,
-              onSelectedItemChanged: (idx) => setState(() => _decIdx = idx),
+      keyboardMode: _keyboardMode,
+      onToggleKeyboard: _toggleKeyboardMode,
+      onConfirm: _confirm,
+      child: _keyboardMode
+          ? _IosWheelKeyboardInput(
+              controller: _numCtrl,
+              unit: widget.unit,
+              decimal: true,
+              onSubmitted: _confirm,
+            )
+          : Row(
               children: [
-                for (final d in widget.decimals)
-                  Center(
-                    child: Text(
-                      '$d',
-                      style: const TextStyle(
-                        fontFamily: kAppFontFamily,
-                        fontFamilyFallback: kAppFontFallback,
-                        fontSize: 21,
-                        fontWeight: FontWeight.w500,
-                        color: kInk,
-                        fontFeatures: kTabularFigures,
+                const SizedBox(width: 24),
+                Expanded(
+                  flex: 2,
+                  child: CupertinoPicker.builder(
+                    scrollController: _wholeCtrl,
+                    itemExtent: 40,
+                    useMagnifier: true,
+                    magnification: 1.08,
+                    squeeze: 1.15,
+                    childCount: wholeCount,
+                    onSelectedItemChanged: (idx) => setState(() => _wholeIdx = idx),
+                    itemBuilder: (_, idx) => Center(
+                      child: Text(
+                        '${widget.minWhole + idx}',
+                        style: const TextStyle(
+                          fontFamily: kAppFontFamily,
+                          fontFamilyFallback: kAppFontFallback,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w600,
+                          color: kInk,
+                          fontFeatures: kTabularFigures,
+                        ),
                       ),
                     ),
                   ),
+                ),
+                const Text(
+                  '.',
+                  style: TextStyle(
+                    fontFamily: kAppFontFamily,
+                    fontFamilyFallback: kAppFontFallback,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: kInk,
+                  ),
+                ),
+                Expanded(
+                  flex: 1,
+                  child: CupertinoPicker(
+                    scrollController: _decCtrl,
+                    itemExtent: 40,
+                    useMagnifier: true,
+                    magnification: 1.08,
+                    squeeze: 1.15,
+                    onSelectedItemChanged: (idx) => setState(() => _decIdx = idx),
+                    children: [
+                      for (final d in widget.decimals)
+                        Center(
+                          child: Text(
+                            '$d',
+                            style: const TextStyle(
+                              fontFamily: kAppFontFamily,
+                              fontFamilyFallback: kAppFontFallback,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w500,
+                              color: kInk,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 28),
+                  child: Text(
+                    widget.unit,
+                    style: const TextStyle(
+                      fontFamily: kAppFontFamily,
+                      fontFamilyFallback: kAppFontFallback,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: kSub,
+                    ),
+                  ),
+                ),
               ],
             ),
+    );
+  }
+}
+
+class _IosWheelKeyboardInput extends StatelessWidget {
+  final TextEditingController controller;
+  final String unit;
+  final bool decimal;
+  final VoidCallback onSubmitted;
+
+  const _IosWheelKeyboardInput({
+    required this.controller,
+    required this.unit,
+    required this.decimal,
+    required this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 28),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          decoration: BoxDecoration(
+            color: kSurface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: kHairline),
           ),
-          Padding(
-            padding: const EdgeInsets.only(right: 28),
-            child: Text(
-              widget.unit,
-              style: const TextStyle(
-                fontFamily: kAppFontFamily,
-                fontFamilyFallback: kAppFontFallback,
-                fontSize: 15,
-                fontWeight: FontWeight.w500,
-                color: kSub,
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  textAlign: TextAlign.right,
+                  keyboardType: TextInputType.numberWithOptions(decimal: decimal),
+                  onSubmitted: (_) => onSubmitted(),
+                  style: const TextStyle(
+                    fontFamily: kAppFontFamily,
+                    fontFamilyFallback: kAppFontFallback,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    color: kInk,
+                    fontFeatures: kTabularFigures,
+                  ),
+                  decoration: const InputDecoration.collapsed(
+                    hintText: '输入数值',
+                    hintStyle: TextStyle(fontSize: 18, color: kMuted),
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Text(
+                unit,
+                style: const TextStyle(
+                  fontFamily: kAppFontFamily,
+                  fontFamilyFallback: kAppFontFallback,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w500,
+                  color: kSub,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -705,67 +881,87 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
 
 class _IosWheelContainer extends StatelessWidget {
   final String title;
+  final bool keyboardMode;
+  final VoidCallback onToggleKeyboard;
   final VoidCallback onConfirm;
   final Widget child;
 
   const _IosWheelContainer({
     required this.title,
+    required this.keyboardMode,
+    required this.onToggleKeyboard,
     required this.onConfirm,
     required this.child,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: kCanvas,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      clipBehavior: Clip.antiAlias,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: const BoxDecoration(
-                color: kSurface,
-                border: Border(bottom: BorderSide(color: kHairline)),
-              ),
-              child: Row(
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
-                  ),
-                  Expanded(
-                    child: Center(
-                      child: Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w600,
-                          color: kInk,
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Material(
+        color: kCanvas,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                height: 48,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: const BoxDecoration(
+                  color: kSurface,
+                  border: Border(bottom: BorderSide(color: kHairline)),
+                ),
+                child: Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: kInk,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: onConfirm,
-                    child: const Text(
-                      '确定',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: kCobaltAccent,
+                    IconButton(
+                      onPressed: onToggleKeyboard,
+                      tooltip: keyboardMode ? '切回滚轮' : '切换键盘',
+                      icon: Icon(
+                        keyboardMode
+                            ? Icons.tune_rounded
+                            : Icons.keyboard_alt_outlined,
+                        size: 19,
+                        color: kSub,
                       ),
                     ),
-                  ),
-                ],
+                    TextButton(
+                      onPressed: onConfirm,
+                      child: const Text(
+                        '确定',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: kCobaltAccent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            SizedBox(height: 220, child: child),
-          ],
+              SizedBox(height: keyboardMode ? 120 : 220, child: child),
+            ],
+          ),
         ),
       ),
     );

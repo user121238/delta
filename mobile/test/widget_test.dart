@@ -68,76 +68,78 @@ void main() {
     var filterKind = 'all';
     var monthCalendarOpen = false;
     var calendarMonth = DateTime(2026, 12);
-    final entries = [
-      const EntryItem(
-        id: 1,
+    await tester.runAsync(() async {
+      await db.insertEntry(
         occurredDate: '2026-12-18',
         occurredAt: '2026-12-18T08:00:00',
         kind: EntryKinds.meal,
         rawText: '鸡蛋',
-        mediaUrls: [],
+        mediaUrls: const [],
         summary: '早餐鸡蛋',
-        payload: {'kcal': 260},
+        payload: const {'kcal': 260},
         aiComment: '',
         status: EntryStatuses.confirmed,
-        createdAt: '2026-12-18T08:00:00',
-      ),
-      const EntryItem(
-        id: 2,
+      );
+      await db.insertEntry(
         occurredDate: '2026-12-17',
         occurredAt: '2026-12-17T08:00:00',
         kind: EntryKinds.meal,
         rawText: '燕麦',
-        mediaUrls: [],
+        mediaUrls: const [],
         summary: '早餐燕麦',
-        payload: {'kcal': 310},
+        payload: const {'kcal': 310},
         aiComment: '',
         status: EntryStatuses.confirmed,
-        createdAt: '2026-12-17T08:00:00',
-      ),
-      const EntryItem(
-        id: 3,
+      );
+      await db.insertEntry(
         occurredDate: '2026-12-10',
         occurredAt: '2026-12-10T18:00:00',
         kind: EntryKinds.workout,
         rawText: '夜跑',
-        mediaUrls: [],
+        mediaUrls: const [],
         summary: '夜跑 5km',
-        payload: {'active_kcal': 320},
+        payload: const {'active_kcal': 320},
         aiComment: '',
         status: EntryStatuses.confirmed,
-        createdAt: '2026-12-10T18:00:00',
-      ),
-    ];
+      );
+    });
+    var entries = (await tester.runAsync(() => db.getEntries(limit: 50)))!;
+    late StateSetter hostSetState;
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: StatefulBuilder(
-            builder: (ctx, setState) => TimelinePage(
-              db: db,
-              media: media,
-              entries: entries,
-              profile: const UserProfile(),
-              filterKind: filterKind,
-              onFilterKindChanged: (k) => setState(() => filterKind = k),
-              selectedDate: selectedDate,
-              onSelectDate: (d) => setState(() {
-                selectedDate = d;
-                final parsed = DateTime.tryParse(d);
-                if (parsed != null) calendarMonth = DateTime(parsed.year, parsed.month);
-              }),
-              monthCalendarOpen: monthCalendarOpen,
-              onToggleMonthCalendar: (v) =>
-                  setState(() => monthCalendarOpen = v ?? !monthCalendarOpen),
-              calendarMonth: calendarMonth,
-              onChangeCalendarMonth: (m) => setState(() => calendarMonth = m),
-              highlightedEntryId: null,
-              jumpSequence: 0,
-              openComposerSignal: 0,
-              onRefresh: () async {},
-              onToast: (_) {},
-            ),
+            builder: (ctx, setState) {
+              hostSetState = setState;
+              return TimelinePage(
+                db: db,
+                media: media,
+                entries: entries,
+                profile: const UserProfile(),
+                filterKind: filterKind,
+                onFilterKindChanged: (k) => setState(() => filterKind = k),
+                selectedDate: selectedDate,
+                onSelectDate: (d) => setState(() {
+                  selectedDate = d;
+                  final parsed = DateTime.tryParse(d);
+                  if (parsed != null) calendarMonth = DateTime(parsed.year, parsed.month);
+                }),
+                monthCalendarOpen: monthCalendarOpen,
+                onToggleMonthCalendar: (v) =>
+                    setState(() => monthCalendarOpen = v ?? !monthCalendarOpen),
+                calendarMonth: calendarMonth,
+                onChangeCalendarMonth: (m) => setState(() => calendarMonth = m),
+                highlightedEntryId: null,
+                jumpSequence: 0,
+                openComposerSignal: 0,
+                onRefresh: () async {
+                  final fresh = await db.getEntries(limit: 50);
+                  hostSetState(() => entries = fresh);
+                },
+                onToast: (_) {},
+              );
+            },
           ),
         ),
       ),
@@ -168,14 +170,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(selectedDate, '2026-12-10');
 
-    // 1c. Long-pressing timeline node opens delete confirmation dialog cleanly
+    // 1c. Long-pressing timeline node deletes sole entry cleanly without desync, then Undo restores it
     await tester.longPress(find.text('夜跑 5km').last);
     await tester.pumpAndSettle();
     expect(find.text('删除这条记录？'), findsOneWidget);
-    expect(find.text('移入回收站'), findsOneWidget);
-    await tester.tap(find.text('取消'));
+    await tester.tap(find.text('移入回收站'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
     await tester.pumpAndSettle();
-    expect(find.text('删除这条记录？'), findsNothing);
+    // Auto-resolved away from empty 2026-12-10 -> 2026-12-17 cleanly!
+    expect(selectedDate, '2026-12-17');
+    expect(find.text('撤销'), findsOneWidget);
+
+    await tester.tap(find.text('撤销'));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(entries.length, 3);
 
     // 2. Fling left on TabBarView stream -> switches category 'all' -> 'meal'.
     await tester.fling(find.byType(TabBarView), const Offset(-450, 0), 1200);
@@ -248,6 +259,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2,050 kcal'), findsOneWidget);
 
+    // Verify inline keyboard fallback inside wheel sheet can enter exact numbers (2088 kcal)
+    await tester.tap(find.text('每日热量预算'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('切换键盘'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '2088');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('2,088 kcal'), findsOneWidget);
+
     await tester.tap(find.text('保存'));
     await tester.pump();
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
@@ -259,7 +280,7 @@ void main() {
     await tester.tap(find.byTooltip('返回'));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
     await tester.pumpAndSettle();
-    expect(find.textContaining('2050 kcal'), findsOneWidget);
+    expect(find.textContaining('2088 kcal'), findsOneWidget);
 
     // Push secondary AI Model page and add a custom provider + key
     await tester.tap(find.text('AI 模型设置'));
