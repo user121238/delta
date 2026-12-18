@@ -14,10 +14,7 @@ on:
       - master
       - main
     paths:
-      - 'mobile/**'
-      - '!mobile/**/*.md'
-      - '.github/workflows/mobile-build.yml'
-      - 'CHANGELOG.md'
+      - 'mobile/pubspec.yaml'
     tags:
       - 'v*'
 
@@ -29,12 +26,19 @@ jobs:
       version_name: ${{ steps.meta.outputs.version_name }}
       build_number: ${{ steps.meta.outputs.build_number }}
       release_tag: ${{ steps.meta.outputs.release_tag }}
+      should_build: ${{ steps.meta.outputs.should_build }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Parse version from tag or mobile/pubspec.yaml
+      - name: Parse version and check whether this is a new release
         id: meta
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           RAW_VERSION=$(awk -F': *' '/^version:/{print $2; exit}' mobile/pubspec.yaml | tr -d '\r')
           PUBSPEC_NAME="${RAW_VERSION%%+*}"
@@ -51,14 +55,38 @@ jobs:
             RELEASE_TAG="v${VERSION_NAME}"
           fi
 
+          SHOULD_BUILD="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            SHOULD_BUILD="true"
+          else
+            VERSION_CHANGED="false"
+            if [ -z "$BEFORE_SHA" ] || [[ "$BEFORE_SHA" =~ ^0+$ ]]; then
+              VERSION_CHANGED="true"
+            elif git diff "$BEFORE_SHA" "${GITHUB_SHA}" -- mobile/pubspec.yaml | grep -q '^+version:'; then
+              VERSION_CHANGED="true"
+            fi
+
+            if [ "$VERSION_CHANGED" = "true" ]; then
+              if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+                echo "Release ${RELEASE_TAG} already exists; skipping auto build."
+              else
+                SHOULD_BUILD="true"
+              fi
+            else
+              echo "mobile/pubspec.yaml version line unchanged; skipping auto build."
+            fi
+          fi
+
           echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "build_number=${PUBSPEC_BUILD}" >> "$GITHUB_OUTPUT"
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
-          echo "Resolved version=${VERSION_NAME}+${PUBSPEC_BUILD}, release_tag=${RELEASE_TAG}"
+          echo "should_build=${SHOULD_BUILD}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${VERSION_NAME}+${PUBSPEC_BUILD}, release_tag=${RELEASE_TAG}, should_build=${SHOULD_BUILD}"
 
   build_ios_unsigned:
     name: Build Unsigned iOS IPA
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -106,6 +134,7 @@ jobs:
   build_android_apk:
     name: Build Android APK
     needs: prepare
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -150,6 +179,7 @@ jobs:
   publish_release:
     name: Publish GitHub Release
     needs: [prepare, build_ios_unsigned, build_android_apk]
+    if: needs.prepare.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

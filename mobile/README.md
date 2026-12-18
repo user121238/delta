@@ -54,4 +54,4 @@ cd mobile
 flutter build ios --release --no-codesign
 ```
 
-仓库推送触发 `.github/workflows/mobile-build.yml` 时会自动构建 `Delta-v<version>-ios-unsigned.ipa` 与 `Delta-v<version>-android.apk`，并结合根目录 [`CHANGELOG.md`](../CHANGELOG.md) 自动发布对应 GitHub Release。
+在 [pubspec.yaml](pubspec.yaml) 递增新版本号并推送至主分支（或推送 `v*` 标签 / 手动触发）时，`.github/workflows/mobile-build.yml` 会自动构建 `Delta-v<version>-ios-unsigned.ipa` 与 `Delta-v<version>-android.apk`，并结合根目录 [`CHANGELOG.md`](../CHANGELOG.md) 自动发布对应 GitHub Release；日常代码或文档提交不会重复触发打包。
