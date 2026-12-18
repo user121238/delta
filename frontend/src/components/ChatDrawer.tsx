@@ -20,6 +20,7 @@ import {
 } from '../api';
 import type { ChatMessageDto, EntryDto } from '../types';
 import { DateFilterBar } from './DateFilterBar';
+import { ImageLightbox } from './ImageLightbox';
 import { MarkdownView } from './MarkdownView';
 
 interface Props {
@@ -27,11 +28,22 @@ interface Props {
   refreshToken?: number;
   onEntriesCreated: () => Promise<void>;
   onConfirmEntry: (entry: EntryDto) => Promise<void>;
+  onConfirmDrafts?: (ids: number[]) => Promise<void>;
   onToggleHalve: (entry: EntryDto) => Promise<void>;
   onDeleteEntry: (id: number) => Promise<void>;
+  onJumpToEntry?: (entry: EntryDto) => void;
 }
 
-export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConfirmEntry, onToggleHalve, onDeleteEntry }: Props) {
+export function ChatDrawer({
+  entries,
+  refreshToken = 0,
+  onEntriesCreated,
+  onConfirmEntry,
+  onConfirmDrafts,
+  onToggleHalve,
+  onDeleteEntry,
+  onJumpToEntry,
+}: Props) {
   const [messages, setMessages] = useState<ChatMessageDto[]>([]);
   const [input, setInput] = useState('');
   const [images, setImages] = useState<string[]>([]);
@@ -42,6 +54,7 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [selectedDay, setSelectedDay] = useState<string>(() => localTodayIso());
   const [collapsedDays, setCollapsedDays] = useState<Record<string, boolean>>({});
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -289,13 +302,38 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
               {m.mediaUrls.length > 0 ? (
                 <div className="mb-1.5 flex flex-wrap gap-1.5">
                   {m.mediaUrls.map((u) => (
-                    <img key={u} src={u} alt="图" className="h-16 w-16 rounded-lg object-cover" />
+                    <button
+                      key={u}
+                      type="button"
+                      onClick={() => setLightboxUrl(u)}
+                      className="overflow-hidden rounded-lg border border-white/15"
+                      title="点击查看大图"
+                    >
+                      <img src={u} alt="图" className="h-16 w-16 object-cover" />
+                    </button>
                   ))}
                 </div>
               ) : null}
               {m.role === 'assistant' ? <MarkdownView content={m.content} /> : m.content}
-              {m.linkedEntryIds.length > 0 ? (
+              {m.linkedEntryIds.length > 0 ? (() => {
+                const draftLinkedIds = m.linkedEntryIds.filter((eid) => {
+                  const found = entries.find((x) => x.id === eid);
+                  return found?.status === 'draft';
+                });
+                return (
                 <div className="mt-2 space-y-1.5 border-t border-zinc-200/70 pt-2">
+                  {onConfirmDrafts && draftLinkedIds.length >= 2 ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void onConfirmDrafts(draftLinkedIds)}
+                        className="inline-flex items-center gap-1 rounded-md bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-zinc-800"
+                      >
+                        <Check className="h-2.5 w-2.5" />
+                        一键确认本轮草稿 ({draftLinkedIds.length})
+                      </button>
+                    </div>
+                  ) : null}
                   {m.linkedEntryIds.map((eid) => {
                     const linked = entries.find((x) => x.id === eid);
                     if (!linked) {
@@ -319,15 +357,28 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
                     return (
                       <div
                         key={eid}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] text-zinc-800"
+                        onClick={() => onJumpToEntry?.(linked)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            onJumpToEntry?.(linked);
+                          }
+                        }}
+                        title="点击跳转到时间线对应卡片"
+                        className="group flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] text-zinc-800 transition hover:border-zinc-400 hover:bg-zinc-50/70"
                       >
                         <div className="min-w-0 flex-1 truncate">
-                          <span className="font-medium">{linked.summary}</span>
+                          <span className="font-medium group-hover:underline underline-offset-2">{linked.summary}</span>
                           {metricText ? (
                             <span className="ml-1.5 text-zinc-500 tabular-nums">{metricText}</span>
                           ) : null}
                         </div>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div
+                          className="flex shrink-0 items-center gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {linked.kind === 'meal' ? (
                             <button
                               type="button"
@@ -347,7 +398,7 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
                                 className="inline-flex items-center gap-0.5 rounded bg-zinc-900 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-zinc-800"
                               >
                                 <Check className="h-2.5 w-2.5" />
-                                确认入账
+                                确认记录
                               </button>
                               {confirmDeleteId === linked.id ? (
                                 <>
@@ -382,7 +433,7 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
                             </>
                           ) : (
                             <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] text-emerald-700">
-                              已入账
+                              已记录
                             </span>
                           )}
                         </div>
@@ -390,7 +441,8 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
                     );
                   })}
                 </div>
-              ) : null}
+                );
+              })() : null}
             </div>
             <span className="mt-0.5 px-1 text-[10px] text-zinc-400 tabular-nums">
               {m.createdAt.slice(11, 16)}
@@ -466,6 +518,8 @@ export function ChatDrawer({ entries, refreshToken = 0, onEntriesCreated, onConf
           </button>
         </div>
       </form>
+
+      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
     </div>
   );
 }

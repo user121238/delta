@@ -153,10 +153,9 @@ api.MapPost("/logs", async (
         : today;
     var occurredAt = $"{occurredDate}T{DateTime.Now:HH:mm:ss}";
 
-    var mediaUrls = await media.SaveDataUrlsAsync(req.MediaDataUrls, ct);
-
     if (!req.UseAi)
     {
+        var mediaUrls = await media.SaveDataUrlsAsync(req.MediaDataUrls, ct);
         var guessedKind = GuessSimpleKind(rawText, out var guessedPayload);
         var kind = !string.IsNullOrWhiteSpace(req.ManualKind) && EntryKinds.All.Contains(req.ManualKind)
             ? req.ManualKind
@@ -177,6 +176,7 @@ api.MapPost("/logs", async (
     var (_, routeKey, _) = aiConfig.ResolveRoute(hasMedia);
     if (string.IsNullOrWhiteSpace(routeKey))
     {
+        var mediaUrls = await media.SaveDataUrlsAsync(req.MediaDataUrls, ct);
         var kind = GuessSimpleKind(rawText, out var guessedPayload);
         var summary = BuildManualSummary(kind, rawText, guessedPayload);
         var inserted = await database.InsertEntryAsync(
@@ -201,6 +201,7 @@ api.MapPost("/logs", async (
             req.MediaDataUrls ?? [],
             ct);
 
+        var mediaUrls = await media.SaveDataUrlsAsync(req.MediaDataUrls, ct);
         var created = await ApplyParsedEntriesAsync(
             database, parsed.Entries, rawText, mediaUrls, allowedHistoryMedia: null, ct);
 
@@ -210,6 +211,12 @@ api.MapPost("/logs", async (
     {
         return Results.Json(new { error = ex.Message }, statusCode: StatusCodes.Status502BadGateway);
     }
+});
+
+api.MapPost("/entries/confirm-all", async (ConfirmDraftsRequest? req, DeltaDb database, CancellationToken ct) =>
+{
+    var confirmedCount = await database.ConfirmDraftsAsync(req?.Ids, ct);
+    return Results.Ok(new { confirmedCount });
 });
 
 api.MapPatch("/entries/{id:long}", async (long id, UpdateEntryRequest req, DeltaDb database, CancellationToken ct) =>
@@ -302,10 +309,16 @@ api.MapPost("/entries/{id:long}/restore", async (long id, DeltaDb database, Canc
     return restored is null ? Results.NotFound(new { error = "回收站中未找到该记录" }) : Results.Ok(restored);
 });
 
-api.MapDelete("/entries/{id:long}/permanent", async (long id, DeltaDb database, CancellationToken ct) =>
+api.MapDelete("/entries/{id:long}/permanent", async (long id, DeltaDb database, MediaStore media, CancellationToken ct) =>
 {
     var purged = await database.PurgeEntryAsync(id, ct);
-    return purged ? Results.Ok(new { ok = true }) : Results.NotFound(new { error = "回收站中未找到该记录" });
+    if (!purged)
+    {
+        return Results.NotFound(new { error = "回收站中未找到该记录" });
+    }
+    var referenced = await database.GetAllReferencedMediaUrlsAsync(ct);
+    media.CleanupOrphanFiles(referenced);
+    return Results.Ok(new { ok = true });
 });
 
 api.MapGet("/trends", async (DeltaDb database, int? days, CancellationToken ct) =>
@@ -344,7 +357,6 @@ api.MapPost("/chat", async (
     }
 
     var today = DateTime.Now.ToString("yyyy-MM-dd");
-    var mediaUrls = await media.SaveDataUrlsAsync(req.MediaDataUrls, ct);
     var history = await database.GetMessagesAsync(12, ct);
     var snapshot = await database.BuildDynamicContextSnapshotAsync(today, ct);
 
@@ -358,6 +370,8 @@ api.MapPost("/chat", async (
             text,
             req.MediaDataUrls ?? [],
             ct);
+
+        var mediaUrls = await media.SaveDataUrlsAsync(req.MediaDataUrls, ct);
 
         var restoredEntries = new List<EntryDto>();
         foreach (var rid in parsed.RestoreIds.Distinct())
@@ -401,9 +415,11 @@ api.MapPost("/chat", async (
     }
 });
 
-api.MapDelete("/chat", async (DeltaDb database, CancellationToken ct) =>
+api.MapDelete("/chat", async (DeltaDb database, MediaStore media, CancellationToken ct) =>
 {
     await database.ClearMessagesAsync(ct);
+    var referenced = await database.GetAllReferencedMediaUrlsAsync(ct);
+    media.CleanupOrphanFiles(referenced);
     return Results.Ok(new { ok = true });
 });
 

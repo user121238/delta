@@ -335,6 +335,69 @@ public sealed class DeltaDb
         return await cmd.ExecuteNonQueryAsync(ct) > 0;
     }
 
+    public async Task<int> ConfirmDraftsAsync(IReadOnlyCollection<long>? ids = null, CancellationToken ct = default)
+    {
+        await using var conn = OpenConnection();
+        await using var cmd = conn.CreateCommand();
+
+        var validIds = ids?.Where(id => id > 0).Distinct().ToList() ?? [];
+        if (validIds.Count > 0)
+        {
+            var paramNames = new List<string>(validIds.Count);
+            for (var i = 0; i < validIds.Count; i++)
+            {
+                var p = $"$id{i}";
+                paramNames.Add(p);
+                cmd.Parameters.AddWithValue(p, validIds[i]);
+            }
+            cmd.CommandText = $"""
+                UPDATE entries
+                SET status = $confirmed
+                WHERE deleted_at IS NULL
+                  AND status = $draft
+                  AND id IN ({string.Join(", ", paramNames)})
+                """;
+        }
+        else
+        {
+            cmd.CommandText = """
+                UPDATE entries
+                SET status = $confirmed
+                WHERE deleted_at IS NULL
+                  AND status = $draft
+                """;
+        }
+
+        cmd.Parameters.AddWithValue("$confirmed", EntryStatuses.Confirmed);
+        cmd.Parameters.AddWithValue("$draft", EntryStatuses.Draft);
+        return await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<HashSet<string>> GetAllReferencedMediaUrlsAsync(CancellationToken ct = default)
+    {
+        var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        await using var conn = OpenConnection();
+
+        foreach (var table in new[] { "entries", "messages" })
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = $"SELECT media_json FROM {table}";
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                foreach (var url in DeserializeStringList(reader.GetString(0)))
+                {
+                    if (!string.IsNullOrWhiteSpace(url))
+                    {
+                        referenced.Add(url.Trim());
+                    }
+                }
+            }
+        }
+
+        return referenced;
+    }
+
     public async Task<List<ChatMessageDto>> GetMessagesAsync(int limit = 50, CancellationToken ct = default)
     {
         await using var conn = OpenConnection();
@@ -613,6 +676,15 @@ public sealed class DeltaDb
         Directory.CreateDirectory(backupDir);
         var fileName = $"delta-pre-import-{DateTime.Now:yyyyMMdd-HHmmss}.db";
         await CreateBackupCopyAsync(Path.Combine(backupDir, fileName), ct);
+
+        // Keep only the 5 most recent pre-import snapshots to avoid unbounded disk growth.
+        foreach (var stale in Directory.GetFiles(backupDir, "delta-pre-import-*.db")
+                     .OrderByDescending(Path.GetFileName, StringComparer.Ordinal)
+                     .Skip(5))
+        {
+            try { File.Delete(stale); } catch { /* ignore cleanup failure */ }
+        }
+
         return fileName;
     }
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BarChart3, Clock, Loader2, Lock, MessageSquare } from 'lucide-react';
-import { api, setAuthRequiredHandler } from './api';
+import { api, localTodayIso, setAuthRequiredHandler } from './api';
 import { ChatDrawer } from './components/ChatDrawer';
 import { ComposerBar } from './components/ComposerBar';
 import { SettingsModal } from './components/SettingsModal';
@@ -25,6 +25,9 @@ export function App() {
   const [trends, setTrends] = useState<TrendsResponse | null>(null);
   const [targetWeightJin, setTargetWeightJin] = useState(132);
   const [filterKind, setFilterKind] = useState('all');
+  const [timelineDate, setTimelineDate] = useState<string>(() => localTodayIso());
+  const [highlightedEntryId, setHighlightedEntryId] = useState<number | null>(null);
+  const [jumpSeq, setJumpSeq] = useState(0);
   const [mobileTab, setMobileTab] = useState<MobileTab>('timeline');
   const [desktopRightTab, setDesktopRightTab] = useState<DesktopRightTab>('trends');
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -50,9 +53,9 @@ export function App() {
     return () => setAuthRequiredHandler(null);
   }, []);
 
-  const refreshAll = useCallback(async (kind = filterKind) => {
+  const refreshAll = useCallback(async () => {
     const [entriesData, trashData, trendsData, settingsData] = await Promise.all([
-      api.getEntries(kind),
+      api.getEntries(),
       api.getTrash(),
       api.getTrends(30),
       api.getSettings(),
@@ -61,12 +64,12 @@ export function App() {
     setTrashEntries(trashData);
     setTrends(trendsData);
     setTargetWeightJin(settingsData.profile.targetWeightJin);
-  }, [filterKind]);
+  }, []);
 
   useEffect(() => {
     if (!authChecked || !authenticated) return;
-    void refreshAll(filterKind);
-  }, [authChecked, authenticated, filterKind, refreshAll]);
+    void refreshAll();
+  }, [authChecked, authenticated, refreshAll]);
 
   async function handlePinSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -108,22 +111,58 @@ export function App() {
   }) {
     const res = await api.createLog(input);
     if (res.reply) showToast(res.reply);
-    await refreshAll(filterKind);
+    await refreshAll();
   }
 
   async function handleConfirm(entry: EntryDto) {
     await api.updateEntry(entry.id, { status: 'confirmed' });
-    await refreshAll(filterKind);
+    await refreshAll();
+  }
+
+  async function handleConfirmAll(ids: number[]) {
+    if (ids.length === 0) return;
+    const res = await api.confirmAllDrafts(ids);
+    await refreshAll();
+    if (res.confirmedCount > 0) {
+      showToast(`已一键确认 ${res.confirmedCount} 条草稿记录。`);
+    }
+  }
+
+  useEffect(() => {
+    if (!highlightedEntryId) return;
+    const scrollTimer = window.setTimeout(() => {
+      const el = document.getElementById(`entry-card-${highlightedEntryId}`);
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+    const clearTimer = window.setTimeout(() => {
+      setHighlightedEntryId((cur) => (cur === highlightedEntryId ? null : cur));
+    }, 2000);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [highlightedEntryId, jumpSeq, mobileTab, timelineDate, filterKind]);
+
+  function handleJumpToEntry(entry: EntryDto) {
+    if (filterKind !== 'all' && filterKind !== entry.kind) {
+      setFilterKind('all');
+    }
+    if (timelineDate !== 'all' && timelineDate !== entry.occurredDate) {
+      setTimelineDate(entry.occurredDate);
+    }
+    setMobileTab('timeline');
+    setHighlightedEntryId(entry.id);
+    setJumpSeq((n) => n + 1);
   }
 
   async function handleToggleHalve(entry: EntryDto) {
     await api.toggleHalveMeal(entry.id);
-    await refreshAll(filterKind);
+    await refreshAll();
   }
 
   async function handleRecalculate(id: number, hint?: string, rawText?: string) {
     await api.recalculateEntry(id, { hint, rawText });
-    await refreshAll(filterKind);
+    await refreshAll();
     showToast('已按最新信息重新计算热量与明细。');
   }
 
@@ -132,23 +171,23 @@ export function App() {
     patch: { occurredDate?: string; occurredAt?: string; summary?: string; rawText?: string; payload?: EntryPayload }
   ) {
     await api.updateEntry(id, patch);
-    await refreshAll(filterKind);
+    await refreshAll();
   }
 
   async function handleDelete(id: number) {
     await api.deleteEntry(id);
-    await refreshAll(filterKind);
+    await refreshAll();
   }
 
   async function handleRestore(id: number) {
     await api.restoreEntry(id);
-    await refreshAll(filterKind);
+    await refreshAll();
     showToast('已从回收站恢复该记录。');
   }
 
   async function handlePurge(id: number) {
     await api.purgeEntry(id);
-    await refreshAll(filterKind);
+    await refreshAll();
   }
 
   if (!authChecked) {
@@ -241,7 +280,11 @@ export function App() {
               trashEntries={trashEntries}
               filterKind={filterKind}
               onFilterChange={setFilterKind}
+              selectedDate={timelineDate}
+              onSelectDate={setTimelineDate}
+              highlightedEntryId={highlightedEntryId}
               onConfirm={handleConfirm}
+              onConfirmAll={handleConfirmAll}
               onToggleHalve={handleToggleHalve}
               onRecalculate={handleRecalculate}
               onUpdate={handleUpdate}
@@ -294,10 +337,12 @@ export function App() {
               <ChatDrawer
                 entries={entries}
                 refreshToken={chatRefreshToken}
-                onEntriesCreated={() => refreshAll(filterKind)}
+                onEntriesCreated={() => refreshAll()}
                 onConfirmEntry={handleConfirm}
+                onConfirmDrafts={handleConfirmAll}
                 onToggleHalve={handleToggleHalve}
                 onDeleteEntry={handleDelete}
+                onJumpToEntry={handleJumpToEntry}
               />
             </div>
 
@@ -313,10 +358,12 @@ export function App() {
                 <ChatDrawer
                   entries={entries}
                   refreshToken={chatRefreshToken}
-                  onEntriesCreated={() => refreshAll(filterKind)}
+                  onEntriesCreated={() => refreshAll()}
                   onConfirmEntry={handleConfirm}
+                  onConfirmDrafts={handleConfirmAll}
                   onToggleHalve={handleToggleHalve}
                   onDeleteEntry={handleDelete}
+                  onJumpToEntry={handleJumpToEntry}
                 />
               )}
             </div>
@@ -363,7 +410,7 @@ export function App() {
         pinRequired={pinRequired}
         onClose={() => setSettingsOpen(false)}
         onSaved={async () => {
-          await refreshAll(filterKind);
+          await refreshAll();
           setChatRefreshToken((t) => t + 1);
         }}
         onLogout={handleLogout}

@@ -87,4 +87,31 @@ public sealed class MediaStore
         }
         return result;
     }
+
+    /// <summary>
+    /// Removes files in uploads/ that are no longer referenced by any entry (including recycle bin) or chat message.
+    /// </summary>
+    public int CleanupOrphanFiles(IReadOnlySet<string> referencedUrls)
+    {
+        if (!Directory.Exists(_uploadsRoot)) return 0;
+
+        var deleted = 0;
+        foreach (var filePath in Directory.EnumerateFiles(_uploadsRoot, "*", SearchOption.AllDirectories))
+        {
+            var rel = Path.GetRelativePath(_uploadsRoot, filePath).Replace('\\', '/');
+            var url = $"/uploads/{rel}";
+            if (referencedUrls.Contains(url)) continue;
+
+            try
+            {
+                File.Delete(filePath);
+                deleted++;
+            }
+            catch
+            {
+                // ignore locked/transient files
+            }
+        }
+        return deleted;
+    }
 }

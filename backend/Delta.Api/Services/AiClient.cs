@@ -271,7 +271,11 @@ public sealed partial class AiClient
         var hasDistinctPrimary = !string.IsNullOrWhiteSpace(priKey) &&
                                  !string.Equals(visModel, priModel, StringComparison.OrdinalIgnoreCase);
 
-        if (!hasDistinctPrimary)
+        // Single-shot for 1-2 images when text and vision share one multimodal model;
+        // for >=3 images or distinct vision/text models, split per-image OCR first so synthesis gets clean text + JSON mode.
+        var useTwoStageOcr = !string.IsNullOrWhiteSpace(visKey) && (hasDistinctPrimary || imageDataUrls.Count >= 3);
+
+        if (!useTwoStageOcr)
         {
             var imgHeader = $"本次共附带 {imageDataUrls.Count} 张图片（按顺序编号为 图0 ~ 图{imageDataUrls.Count - 1}），请按各自所属事件拆分 entries 并填写对应的 media_indexes。";
             var combinedPrompt = string.IsNullOrWhiteSpace(userText) ? imgHeader : $"{imgHeader}\n{userText}";

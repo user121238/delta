@@ -89,6 +89,7 @@ export const api = {
     id: number,
     body: {
       occurredDate?: string;
+      occurredAt?: string;
       kind?: EntryKind;
       rawText?: string;
       summary?: string;
@@ -99,6 +100,13 @@ export const api = {
     return request<EntryDto>(`/api/entries/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
+    });
+  },
+
+  confirmAllDrafts(ids?: number[]): Promise<{ confirmedCount: number }> {
+    return request<{ confirmedCount: number }>('/api/entries/confirm-all', {
+      method: 'POST',
+      body: JSON.stringify(ids && ids.length > 0 ? { ids } : {}),
     });
   },
 

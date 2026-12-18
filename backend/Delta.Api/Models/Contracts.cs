@@ -61,6 +61,9 @@ public sealed record RecalculateEntryRequest(
     string? Hint = null,
     string? RawText = null);
 
+public sealed record ConfirmDraftsRequest(
+    List<long>? Ids = null);
+
 public sealed record ChatRequest(
     string? Message,
     List<string>? MediaDataUrls = null);

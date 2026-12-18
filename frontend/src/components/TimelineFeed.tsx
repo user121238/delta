@@ -16,8 +16,9 @@ import {
   X,
 } from 'lucide-react';
 import type { EntryDto, EntryKind, EntryPayload, MealItem } from '../types';
-import { formatDayHeading, formatDayPill, formatUnknownError, localTodayIso } from '../api';
+import { formatDayHeading, formatDayPill, formatUnknownError } from '../api';
 import { DateFilterBar } from './DateFilterBar';
+import { ImageLightbox } from './ImageLightbox';
 import { MarkdownView } from './MarkdownView';
 
 interface Props {
@@ -25,7 +26,11 @@ interface Props {
   trashEntries: EntryDto[];
   filterKind: string;
   onFilterChange: (kind: string) => void;
+  selectedDate: string;
+  onSelectDate: (date: string) => void;
+  highlightedEntryId?: number | null;
   onConfirm: (entry: EntryDto) => Promise<void>;
+  onConfirmAll: (ids: number[]) => Promise<void>;
   onToggleHalve: (entry: EntryDto) => Promise<void>;
   onRecalculate: (id: number, hint?: string, rawText?: string) => Promise<void>;
   onUpdate: (
@@ -68,7 +73,11 @@ export function TimelineFeed({
   trashEntries,
   filterKind,
   onFilterChange,
+  selectedDate,
+  onSelectDate,
+  highlightedEntryId,
   onConfirm,
+  onConfirmAll,
   onToggleHalve,
   onRecalculate,
   onUpdate,
@@ -93,23 +102,60 @@ export function TimelineFeed({
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [confirmPurgeId, setConfirmPurgeId] = useState<number | null>(null);
-  const [selectedDate, setSelectedDate] = useState<string>(() => localTodayIso());
+  const [confirmAllBusy, setConfirmAllBusy] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  const kindFilteredEntries = useMemo(() => {
+    if (filterKind === 'all') return entries;
+    return entries.filter((e) => e.kind === filterKind);
+  }, [entries, filterKind]);
 
   const activeDateSet = useMemo(() => {
     const set = new Set<string>();
-    for (const e of entries) {
+    for (const e of kindFilteredEntries) {
       if (e.occurredDate) set.add(e.occurredDate);
     }
     return set;
-  }, [entries]);
+  }, [kindFilteredEntries]);
 
   const visibleEntries = useMemo(() => {
-    if (selectedDate === 'all') return entries;
-    return entries.filter((e) => e.occurredDate === selectedDate);
-  }, [entries, selectedDate]);
+    if (selectedDate === 'all') return kindFilteredEntries;
+    return kindFilteredEntries.filter((e) => e.occurredDate === selectedDate);
+  }, [kindFilteredEntries, selectedDate]);
+
+  const visibleDraftIds = useMemo(
+    () => visibleEntries.filter((e) => e.status === 'draft').map((e) => e.id),
+    [visibleEntries]
+  );
+
+  const dayTotalsMap = useMemo(() => {
+    const map = new Map<string, { intake: number; burn: number; weightJin: number | null }>();
+    for (const e of entries) {
+      if (e.status !== 'confirmed') continue;
+      const cur = map.get(e.occurredDate) ?? { intake: 0, burn: 0, weightJin: null };
+      if (e.kind === 'meal') {
+        cur.intake += Math.round(Number(e.payload.kcal) || 0);
+      } else if (e.kind === 'workout') {
+        cur.burn += Math.round(Number(e.payload.active_kcal) || 0);
+      } else if (e.kind === 'weight' && cur.weightJin === null && e.payload.jin !== undefined) {
+        cur.weightJin = e.payload.jin;
+      }
+      map.set(e.occurredDate, cur);
+    }
+    return map;
+  }, [entries]);
 
   const grouped = groupByDate(visibleEntries);
+
+  async function handleConfirmAllVisible() {
+    if (confirmAllBusy || visibleDraftIds.length === 0) return;
+    setConfirmAllBusy(true);
+    try {
+      await onConfirmAll(visibleDraftIds);
+    } finally {
+      setConfirmAllBusy(false);
+    }
+  }
 
   function startEdit(entry: EntryDto) {
     setEditingId(entry.id);
@@ -237,19 +283,34 @@ export function TimelineFeed({
           ))}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowTrash((v) => !v)}
-          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
-            showTrash
-              ? 'bg-zinc-800 text-white'
-              : 'border border-zinc-200 bg-white text-zinc-500 hover:border-zinc-300 hover:text-zinc-900'
-          }`}
-          title="查看回收站（可恢复误删记录）"
-        >
-          <RotateCcw className="h-3 w-3" />
-          回收站{trashEntries.length > 0 ? ` (${trashEntries.length})` : ''}
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {visibleDraftIds.length > 0 ? (
+            <button
+              type="button"
+              disabled={confirmAllBusy}
+              onClick={() => void handleConfirmAllVisible()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50"
+              title="将当前列表内所有待确认草稿一次确认记录"
+            >
+              {confirmAllBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+              全部确认 ({visibleDraftIds.length})
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => setShowTrash((v) => !v)}
+            className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition ${
+              showTrash
+                ? 'bg-zinc-800 text-white'
+                : 'border border-zinc-200 bg-white text-zinc-500 hover:border-zinc-300 hover:text-zinc-900'
+            }`}
+            title="查看回收站（可恢复误删记录）"
+          >
+            <RotateCcw className="h-3 w-3" />
+            回收站{trashEntries.length > 0 ? ` (${trashEntries.length})` : ''}
+          </button>
+        </div>
       </div>
 
       {showTrash ? (
@@ -328,7 +389,7 @@ export function TimelineFeed({
       {/* Calendar date filter: default single day */}
       <DateFilterBar
         selectedDate={selectedDate}
-        onSelectDate={setSelectedDate}
+        onSelectDate={onSelectDate}
         activeDates={activeDateSet}
         allLabel="全部日期"
       />
@@ -344,7 +405,7 @@ export function TimelineFeed({
           {selectedDate !== 'all' && entries.length > 0 ? (
             <button
               type="button"
-              onClick={() => setSelectedDate('all')}
+              onClick={() => onSelectDate('all')}
               className="mt-3 rounded-lg border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-600 hover:bg-zinc-50"
             >
               查看全部日期记录
@@ -352,26 +413,43 @@ export function TimelineFeed({
           ) : null}
         </div>
       ) : (
-        grouped.map(([date, dayEntries]) => (
-          <section key={date} className="space-y-2.5">
-            <div className="flex items-center justify-between py-1">
-              <span className="text-xs font-semibold text-zinc-700 tabular-nums">
-                {formatDayHeading(date)}
-              </span>
-              <span className="text-[11px] text-zinc-400 tabular-nums">{dayEntries.length} 条记录</span>
-            </div>
+        grouped.map(([date, dayEntries]) => {
+          const dayStats = dayTotalsMap.get(date);
+          const statParts: string[] = [];
+          if (dayStats) {
+            if (dayStats.intake > 0) statParts.push(`摄入 ${dayStats.intake}`);
+            if (dayStats.burn > 0) statParts.push(`消耗 ${dayStats.burn}`);
+            if (dayStats.weightJin !== null) statParts.push(`${dayStats.weightJin} 斤`);
+          }
+          return (
+            <section key={date} className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 py-1">
+                <span className="text-xs font-semibold text-zinc-700 tabular-nums">
+                  {formatDayHeading(date)}
+                </span>
+                <span className="text-[11px] text-zinc-400 tabular-nums">
+                  {statParts.length > 0 ? `${statParts.join(' · ')} · ` : ''}
+                  {dayEntries.length} 条
+                </span>
+              </div>
 
             {dayEntries.map((entry) => {
               const meta = KIND_META[entry.kind] ?? KIND_META.note;
               const Icon = meta.Icon;
               const isDraft = entry.status === 'draft';
               const isEditing = editingId === entry.id;
+              const isHighlighted = highlightedEntryId === entry.id;
 
               return (
                 <article
                   key={entry.id}
-                  className={`rounded-2xl border bg-white p-3.5 transition ${
-                    isDraft ? 'border-amber-300 ring-2 ring-amber-100' : 'border-zinc-200'
+                  id={`entry-card-${entry.id}`}
+                  className={`scroll-mt-20 rounded-2xl border bg-white p-3.5 transition-all duration-300 ${
+                    isHighlighted
+                      ? 'border-zinc-900 ring-2 ring-zinc-900/30 shadow-sm'
+                      : isDraft
+                        ? 'border-amber-300 ring-2 ring-amber-100'
+                        : 'border-zinc-200'
                   }`}
                 >
                   {/* Header row */}
@@ -808,29 +886,12 @@ export function TimelineFeed({
                 </article>
               );
             })}
-          </section>
-        ))
+            </section>
+          );
+        })
       )}
 
-      {lightboxUrl ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl(null)}
-            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="大图"
-            className="max-h-[88vh] max-w-full rounded-xl object-contain"
-          />
-        </div>
-      ) : null}
+      <ImageLightbox url={lightboxUrl} onClose={() => setLightboxUrl(null)} />
     </div>
   );
 }

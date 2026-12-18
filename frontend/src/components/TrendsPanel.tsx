@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { CalorieDayDto, DailySummaryDto, WeightPointDto } from '../types';
 
 interface Props {
@@ -25,11 +26,11 @@ export function TrendsPanel({ today, weightPoints, calorieDays, targetWeightJin 
             <div className="text-[10px] text-zinc-400">kcal</div>
           </div>
           <div className="rounded-xl bg-zinc-50 p-2.5">
-            <div className="text-[11px] text-zinc-500">蛋白质</div>
-            <div className="mt-0.5 text-base font-semibold text-zinc-900 tabular-nums">
-              {today?.proteinG ?? 0}
+            <div className="text-[11px] text-zinc-500">运动消耗</div>
+            <div className="mt-0.5 text-base font-semibold text-sky-700 tabular-nums">
+              {today?.workoutKcal ?? 0}
             </div>
-            <div className="text-[10px] text-zinc-400">g</div>
+            <div className="text-[10px] text-zinc-400">kcal</div>
           </div>
           <div className="rounded-xl bg-zinc-50 p-2.5">
             <div className="text-[11px] text-zinc-500">剩余额度</div>
@@ -42,6 +43,13 @@ export function TrendsPanel({ today, weightPoints, calorieDays, targetWeightJin 
             </div>
             <div className="text-[10px] text-zinc-400">kcal</div>
           </div>
+        </div>
+        <div className="mt-2 flex items-center justify-between rounded-xl bg-zinc-50/80 px-3 py-1.5 text-[11px] text-zinc-600 tabular-nums">
+          <span>蛋白 <strong className="text-zinc-900">{today?.proteinG ?? 0}g</strong></span>
+          <span className="text-zinc-300">|</span>
+          <span>碳水 <strong className="text-zinc-900">{today?.carbsG ?? 0}g</strong></span>
+          <span className="text-zinc-300">|</span>
+          <span>脂肪 <strong className="text-zinc-900">{today?.fatG ?? 0}g</strong></span>
         </div>
         {today?.hasHighSodium ? (
           <p className="mt-2.5 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800">
@@ -79,6 +87,12 @@ export function TrendsPanel({ today, weightPoints, calorieDays, targetWeightJin 
 }
 
 function WeightSvgChart({ points, targetWeightJin }: { points: WeightPointDto[]; targetWeightJin: number }) {
+  const [selectedIdx, setSelectedIdx] = useState<number>(() => Math.max(0, points.length - 1));
+
+  useEffect(() => {
+    setSelectedIdx(Math.max(0, points.length - 1));
+  }, [points.length]);
+
   if (points.length === 0) {
     return (
       <div className="flex h-36 items-center justify-center rounded-xl border border-dashed border-zinc-200 text-xs text-zinc-400">
@@ -86,6 +100,9 @@ function WeightSvgChart({ points, targetWeightJin }: { points: WeightPointDto[];
       </div>
     );
   }
+
+  const safeIdx = Math.min(selectedIdx, points.length - 1);
+  const activePoint = points[safeIdx];
 
   const width = 340;
   const height = 148;
@@ -153,16 +170,37 @@ function WeightSvgChart({ points, targetWeightJin }: { points: WeightPointDto[];
         {/* Raw weight line */}
         <path d={weightPath} fill="none" stroke="#18181B" strokeWidth="2" />
 
-        {points.map((p, i) => (
-          <g key={p.date}>
-            <circle cx={xOf(i)} cy={yOf(p.weightJin)} r="3" fill="#18181B" stroke="#fff" strokeWidth="1.5" />
-            <title>{`${p.date}: ${p.weightJin} 斤${p.movingAvg7Jin ? ` (7日均 ${p.movingAvg7Jin})` : ''}`}</title>
-          </g>
-        ))}
+        {points.map((p, i) => {
+          const isActive = i === safeIdx;
+          return (
+            <g
+              key={p.date}
+              onClick={() => setSelectedIdx(i)}
+              className="cursor-pointer"
+            >
+              <circle cx={xOf(i)} cy={yOf(p.weightJin)} r="10" fill="transparent" />
+              {isActive ? (
+                <circle cx={xOf(i)} cy={yOf(p.weightJin)} r="5.5" fill="#18181B" fillOpacity="0.14" />
+              ) : null}
+              <circle
+                cx={xOf(i)}
+                cy={yOf(p.weightJin)}
+                r={isActive ? '3.5' : '2.8'}
+                fill="#18181B"
+                stroke="#fff"
+                strokeWidth="1.5"
+              />
+              <title>{`${p.date}: ${p.weightJin} 斤${p.movingAvg7Jin ? ` (7日均 ${p.movingAvg7Jin})` : ''}`}</title>
+            </g>
+          );
+        })}
       </svg>
-      <div className="mt-1 flex justify-between px-1 text-[10px] text-zinc-400 tabular-nums">
+      <div className="mt-1 flex items-center justify-between px-1 text-[10px] text-zinc-400 tabular-nums">
         <span>{points[0].date.slice(5)}</span>
-        <span>最新 {points[points.length - 1].weightJin} 斤</span>
+        <span className="font-medium text-zinc-700">
+          {activePoint.date.slice(5)} · {activePoint.weightJin} 斤
+          {activePoint.movingAvg7Jin ? ` (均 ${activePoint.movingAvg7Jin})` : ''}
+        </span>
         <span>{points[points.length - 1].date.slice(5)}</span>
       </div>
     </div>
@@ -170,25 +208,38 @@ function WeightSvgChart({ points, targetWeightJin }: { points: WeightPointDto[];
 }
 
 function CalorieBarChart({ days }: { days: CalorieDayDto[] }) {
+  const [selectedDate, setSelectedDate] = useState<string>('');
+
+  useEffect(() => {
+    const lastActive = [...days].reverse().find((d) => d.intakeKcal > 0 || d.workoutKcal > 0);
+    setSelectedDate(lastActive?.date ?? days[days.length - 1]?.date ?? '');
+  }, [days]);
+
   const maxVal = Math.max(2200, ...days.map((d) => Math.max(d.intakeKcal, d.budgetKcal)));
+  const activeDay = days.find((d) => d.date === selectedDate) ?? days[days.length - 1];
 
   return (
     <div>
-      <div className="flex h-32 items-end gap-1.5 pt-3">
+      <div className="flex h-32 items-end gap-1 pt-3">
         {days.map((d) => {
           const intakeH = Math.round((d.intakeKcal / maxVal) * 100);
           const burnH = Math.round((d.workoutKcal / maxVal) * 100);
           const over = d.intakeKcal > d.budgetKcal + Math.round(d.workoutKcal * 0.5);
+          const isSelected = activeDay?.date === d.date;
           return (
-            <div
+            <button
               key={d.date}
-              className="group relative flex flex-1 flex-col items-center justify-end gap-0.5 h-full"
+              type="button"
+              onClick={() => setSelectedDate(d.date)}
+              className={`group relative flex h-full flex-1 flex-col items-center justify-end gap-0.5 rounded-md py-0.5 transition ${
+                isSelected ? 'bg-zinc-100/90' : 'hover:bg-zinc-50'
+              }`}
               title={`${d.date}\n摄入: ${d.intakeKcal} kcal\n运动: ${d.workoutKcal} kcal`}
             >
-              <div className="flex w-full items-end justify-center gap-0.5 h-24">
+              <div className="flex h-24 w-full items-end justify-center gap-0.5">
                 <div
                   className={`w-2 rounded-t-sm transition-all ${
-                    d.intakeKcal === 0 ? 'bg-zinc-100' : over ? 'bg-rose-500' : 'bg-zinc-800'
+                    d.intakeKcal === 0 ? 'bg-zinc-200' : over ? 'bg-rose-500' : 'bg-zinc-800'
                   }`}
                   style={{ height: `${Math.max(d.intakeKcal > 0 ? 6 : 2, intakeH)}%` }}
                 />
@@ -199,11 +250,23 @@ function CalorieBarChart({ days }: { days: CalorieDayDto[] }) {
                   />
                 ) : null}
               </div>
-              <span className="text-[9px] text-zinc-400 tabular-nums">{d.date.slice(8)}</span>
-            </div>
+              <span
+                className={`text-[9px] tabular-nums ${
+                  isSelected ? 'font-semibold text-zinc-900' : 'text-zinc-400'
+                }`}
+              >
+                {d.date.slice(8)}
+              </span>
+            </button>
           );
         })}
       </div>
+      {activeDay ? (
+        <div className="mt-2 flex items-center justify-between rounded-lg bg-zinc-50 px-2.5 py-1 text-[10px] text-zinc-600 tabular-nums">
+          <span className="font-medium text-zinc-800">{activeDay.date.slice(5)}</span>
+          <span>摄入 {activeDay.intakeKcal} · 运动 {activeDay.workoutKcal} · 预算 {activeDay.budgetKcal} kcal</span>
+        </div>
+      ) : null}
     </div>
   );
 }
