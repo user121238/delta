@@ -1,5 +1,12 @@
 name: Mobile Build (Unsigned iOS IPA & Android APK)
 
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   workflow_dispatch:
   push:
@@ -9,10 +16,48 @@ on:
     paths:
       - 'mobile/**'
       - '.github/workflows/mobile-build.yml'
+      - 'CHANGELOG.md'
+    tags:
+      - 'v*'
 
 jobs:
+  prepare:
+    name: Resolve Version & Release Tag
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.meta.outputs.version_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Parse version from tag or mobile/pubspec.yaml
+        id: meta
+        run: |
+          RAW_VERSION=$(awk -F': *' '/^version:/{print $2; exit}' mobile/pubspec.yaml | tr -d '\r')
+          PUBSPEC_NAME="${RAW_VERSION%%+*}"
+          PUBSPEC_BUILD="${RAW_VERSION#*+}"
+          if [ "$PUBSPEC_BUILD" = "$RAW_VERSION" ] || [ -z "$PUBSPEC_BUILD" ]; then
+            PUBSPEC_BUILD="1"
+          fi
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${RELEASE_TAG#v}"
+          else
+            VERSION_NAME="${PUBSPEC_NAME}"
+            RELEASE_TAG="v${VERSION_NAME}"
+          fi
+
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${PUBSPEC_BUILD}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved version=${VERSION_NAME}+${PUBSPEC_BUILD}, release_tag=${RELEASE_TAG}"
+
   build_ios_unsigned:
     name: Build Unsigned iOS IPA
+    needs: prepare
     runs-on: macos-latest
     steps:
       - name: Checkout repository
@@ -37,24 +82,29 @@ jobs:
 
       - name: Build iOS app without codesign
         working-directory: mobile
-        run: flutter build ios --release --no-codesign
+        run: >
+          flutter build ios --release --no-codesign
+          --build-name="${{ needs.prepare.outputs.version_name }}"
+          --build-number="${{ needs.prepare.outputs.build_number }}"
 
       - name: Package unsigned IPA
         working-directory: mobile
         run: |
+          IPA_NAME="Delta-v${{ needs.prepare.outputs.version_name }}-ios-unsigned.ipa"
           mkdir -p build/ipa/Payload
           cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
           cd build/ipa
-          zip -r -y Delta-ios-unsigned.ipa Payload
+          zip -r -y "$IPA_NAME" Payload
 
-      - name: Upload iOS unsigned IPA
+      - name: Upload iOS unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: Delta-ios-unsigned-ipa
-          path: mobile/build/ipa/Delta-ios-unsigned.ipa
+          path: mobile/build/ipa/Delta-v${{ needs.prepare.outputs.version_name }}-ios-unsigned.ipa
 
   build_android_apk:
     name: Build Android APK
+    needs: prepare
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -79,10 +129,126 @@ jobs:
 
       - name: Build release APK
         working-directory: mobile
-        run: flutter build apk --release
+        run: >
+          flutter build apk --release
+          --build-name="${{ needs.prepare.outputs.version_name }}"
+          --build-number="${{ needs.prepare.outputs.build_number }}"
 
-      - name: Upload Android APK
+      - name: Rename release APK with version
+        working-directory: mobile
+        run: |
+          APK_NAME="Delta-v${{ needs.prepare.outputs.version_name }}-android.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/${APK_NAME}"
+
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Delta-android-apk
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          path: mobile/build/app/outputs/flutter-apk/Delta-v${{ needs.prepare.outputs.version_name }}-android.apk
+
+  publish_release:
+    name: Publish GitHub Release
+    needs: [prepare, build_ios_unsigned, build_android_apk]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Extract changelog and build release notes
+        env:
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+
+          version = os.environ["VERSION_NAME"]
+          build_number = os.environ["BUILD_NUMBER"]
+          tag = os.environ["RELEASE_TAG"]
+          sha = os.environ["COMMIT_SHA"][:7]
+
+          section_body = ""
+          if os.path.exists("CHANGELOG.md"):
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+              pattern = re.compile(
+                  rf"^##\s+\[?v?{re.escape(version)}\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
+                  re.MULTILINE | re.DOTALL,
+              )
+              m = pattern.search(text)
+              if m:
+                  section_body = m.group(1).strip()
+
+          if not section_body:
+              prev_tag = ""
+              tags_out = subprocess.run(
+                  ["git", "tag", "--sort=-v:refname"],
+                  capture_output=True,
+                  text=True,
+              ).stdout.splitlines()
+              for t in tags_out:
+                  if t != tag:
+                      prev_tag = t
+                      break
+              rev_range = f"{prev_tag}..HEAD" if prev_tag else "HEAD"
+              commits = subprocess.run(
+                  ["git", "log", rev_range, "--no-merges", "--pretty=format:- %s (`%h`)"],
+                  capture_output=True,
+                  text=True,
+              ).stdout.strip()
+              section_body = commits or "- 初始版本发布"
+
+          assets = sorted(os.listdir("release-assets")) if os.path.isdir("release-assets") else []
+          asset_lines = "\n".join(f"- `{name}`" for name in assets)
+
+          notes = (
+              f"## Delta · 轻迹 v{version} (build {build_number})\n\n"
+              f"{section_body}\n\n"
+              f"### 构建产物\n"
+              f"{asset_lines}\n\n"
+              f"> Commit: `{sha}` · iOS `.ipa` 为无签名包，可使用 LiveContainer / SideStore 侧载安装。\n"
+          )
+          with open("release-notes.md", "w", encoding="utf-8") as f:
+              f.write(notes)
+          PY
+          cat release-notes.md
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ needs.prepare.outputs.version_name }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: |
+          upload_existing() {
+            gh release edit "$RELEASE_TAG" \
+              --title "Delta · 轻迹 v${VERSION_NAME}" \
+              --notes-file release-notes.md
+            gh release upload "$RELEASE_TAG" release-assets/* --clobber
+          }
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            upload_existing
+          else
+            TARGET_ARGS=()
+            if [[ "${GITHUB_REF}" != refs/tags/* ]]; then
+              TARGET_ARGS=(--target "${GITHUB_SHA}")
+            fi
+            if ! gh release create "$RELEASE_TAG" release-assets/* \
+              "${TARGET_ARGS[@]}" \
+              --title "Delta · 轻迹 v${VERSION_NAME}" \
+              --notes-file release-notes.md; then
+              # Handle concurrent tag+branch push racing to create the same release
+              gh release view "$RELEASE_TAG" >/dev/null 2>&1 && upload_existing
+            fi
+          fi
