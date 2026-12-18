@@ -1,19 +1,51 @@
+import 'dart:io';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import '../../data/media_store.dart';
 
-const Color kPaper = Color(0xFFF7F7F5);
-const Color kInk = Color(0xFF18181B);
-const Color kMuted = Color(0xFF71717A);
-const Color kBorder = Color(0xFFE4E4E7);
+// Exact commercial prototype design tokens
+const Color kCanvas = Color(0xFFFFFFFF);
+const Color kInk = Color(0xFF111111);
+const Color kSub = Color(0xFF6B7280);
+const Color kMuted = Color(0xFF9CA3AF);
+const Color kHairline = Color(0xFFEBECEF);
+const Color kSurface = Color(0xFFF7F8FA);
+const Color kBackdrop = Color(0xFFF2F3F5);
 
-String localTodayIso() => _fmtIso(DateTime.now());
+// Backwards-compatible aliases
+const Color kPaper = kSurface;
+const Color kBorder = kHairline;
+
+// Semantic accents
+const Color kAmberAccent = Color(0xFFD97706);
+const Color kCobaltAccent = Color(0xFF2563EB);
+const Color kEmeraldAccent = Color(0xFF059669);
+const Color kIndigoAccent = Color(0xFF4F46E5);
+const Color kDanger = Color(0xFFDC2626);
+
+// App-wide typography routing:
+// 1. JetBrainsMonoDigits maps only U+0030-0039 -> all digits render in JetBrains Mono.
+// 2. Inter covers English/Latin & standard UI symbols.
+// 3. MiSans covers Chinese & CJK punctuation.
+const String kAppFontFamily = 'JetBrainsMonoDigits';
+const List<String> kAppFontFallback = ['Inter', 'MiSans'];
+const String kMonoFontFamily = 'JetBrainsMono';
+
+const List<FontFeature> kTabularFigures = [FontFeature.tabularFigures()];
+
+String localTodayIso() => fmtIsoDate(DateTime.now());
 
 String localOffsetIso(int deltaDays) =>
-    _fmtIso(DateTime.now().add(Duration(days: deltaDays)));
+    fmtIsoDate(DateTime.now().add(Duration(days: deltaDays)));
 
-String _fmtIso(DateTime dt) =>
+String fmtIsoDate(DateTime dt) =>
     '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+String formatMonthLabel(String isoDate) {
+  final dt = DateTime.tryParse(isoDate) ?? DateTime.now();
+  return '${dt.year}年${dt.month}月';
+}
 
 String formatDayHeading(String isoDate) {
   final today = localTodayIso();
@@ -25,6 +57,133 @@ String formatDayHeading(String isoDate) {
   if (isoDate == today) return '$short · 今天';
   if (isoDate == yesterday) return '$short · 昨天';
   return short;
+}
+
+String formatCommaInt(int value) {
+  final neg = value < 0;
+  final s = value.abs().toString();
+  final buf = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    final posFromRight = s.length - i;
+    if (i > 0 && posFromRight % 3 == 0) buf.write(',');
+    buf.write(s[i]);
+  }
+  return neg ? '-$buf' : buf.toString();
+}
+
+/// Monochrome delta triangle mark from prototype header
+class DeltaLogoBadge extends StatelessWidget {
+  final double size;
+
+  const DeltaLogoBadge({super.key, this.size = 24});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: kInk,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Center(
+        child: SizedBox(
+          width: size * 0.54,
+          height: size * 0.54,
+          child: CustomPaint(painter: _DeltaTrianglePainter()),
+        ),
+      ),
+    );
+  }
+}
+
+class _DeltaTrianglePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white
+      ..strokeWidth = 1.9
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final path = Path()
+      ..moveTo(size.width * 0.5, size.height * 0.14)
+      ..lineTo(size.width * 0.12, size.height * 0.86)
+      ..lineTo(size.width * 0.88, size.height * 0.86)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Stylized workout trajectory mini-curve matching prototype SVG
+class WorkoutRouteThumb extends StatelessWidget {
+  final int seed;
+  final double width;
+  final double height;
+
+  const WorkoutRouteThumb({
+    super.key,
+    this.seed = 0,
+    this.width = 44,
+    this.height = 30,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: width,
+      height: height,
+      child: CustomPaint(painter: _RouteSparkPainter(seed: seed)),
+    );
+  }
+}
+
+class _RouteSparkPainter extends CustomPainter {
+  final int seed;
+
+  _RouteSparkPainter({required this.seed});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final p = Path();
+    final variant = seed.abs() % 3;
+    final start = Offset(w * 0.10, h * 0.82);
+    final end = Offset(w * 0.90, h * 0.20);
+
+    p.moveTo(start.dx, start.dy);
+    if (variant == 0) {
+      p.cubicTo(w * 0.32, h * 0.70, w * 0.57, h * 0.46, end.dx, end.dy);
+    } else if (variant == 1) {
+      p.lineTo(w * 0.41, h * 0.56);
+      p.cubicTo(w * 0.25, h * 0.50, w * 0.32, h * 0.33, w * 0.52, h * 0.40);
+      p.lineTo(end.dx, end.dy);
+    } else {
+      p.cubicTo(w * 0.24, h * 0.62, w * 0.40, h * 0.75, w * 0.52, h * 0.46);
+      p.cubicTo(w * 0.64, h * 0.24, w * 0.77, h * 0.42, end.dx, end.dy);
+    }
+
+    canvas.drawPath(
+      p,
+      Paint()
+        ..color = kCobaltAccent
+        ..strokeWidth = 2.2
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawCircle(start, 2.3, Paint()..color = kInk);
+    canvas.drawCircle(end, 2.3, Paint()..color = kCobaltAccent);
+  }
+
+  @override
+  bool shouldRepaint(covariant _RouteSparkPainter oldDelegate) =>
+      oldDelegate.seed != seed;
 }
 
 class DateFilterBar extends StatelessWidget {
@@ -81,7 +240,7 @@ class DateFilterBar extends StatelessWidget {
                 selectableDayPredicate: (_) => true,
               );
               if (picked != null) {
-                onSelectDate(_fmtIso(picked));
+                onSelectDate(fmtIsoDate(picked));
               }
             },
           ),
@@ -95,7 +254,7 @@ class DateFilterBar extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               '有记录 ${activeDates.length} 天',
-              style: const TextStyle(fontSize: 12, color: kMuted),
+              style: const TextStyle(fontSize: 11.5, color: kMuted),
             ),
           ],
         ],
@@ -111,26 +270,27 @@ class DateFilterBar extends StatelessWidget {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        height: 36,
+        height: 34,
         alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: 12),
         decoration: BoxDecoration(
-          color: active ? kInk : const Color(0xFFEFEFF2),
-          borderRadius: BorderRadius.circular(10),
+          color: active ? kInk : kSurface,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: active ? kInk : kHairline),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 14, color: active ? Colors.white : kMuted),
+              Icon(icon, size: 13.5, color: active ? Colors.white : kSub),
               const SizedBox(width: 5),
             ],
             Text(
               label,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                 color: active ? Colors.white : kInk,
               ),
@@ -151,7 +311,7 @@ class MarkdownBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = baseStyle ??
-        const TextStyle(fontSize: 15, height: 1.5, color: kInk);
+        const TextStyle(fontSize: 15, height: 1.55, color: kInk);
     return MarkdownBody(
       data: content,
       selectable: true,
@@ -163,12 +323,13 @@ class MarkdownBubble extends StatelessWidget {
         h2: style.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
         h3: style.copyWith(fontSize: 13.5, fontWeight: FontWeight.w600),
         code: style.copyWith(
-          fontFamily: 'monospace',
+          fontFamily: kMonoFontFamily,
+          fontFamilyFallback: kAppFontFallback,
           fontSize: 12,
-          backgroundColor: const Color(0xFFF4F4F5),
+          backgroundColor: kBackdrop,
         ),
-        blockquoteDecoration: BoxDecoration(
-          border: Border(left: BorderSide(color: Colors.grey.shade400, width: 3)),
+        blockquoteDecoration: const BoxDecoration(
+          border: Border(left: BorderSide(color: kMuted, width: 3)),
         ),
       ),
     );
@@ -179,13 +340,15 @@ class LocalMediaThumb extends StatelessWidget {
   final MediaStore media;
   final String relativeUrl;
   final double size;
+  final double borderRadius;
   final VoidCallback? onTap;
 
   const LocalMediaThumb({
     super.key,
     required this.media,
     required this.relativeUrl,
-    this.size = 64,
+    this.size = 52,
+    this.borderRadius = 12,
     this.onTap,
   });
 
@@ -199,21 +362,21 @@ class LocalMediaThumb extends StatelessWidget {
               showImageLightbox(context, file);
             }
           },
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(borderRadius),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(borderRadius),
         child: Container(
           width: size,
           height: size,
           decoration: BoxDecoration(
-            color: const Color(0xFFF4F4F5),
-            border: Border.all(color: kBorder),
-            borderRadius: BorderRadius.circular(10),
+            color: kSurface,
+            border: Border.all(color: kHairline),
+            borderRadius: BorderRadius.circular(borderRadius),
           ),
           child: (file != null && file.existsSync())
               ? Image.file(file, fit: BoxFit.cover)
               : const Center(
-                  child: Icon(Icons.broken_image_outlined, size: 20, color: kMuted),
+                  child: Icon(Icons.broken_image_outlined, size: 18, color: kMuted),
                 ),
         ),
       ),
@@ -221,7 +384,7 @@ class LocalMediaThumb extends StatelessWidget {
   }
 }
 
-Future<void> showImageLightbox(BuildContext context, dynamic imageFile) {
+Future<void> showImageLightbox(BuildContext context, File imageFile) {
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.88),
@@ -256,4 +419,355 @@ Future<void> showImageLightbox(BuildContext context, dynamic imageFile) {
       ),
     ),
   );
+}
+
+Future<int?> showIosIntWheelPicker(
+  BuildContext context, {
+  required String title,
+  required int initialValue,
+  required int min,
+  required int max,
+  int step = 1,
+  required String unit,
+}) {
+  return showCupertinoModalPopup<int>(
+    context: context,
+    builder: (ctx) => _IosIntWheelSheet(
+      title: title,
+      initialValue: initialValue,
+      min: min,
+      max: max,
+      step: step,
+      unit: unit,
+    ),
+  );
+}
+
+Future<double?> showIosDecimalWheelPicker(
+  BuildContext context, {
+  required String title,
+  required double initialValue,
+  required int minWhole,
+  required int maxWhole,
+  required String unit,
+  List<int> decimals = const [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+}) {
+  return showCupertinoModalPopup<double>(
+    context: context,
+    builder: (ctx) => _IosDecimalWheelSheet(
+      title: title,
+      initialValue: initialValue,
+      minWhole: minWhole,
+      maxWhole: maxWhole,
+      unit: unit,
+      decimals: decimals,
+    ),
+  );
+}
+
+class _IosIntWheelSheet extends StatefulWidget {
+  final String title;
+  final int initialValue;
+  final int min;
+  final int max;
+  final int step;
+  final String unit;
+
+  const _IosIntWheelSheet({
+    required this.title,
+    required this.initialValue,
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.unit,
+  });
+
+  @override
+  State<_IosIntWheelSheet> createState() => _IosIntWheelSheetState();
+}
+
+class _IosIntWheelSheetState extends State<_IosIntWheelSheet> {
+  late final List<int> _values;
+  late final FixedExtentScrollController _ctrl;
+  late int _selectedIdx;
+
+  @override
+  void initState() {
+    super.initState();
+    _values = [
+      for (var v = widget.min; v <= widget.max; v += widget.step) v,
+    ];
+    final clamped = widget.initialValue.clamp(widget.min, widget.max);
+    if (!_values.contains(clamped)) {
+      _values
+        ..add(clamped)
+        ..sort();
+    }
+    _selectedIdx = _values.indexOf(clamped);
+    _ctrl = FixedExtentScrollController(initialItem: _selectedIdx);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _IosWheelContainer(
+      title: widget.title,
+      onConfirm: () => Navigator.of(context).pop(_values[_selectedIdx]),
+      child: CupertinoPicker(
+        scrollController: _ctrl,
+        itemExtent: 40,
+        useMagnifier: true,
+        magnification: 1.08,
+        squeeze: 1.15,
+        onSelectedItemChanged: (idx) => setState(() => _selectedIdx = idx),
+        children: [
+          for (final v in _values)
+            Center(
+              child: Text(
+                '$v ${widget.unit}',
+                style: const TextStyle(
+                  fontFamily: kAppFontFamily,
+                  fontFamilyFallback: kAppFontFallback,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w500,
+                  color: kInk,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IosDecimalWheelSheet extends StatefulWidget {
+  final String title;
+  final double initialValue;
+  final int minWhole;
+  final int maxWhole;
+  final String unit;
+  final List<int> decimals;
+
+  const _IosDecimalWheelSheet({
+    required this.title,
+    required this.initialValue,
+    required this.minWhole,
+    required this.maxWhole,
+    required this.unit,
+    required this.decimals,
+  });
+
+  @override
+  State<_IosDecimalWheelSheet> createState() => _IosDecimalWheelSheetState();
+}
+
+class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
+  late final FixedExtentScrollController _wholeCtrl;
+  late final FixedExtentScrollController _decCtrl;
+  late int _wholeIdx;
+  late int _decIdx;
+
+  @override
+  void initState() {
+    super.initState();
+    final clamped = widget.initialValue.clamp(
+      widget.minWhole.toDouble(),
+      widget.maxWhole + (widget.decimals.last / 10.0),
+    );
+    var whole = clamped.floor();
+    var decDigit = ((clamped - whole) * 10).round();
+    if (decDigit >= 10) {
+      whole = (whole + 1).clamp(widget.minWhole, widget.maxWhole);
+      decDigit = 0;
+    }
+    _wholeIdx = (whole - widget.minWhole).clamp(0, widget.maxWhole - widget.minWhole);
+    var bestDecIdx = 0;
+    var bestDiff = 99;
+    for (var i = 0; i < widget.decimals.length; i++) {
+      final d = (widget.decimals[i] - decDigit).abs();
+      if (d < bestDiff) {
+        bestDiff = d;
+        bestDecIdx = i;
+      }
+    }
+    _decIdx = bestDecIdx;
+    _wholeCtrl = FixedExtentScrollController(initialItem: _wholeIdx);
+    _decCtrl = FixedExtentScrollController(initialItem: _decIdx);
+  }
+
+  @override
+  void dispose() {
+    _wholeCtrl.dispose();
+    _decCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wholeCount = widget.maxWhole - widget.minWhole + 1;
+    return _IosWheelContainer(
+      title: widget.title,
+      onConfirm: () {
+        final whole = widget.minWhole + _wholeIdx;
+        final dec = widget.decimals[_decIdx];
+        final val = double.parse('$whole.$dec');
+        Navigator.of(context).pop(val);
+      },
+      child: Row(
+        children: [
+          const SizedBox(width: 24),
+          Expanded(
+            flex: 2,
+            child: CupertinoPicker.builder(
+              scrollController: _wholeCtrl,
+              itemExtent: 40,
+              useMagnifier: true,
+              magnification: 1.08,
+              squeeze: 1.15,
+              childCount: wholeCount,
+              onSelectedItemChanged: (idx) => setState(() => _wholeIdx = idx),
+              itemBuilder: (_, idx) => Center(
+                child: Text(
+                  '${widget.minWhole + idx}',
+                  style: const TextStyle(
+                    fontFamily: kAppFontFamily,
+                    fontFamilyFallback: kAppFontFallback,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w600,
+                    color: kInk,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const Text(
+            '.',
+            style: TextStyle(
+              fontFamily: kAppFontFamily,
+              fontFamilyFallback: kAppFontFallback,
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              color: kInk,
+            ),
+          ),
+          Expanded(
+            flex: 1,
+            child: CupertinoPicker(
+              scrollController: _decCtrl,
+              itemExtent: 40,
+              useMagnifier: true,
+              magnification: 1.08,
+              squeeze: 1.15,
+              onSelectedItemChanged: (idx) => setState(() => _decIdx = idx),
+              children: [
+                for (final d in widget.decimals)
+                  Center(
+                    child: Text(
+                      '$d',
+                      style: const TextStyle(
+                        fontFamily: kAppFontFamily,
+                        fontFamilyFallback: kAppFontFallback,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w500,
+                        color: kInk,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 28),
+            child: Text(
+              widget.unit,
+              style: const TextStyle(
+                fontFamily: kAppFontFamily,
+                fontFamilyFallback: kAppFontFallback,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: kSub,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _IosWheelContainer extends StatelessWidget {
+  final String title;
+  final VoidCallback onConfirm;
+  final Widget child;
+
+  const _IosWheelContainer({
+    required this.title,
+    required this.onConfirm,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: kCanvas,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: const BoxDecoration(
+                color: kSurface,
+                border: Border(bottom: BorderSide(color: kHairline)),
+              ),
+              child: Row(
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: const Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          color: kInk,
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: onConfirm,
+                    child: const Text(
+                      '确定',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: kCobaltAccent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 220, child: child),
+          ],
+        ),
+      ),
+    );
+  }
 }

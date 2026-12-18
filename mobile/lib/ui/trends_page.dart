@@ -1,16 +1,18 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
-import '../../models/delta_models.dart';
+import '../models/delta_models.dart';
 import 'widgets/shared_widgets.dart';
 
 class TrendsPage extends StatefulWidget {
   final TrendsSnapshot trends;
   final double targetWeightJin;
+  final int dailyBudgetKcal;
 
   const TrendsPage({
     super.key,
     required this.trends,
     required this.targetWeightJin,
+    this.dailyBudgetKcal = 1900,
   });
 
   @override
@@ -33,13 +35,12 @@ class _TrendsPageState extends State<TrendsPage> {
       _selectedWeightIdx = null;
     }
     if (_selectedCalorieDate == null && widget.trends.calorieDays.isNotEmpty) {
-      final active = widget.trends.calorieDays
+      _selectedCalorieDate = widget.trends.calorieDays
           .lastWhere(
             (d) => d.intakeKcal > 0 || d.workoutKcal > 0,
             orElse: () => widget.trends.calorieDays.last,
           )
           .date;
-      _selectedCalorieDate = active;
     }
   }
 
@@ -65,11 +66,21 @@ class _TrendsPageState extends State<TrendsPage> {
             ),
           );
 
+    final latestWeightJin =
+        weightPoints.isNotEmpty ? weightPoints.last.weightJin : today.weightJin;
+    final double? gapJin =
+        latestWeightJin != null ? (widget.targetWeightJin - latestWeightJin) : null;
+
     return ListView(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+      padding: const EdgeInsets.only(bottom: 24),
       children: [
-        // 今日能量账本
-        _card(
+        // 1. 今日能量账本
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
+          decoration: const BoxDecoration(
+            color: kCanvas,
+            border: Border(bottom: BorderSide(color: kHairline)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -78,75 +89,110 @@ class _TrendsPageState extends State<TrendsPage> {
                 children: [
                   const Text(
                     '今日能量账本',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
                   ),
-                  Text(today.date, style: const TextStyle(fontSize: 12.5, color: kMuted)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: _metricBox('已确认摄入', '${today.intakeKcal}', 'kcal', kInk),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _metricBox('运动消耗', '${today.workoutKcal}', 'kcal', const Color(0xFF0369A1)),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _metricBox(
-                      '剩余额度',
-                      '${today.remainingKcal}',
-                      'kcal',
-                      today.remainingKcal < 0
-                          ? const Color(0xFFE11D48)
-                          : const Color(0xFF047857),
+                  Text(
+                    today.date,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: kMuted,
+                      fontFeatures: kTabularFigures,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF4F4F5),
-                  borderRadius: BorderRadius.circular(12),
-                ),
+              const SizedBox(height: 16),
+
+              // 3-Column Precision Metrics separated by vertical hairlines
+              IntrinsicHeight(
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('蛋白质 ${today.proteinG}g',
-                        style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
-                    Text('碳水 ${today.carbsG}g',
-                        style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
-                    Text('脂肪 ${today.fatG}g',
-                        style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 10),
+                        child: _ledgerMetric(
+                          label: '已确认摄入',
+                          value: formatCommaInt(today.intakeKcal),
+                          color: kInk,
+                        ),
+                      ),
+                    ),
+                    Container(width: 1, color: kHairline),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: _ledgerMetric(
+                          label: '运动消耗',
+                          value: formatCommaInt(today.workoutKcal),
+                          color: kCobaltAccent,
+                        ),
+                      ),
+                    ),
+                    Container(width: 1, color: kHairline),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 10),
+                        child: _ledgerMetric(
+                          label: '剩余额度',
+                          value: formatCommaInt(today.remainingKcal),
+                          color: today.remainingKcal < 0 ? kDanger : kEmeraldAccent,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
+              const SizedBox(height: 20),
+
+              // 3 Sleek Macro Progress Bars (6px height, 13px typography)
+              _macroBar(
+                label: '蛋白质',
+                grams: today.proteinG,
+                goalGrams: 120,
+                color: kInk,
+              ),
+              const SizedBox(height: 14),
+              _macroBar(
+                label: '碳水化合物',
+                grams: today.carbsG,
+                goalGrams: 210,
+                color: kAmberAccent.withValues(alpha: 0.85),
+              ),
+              const SizedBox(height: 14),
+              _macroBar(
+                label: '脂肪',
+                grams: today.fatG,
+                goalGrams: 55,
+                color: kSub.withValues(alpha: 0.65),
+              ),
+
               if (today.hasHighSodium) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 14),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFFFBEB),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: const Text(
                     '今日含高钠餐食，明早称重若微涨多为储水，注意多喝温水。',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF92400E)),
+                    style: TextStyle(fontSize: 12.5, color: Color(0xFF92400E)),
                   ),
                 ),
               ],
             ],
           ),
         ),
-        const SizedBox(height: 12),
 
-        // 体重趋势
-        _card(
+        // 2. 体重趋势 (7-Day Moving Average Hero)
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
+          decoration: const BoxDecoration(
+            color: kCanvas,
+            border: Border(bottom: BorderSide(color: kHairline)),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -157,47 +203,89 @@ class _TrendsPageState extends State<TrendsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('体重趋势（斤）',
-                            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: kInk)),
-                        SizedBox(height: 2),
-                        Text('实线=空腹称重 · 紫虚线=7日移动均线 · 绿线=目标',
-                            style: TextStyle(fontSize: 11.5, color: kMuted)),
+                        Text(
+                          '体重趋势',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                        ),
+                        SizedBox(height: 3),
+                        Text(
+                          '粗线为 7 日均线 · 圆点为晨重',
+                          style: TextStyle(fontSize: 13, color: kMuted),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF5F3FF),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '目标 ${widget.targetWeightJin} 斤',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF6D28D9),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (gapJin != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: kEmeraldAccent.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '距目标 ${gapJin <= 0 ? gapJin.toStringAsFixed(1) : '+${gapJin.toStringAsFixed(1)}'} 斤',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: kEmeraldAccent,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '目标 ${widget.targetWeightJin.toStringAsFixed(1)} 斤',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: kMuted,
+                          fontFeatures: kTabularFigures,
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               if (weightPoints.isEmpty)
                 Container(
                   height: 120,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
+                    color: kSurface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: kBorder),
                   ),
                   child: const Text(
-                    '暂无确认的体重记录，记一句“140.2”试试',
-                    style: TextStyle(fontSize: 12, color: kMuted),
+                    '暂无确认的体重记录，点底部「+ 记一笔」记录晨重',
+                    style: TextStyle(fontSize: 13, color: kMuted),
                   ),
                 )
               else ...[
+                if (activeWeight != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: kInk,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        '${activeWeight.date.substring(5)} · 晨重 ${activeWeight.weightJin.toStringAsFixed(1)}'
+                        '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${activeWeight.movingAvg7Jin!.toStringAsFixed(2)}' : ''}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.white,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                  ),
                 LayoutBuilder(
                   builder: (ctx, constraints) => GestureDetector(
                     onTapDown: (details) {
@@ -218,7 +306,7 @@ class _TrendsPageState extends State<TrendsPage> {
                     },
                     child: SizedBox(
                       width: double.infinity,
-                      height: 150,
+                      height: 148,
                       child: CustomPaint(
                         painter: _WeightChartPainter(
                           points: weightPoints,
@@ -233,76 +321,176 @@ class _TrendsPageState extends State<TrendsPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(weightPoints.first.date.substring(5),
-                        style: const TextStyle(fontSize: 11.5, color: kMuted)),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(
-                        '${activeWeight!.date.substring(5)} · ${activeWeight.weightJin} 斤'
-                        '${activeWeight.movingAvg7Jin != null ? ' (均 ${activeWeight.movingAvg7Jin})' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: kInk,
-                        ),
+                    Text(
+                      weightPoints.first.date.substring(5),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: kMuted,
+                        fontFeatures: kTabularFigures,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Text(weightPoints.last.date.substring(5),
-                        style: const TextStyle(fontSize: 11.5, color: kMuted)),
+                    if (weightPoints.length >= 3)
+                      Text(
+                        weightPoints[weightPoints.length ~/ 2].date.substring(5),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: kMuted,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    Text(
+                      weightPoints.last.date.substring(5),
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: kMuted,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
                   ],
                 ),
               ],
             ],
           ),
         ),
-        const SizedBox(height: 12),
 
-        // 近14日热量节奏
-        _card(
+        // 3. 近 14 日热量节奏
+        Container(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+          color: kCanvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('近14日热量节奏',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: kInk)),
-              const SizedBox(height: 2),
-              const Text('深柱=饮食摄入 · 蓝条=运动消耗（点击查看当日明细）',
-                  style: TextStyle(fontSize: 11.5, color: kMuted)),
-              const SizedBox(height: 12),
-              _buildBarChart(calorieDays, activeDay?.date),
-              if (activeDay != null) ...[
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF4F4F5),
-                    borderRadius: BorderRadius.circular(10),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '近 14 日热量节奏',
+                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '深柱摄入 · 蓝柱运动 · 虚线 ${widget.dailyBudgetKcal}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: kMuted,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        activeDay.date.substring(5),
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kInk),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          '摄入 ${activeDay.intakeKcal} · 运动 ${activeDay.workoutKcal} · 预算 ${activeDay.budgetKcal} kcal',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.end,
-                          style: const TextStyle(fontSize: 12, color: kMuted),
+                  if (activeDay != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text.rich(
+                        TextSpan(
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: kSub,
+                            fontFeatures: kTabularFigures,
+                          ),
+                          children: [
+                            TextSpan(text: '${activeDay.date.substring(5)} · '),
+                            TextSpan(
+                              text: '${activeDay.intakeKcal}',
+                              style: const TextStyle(fontWeight: FontWeight.w700, color: kInk),
+                            ),
+                            const TextSpan(text: ' / '),
+                            TextSpan(
+                              text: '${activeDay.workoutKcal}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: kCobaltAccent,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
-                  ),
-                ),
-              ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              _buildRhythmBarChart(calorieDays, activeDay?.date),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _ledgerMetric({
+    required String label,
+    required String value,
+    required Color color,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+        const SizedBox(height: 5),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 24,
+            height: 1.05,
+            fontWeight: FontWeight.w700,
+            color: color,
+            fontFeatures: kTabularFigures,
+          ),
+        ),
+        const SizedBox(height: 3),
+        const Text(
+          'kcal',
+          style: TextStyle(fontSize: 12, color: kMuted, fontFeatures: kTabularFigures),
+        ),
+      ],
+    );
+  }
+
+  Widget _macroBar({
+    required String label,
+    required double grams,
+    required double goalGrams,
+    required Color color,
+  }) {
+    final pct = (grams / goalGrams).clamp(0.0, 1.0);
+    return Column(
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kSub)),
+            Text.rich(
+              TextSpan(
+                style: const TextStyle(fontSize: 13, fontFeatures: kTabularFigures),
+                children: [
+                  TextSpan(
+                    text: grams.toStringAsFixed(1),
+                    style: const TextStyle(fontWeight: FontWeight.w600, color: kInk),
+                  ),
+                  TextSpan(
+                    text: ' / ${goalGrams.toInt()}g',
+                    style: const TextStyle(color: kMuted),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(999),
+          child: SizedBox(
+            height: 6,
+            child: LinearProgressIndicator(
+              value: pct,
+              backgroundColor: kSurface,
+              color: color,
+            ),
           ),
         ),
       ],
@@ -311,127 +499,154 @@ class _TrendsPageState extends State<TrendsPage> {
 
   int _hitTestWeightIndex(double dx, double width, int count) {
     if (count <= 1) return 0;
-    const padX = 28.0;
-    final usable = max(1.0, width - padX * 2);
-    final ratio = ((dx - padX) / usable).clamp(0.0, 1.0);
+    const padL = 36.0;
+    const padR = 12.0;
+    final usable = max(1.0, width - padL - padR);
+    final ratio = ((dx - padL) / usable).clamp(0.0, 1.0);
     return (ratio * (count - 1)).round().clamp(0, count - 1);
   }
 
-  Widget _buildBarChart(List<CalorieDay> days, String? selectedDate) {
+  Widget _buildRhythmBarChart(List<CalorieDay> days, String? selectedDate) {
     if (days.isEmpty) return const SizedBox.shrink();
-    var maxVal = 2200;
+    var maxVal = max(2400, widget.dailyBudgetKcal + 300);
     for (final d in days) {
-      maxVal = max(maxVal, max(d.intakeKcal, d.budgetKcal));
+      maxVal = max(maxVal, max(d.intakeKcal, d.workoutKcal));
     }
 
+    const chartH = 104.0;
+    final budgetRatio = (widget.dailyBudgetKcal / maxVal).clamp(0.0, 1.0);
+    final budgetTopOffset = chartH - (chartH * budgetRatio);
+
     return SizedBox(
-      height: 124,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: days.map((d) {
-          final isSel = d.date == selectedDate;
-          final intakeH = (d.intakeKcal / maxVal).clamp(0.0, 1.0);
-          final burnH = (d.workoutKcal / maxVal).clamp(0.0, 1.0);
-          final over = d.intakeKcal > d.budgetKcal + (d.workoutKcal * 0.5).round();
-
-          return Expanded(
-            child: InkWell(
-              onTap: () => setState(() => _selectedCalorieDate = d.date),
-              borderRadius: BorderRadius.circular(6),
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                decoration: BoxDecoration(
-                  color: isSel ? const Color(0xFFF4F4F5) : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.bottomCenter,
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: max(d.intakeKcal > 0 ? 5.0 : 2.0, 90.0 * intakeH),
-                              decoration: BoxDecoration(
-                                color: d.intakeKcal == 0
-                                    ? const Color(0xFFE4E4E7)
-                                    : over
-                                        ? const Color(0xFFF43F5E)
-                                        : kInk,
-                                borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
-                              ),
-                            ),
-                            if (d.workoutKcal > 0) ...[
-                              const SizedBox(width: 1.5),
-                              Container(
-                                width: 5,
-                                height: max(5.0, 90.0 * burnH),
-                                decoration: const BoxDecoration(
-                                  color: Color(0xFF0EA5E9),
-                                  borderRadius: BorderRadius.vertical(top: Radius.circular(2)),
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      d.date.substring(8),
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: isSel ? FontWeight.w700 : FontWeight.w400,
-                        color: isSel ? kInk : kMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _card({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: kBorder),
-      ),
-      child: child,
-    );
-  }
-
-  Widget _metricBox(String label, String value, String unit, Color valColor) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFAFAFA),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
+      height: chartH + 22,
+      child: Stack(
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w700, color: valColor),
+          // Horizontal dashed budget line
+          Positioned(
+            left: 0,
+            right: 0,
+            top: budgetTopOffset,
+            child: CustomPaint(
+              size: const Size(double.infinity, 1),
+              painter: _HorizontalDashPainter(color: const Color(0xFFD1D5DB)),
+            ),
           ),
-          Text(unit, style: const TextStyle(fontSize: 11, color: kMuted)),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: List.generate(days.length, (i) {
+              final d = days[i];
+              final isSel = d.date == selectedDate;
+              final isEmptyDay = d.intakeKcal == 0 && d.workoutKcal == 0;
+              final inH = d.intakeKcal > 0
+                  ? max(6.0, (d.intakeKcal / maxVal) * chartH)
+                  : 0.0;
+              final burnH = d.workoutKcal > 0
+                  ? max(6.0, (d.workoutKcal / maxVal) * chartH)
+                  : 0.0;
+              final over = d.intakeKcal > d.budgetKcal + (d.workoutKcal * 0.5).round();
+              final showLabel = i == 0 || i == days.length ~/ 2 || i == days.length - 1;
+
+              return Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => _selectedCalorieDate = d.date),
+                  borderRadius: BorderRadius.circular(6),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Container(
+                        height: chartH,
+                        alignment: Alignment.bottomCenter,
+                        decoration: isSel
+                            ? BoxDecoration(
+                                color: kSurface,
+                                borderRadius: BorderRadius.circular(4),
+                              )
+                            : null,
+                        child: isEmptyDay
+                            ? Container(
+                                width: 11,
+                                height: 14,
+                                decoration: BoxDecoration(
+                                  color: kBackdrop,
+                                  borderRadius: BorderRadius.circular(2.5),
+                                ),
+                              )
+                            : Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (inH > 0)
+                                    Container(
+                                      width: 7.5,
+                                      height: inH.clamp(6.0, chartH),
+                                      decoration: BoxDecoration(
+                                        color: over ? kAmberAccent : kInk,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                  if (inH > 0 && burnH > 0) const SizedBox(width: 1.5),
+                                  if (burnH > 0)
+                                    Container(
+                                      width: 4.5,
+                                      height: burnH.clamp(6.0, chartH),
+                                      decoration: BoxDecoration(
+                                        color: kCobaltAccent,
+                                        borderRadius: BorderRadius.circular(2),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                      ),
+                      const SizedBox(height: 5),
+                      SizedBox(
+                        height: 16,
+                        child: showLabel
+                            ? FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  d.date.substring(5),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: isSel ? kInk : kMuted,
+                                    fontWeight: isSel ? FontWeight.w600 : FontWeight.w400,
+                                    fontFeatures: kTabularFigures,
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ),
         ],
       ),
     );
   }
+}
+
+class _HorizontalDashPainter extends CustomPainter {
+  final Color color;
+
+  _HorizontalDashPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = color
+      ..strokeWidth = 1;
+    var x = 0.0;
+    while (x < size.width) {
+      canvas.drawLine(Offset(x, 0), Offset(min(size.width, x + 3), 0), p);
+      x += 6;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HorizontalDashPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _WeightChartPainter extends CustomPainter {
@@ -447,98 +662,124 @@ class _WeightChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const padX = 28.0;
-    const padY = 14.0;
+    const padL = 36.0;
+    const padR = 12.0;
+    const padT = 10.0;
+    const padB = 10.0;
+
     final vals = <double>[
       targetWeightJin,
       ...points.map((p) => p.weightJin),
       ...points.where((p) => p.movingAvg7Jin != null).map((p) => p.movingAvg7Jin!),
     ];
-    final minVal = (vals.reduce(min) - 0.8).floorToDouble();
-    final maxVal = (vals.reduce(max) + 0.8).ceilToDouble();
+    final minVal = (vals.reduce(min) - 0.6).floorToDouble();
+    final maxVal = (vals.reduce(max) + 0.6).ceilToDouble();
     final span = max(1.0, maxVal - minVal);
 
     double xOf(int idx) => points.length == 1
-        ? size.width / 2
-        : padX + (idx / (points.length - 1)) * (size.width - padX * 2);
+        ? (padL + size.width - padR) / 2
+        : padL + (idx / (points.length - 1)) * (size.width - padL - padR);
     double yOf(double v) =>
-        size.height - padY - ((v - minVal) / span) * (size.height - padY * 2);
+        padT + ((maxVal - v) / span) * (size.height - padT - padB);
 
     final gridPaint = Paint()
-      ..color = kBorder
+      ..color = kHairline
       ..strokeWidth = 1;
     final tp = TextPainter(textDirection: TextDirection.ltr);
 
     for (final v in [minVal, (minVal + maxVal) / 2, maxVal]) {
       final y = yOf(v);
-      canvas.drawLine(Offset(padX, y), Offset(size.width - 8, y), gridPaint);
+      canvas.drawLine(Offset(padL, y), Offset(size.width - padR, y), gridPaint);
       tp.text = TextSpan(
         text: v.toStringAsFixed(0),
-        style: const TextStyle(fontSize: 9.5, color: kMuted),
+        style: const TextStyle(
+          fontFamily: kAppFontFamily,
+          fontFamilyFallback: kAppFontFallback,
+          fontSize: 11,
+          color: kMuted,
+          fontFeatures: kTabularFigures,
+        ),
       );
       tp.layout();
-      tp.paint(canvas, Offset(2, y - tp.height / 2));
+      tp.paint(canvas, Offset(padL - 8 - tp.width, y - tp.height / 2));
     }
 
-    // Target dashed line
+    // Green dashed goal line (#059669)
     final targetY = yOf(targetWeightJin);
     _drawDashedLine(
       canvas,
-      Offset(padX, targetY),
-      Offset(size.width - 8, targetY),
+      Offset(padL, targetY),
+      Offset(size.width - padR, targetY),
       Paint()
-        ..color = const Color(0xFF10B981)
+        ..color = kEmeraldAccent
         ..strokeWidth = 1.2,
     );
 
-    // Moving average dashed path
-    final avgPoints = <Offset>[];
-    for (var i = 0; i < points.length; i++) {
-      final avg = points[i].movingAvg7Jin;
-      if (avg != null) avgPoints.add(Offset(xOf(i), yOf(avg)));
-    }
-    if (avgPoints.length >= 2) {
-      final avgPaint = Paint()
-        ..color = const Color(0xFF8B5CF6)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke;
-      for (var i = 0; i < avgPoints.length - 1; i++) {
-        _drawDashedLine(canvas, avgPoints[i], avgPoints[i + 1], avgPaint);
-      }
-    }
-
-    // Raw weight solid line
+    // Light gray daily weight polyline (#D1D5DB)
     if (points.length >= 2) {
-      final path = Path()..moveTo(xOf(0), yOf(points[0].weightJin));
+      final rawPath = Path()..moveTo(xOf(0), yOf(points[0].weightJin));
       for (var i = 1; i < points.length; i++) {
-        path.lineTo(xOf(i), yOf(points[i].weightJin));
+        rawPath.lineTo(xOf(i), yOf(points[i].weightJin));
       }
       canvas.drawPath(
-        path,
+        rawPath,
         Paint()
-          ..color = kInk
-          ..strokeWidth = 2
+          ..color = const Color(0xFFD1D5DB)
+          ..strokeWidth = 1.3
           ..style = PaintingStyle.stroke,
       );
     }
 
+    // Bold 7-day moving average hero solid line (#111111, 2.4px)
+    final maOffsets = <Offset>[];
+    for (var i = 0; i < points.length; i++) {
+      final ma = points[i].movingAvg7Jin;
+      if (ma != null) maOffsets.add(Offset(xOf(i), yOf(ma)));
+    }
+    if (maOffsets.length >= 2) {
+      final maPath = Path()..moveTo(maOffsets[0].dx, maOffsets[0].dy);
+      for (var i = 1; i < maOffsets.length; i++) {
+        maPath.lineTo(maOffsets[i].dx, maOffsets[i].dy);
+      }
+      canvas.drawPath(
+        maPath,
+        Paint()
+          ..color = kInk
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..style = PaintingStyle.stroke,
+      );
+    }
+
+    // Hollow white/gray dots for daily morning weights
     for (var i = 0; i < points.length; i++) {
       final pt = Offset(xOf(i), yOf(points[i].weightJin));
       if (i == selectedIdx) {
-        canvas.drawCircle(pt, 7, Paint()..color = kInk.withValues(alpha: 0.14));
+        canvas.drawCircle(pt, 7, Paint()..color = kInk.withValues(alpha: 0.10));
       }
+      canvas.drawCircle(pt, i == selectedIdx ? 3.8 : 3.2, Paint()..color = kCanvas);
       canvas.drawCircle(
         pt,
-        i == selectedIdx ? 4.2 : 3.2,
-        Paint()..color = kInk,
-      );
-      canvas.drawCircle(
-        pt,
-        i == selectedIdx ? 4.2 : 3.2,
+        i == selectedIdx ? 3.8 : 3.2,
         Paint()
-          ..color = Colors.white
+          ..color = i == selectedIdx ? kInk : kMuted
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.3,
+          ..strokeWidth = 1.5,
+      );
+    }
+
+    // Solid black dot with white stroke on latest MA point
+    if (maOffsets.isNotEmpty) {
+      final lastMa = maOffsets.last;
+      canvas.drawCircle(lastMa, 4.0, Paint()..color = kInk);
+      canvas.drawCircle(
+        lastMa,
+        4.0,
+        Paint()
+          ..color = kCanvas
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5,
       );
     }
   }
@@ -548,7 +789,7 @@ class _WeightChartPainter extends CustomPainter {
     if (total <= 0) return;
     final dir = (p2 - p1) / total;
     var dist = 0.0;
-    const dash = 4.0;
+    const dash = 3.5;
     const gap = 3.0;
     while (dist < total) {
       final next = min(total, dist + dash);

@@ -27,7 +27,24 @@ class DeltaApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: kPaper,
+        fontFamily: kAppFontFamily,
+        fontFamilyFallback: kAppFontFallback,
+        cupertinoOverrideTheme: const CupertinoThemeData(
+          textTheme: CupertinoTextThemeData(
+            textStyle: TextStyle(
+              fontFamily: kAppFontFamily,
+              fontFamilyFallback: kAppFontFallback,
+              color: kInk,
+            ),
+            pickerTextStyle: TextStyle(
+              fontFamily: kAppFontFamily,
+              fontFamilyFallback: kAppFontFallback,
+              fontSize: 20,
+              color: kInk,
+            ),
+          ),
+        ),
+        scaffoldBackgroundColor: kCanvas,
         pageTransitionsTheme: const PageTransitionsTheme(
           builders: {
             TargetPlatform.android: CupertinoPageTransitionsBuilder(),
@@ -39,26 +56,26 @@ class DeltaApp extends StatelessWidget {
           onPrimary: Colors.white,
           secondary: kInk,
           onSecondary: Colors.white,
-          surface: Colors.white,
+          surface: kCanvas,
           onSurface: kInk,
-          primaryContainer: Color(0xFFF4F4F5),
+          primaryContainer: kSurface,
           onPrimaryContainer: kInk,
-          secondaryContainer: Color(0xFFF4F4F5),
+          secondaryContainer: kSurface,
           onSecondaryContainer: kInk,
-          outline: kBorder,
+          outline: kHairline,
         ),
         chipTheme: ChipThemeData(
-          backgroundColor: Colors.white,
+          backgroundColor: kCanvas,
           selectedColor: kInk,
-          labelStyle: const TextStyle(fontSize: 13, color: kInk),
-          secondaryLabelStyle: const TextStyle(fontSize: 13, color: Colors.white),
-          side: const BorderSide(color: kBorder),
+          labelStyle: const TextStyle(fontSize: 13.5, color: kInk),
+          secondaryLabelStyle: const TextStyle(fontSize: 13.5, color: Colors.white),
+          side: const BorderSide(color: kHairline),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         ),
-        dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
-        datePickerTheme: const DatePickerThemeData(backgroundColor: Colors.white),
-        timePickerTheme: const TimePickerThemeData(backgroundColor: Colors.white),
+        dialogTheme: const DialogThemeData(backgroundColor: kCanvas),
+        datePickerTheme: const DatePickerThemeData(backgroundColor: kCanvas),
+        timePickerTheme: const TimePickerThemeData(backgroundColor: kCanvas),
       ),
       home: const DeltaHomeShell(),
     );
@@ -90,8 +107,12 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
 
   String _filterKind = 'all';
   String _timelineDate = localTodayIso();
+  DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month);
+  bool _monthCalendarOpen = false;
   int? _highlightedEntryId;
   int _jumpSequence = 0;
+  int _openComposerSeq = 0;
+  int _reloadSeq = 0;
   Timer? _highlightTimer;
 
   @override
@@ -137,6 +158,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
       _trends = results[2] as TrendsSnapshot;
       _profile = results[3] as UserProfile;
       _pinHash = results[4] as String?;
+      _reloadSeq++;
     });
   }
 
@@ -146,11 +168,38 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(msg, style: const TextStyle(fontSize: 12.5)),
+          content: Text(msg, style: const TextStyle(fontSize: 13, color: Colors.white)),
+          backgroundColor: kInk,
           behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
           duration: const Duration(seconds: 3),
         ),
       );
+  }
+
+  void _selectTimelineDate(String dateKey) {
+    setState(() {
+      _timelineDate = dateKey;
+      final parsed = DateTime.tryParse(dateKey);
+      if (parsed != null) {
+        _calendarMonth = DateTime(parsed.year, parsed.month);
+      }
+    });
+  }
+
+  void _toggleMonthCalendar([bool? forceState]) {
+    setState(() {
+      if (_tabIndex != 0) _tabIndex = 0;
+      _monthCalendarOpen = forceState ?? !_monthCalendarOpen;
+    });
+  }
+
+  void _triggerRecordSheet() {
+    setState(() {
+      if (_tabIndex != 0) _tabIndex = 0;
+      _openComposerSeq++;
+    });
   }
 
   void _jumpToEntry(EntryItem entry) {
@@ -161,8 +210,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
       }
       if (_timelineDate != 'all' && _timelineDate != entry.occurredDate) {
         _timelineDate = entry.occurredDate;
+        final parsed = DateTime.tryParse(entry.occurredDate);
+        if (parsed != null) {
+          _calendarMonth = DateTime(parsed.year, parsed.month);
+        }
       }
       _tabIndex = 0;
+      _monthCalendarOpen = false;
       _highlightedEntryId = entry.id;
       _jumpSequence++;
     });
@@ -184,8 +238,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
   Widget build(BuildContext context) {
     if (_initializing) {
       return const Scaffold(
-        backgroundColor: kPaper,
-        body: Center(child: CircularProgressIndicator()),
+        backgroundColor: kCanvas,
+        body: Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2)),
       );
     }
 
@@ -193,249 +247,269 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
       return _buildPinGate();
     }
 
-    final today = _trends?.today;
-    final intake = today?.intakeKcal ?? 0;
-    final budget = today?.budgetKcal ?? _profile.dailyCalorieBudget;
-    final burn = today?.workoutKcal ?? 0;
-    final weight = today?.weightJin;
-    final progress = (intake / (budget > 0 ? budget : 1)).clamp(0.0, 1.0);
-    final over = (today?.remainingKcal ?? budget) < 0;
+    final today = localTodayIso();
+    final pendingAiCount = _trends?.today.pendingAiCount ?? 0;
+    final showMainHeader = _tabIndex != 3;
+    final headerMonthText = '${_calendarMonth.year}年${_calendarMonth.month}月';
 
     return Scaffold(
-      backgroundColor: kPaper,
+      backgroundColor: kCanvas,
       body: SafeArea(
         bottom: false,
         child: Column(
           children: [
-            Container(
-              color: kPaper,
-              padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
-              child: Row(
-                children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: kInk,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Text(
-                      'Δ',
+            if (showMainHeader)
+              Container(
+                color: kCanvas,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Row(
+                  children: [
+                    // Left: Delta triangle mark + Delta 轻迹
+                    const DeltaLogoBadge(size: 24),
+                    const SizedBox(width: 8),
+                    const Text(
+                      'Delta',
                       style: TextStyle(
-                        color: Colors.white,
                         fontSize: 17,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.3,
+                        color: kInk,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Delta',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            height: 1.1,
-                            color: kInk,
-                          )),
-                      Text('轻迹',
-                          style: TextStyle(fontSize: 11, height: 1.2, color: kMuted)),
-                    ],
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
+                    const SizedBox(width: 5),
+                    const Text(
+                      '轻迹',
+                      style: TextStyle(fontSize: 13, color: kMuted),
+                    ),
+
+                    // Center: Clickable Month Switcher
+                    Expanded(
+                      child: Center(
+                        child: InkWell(
+                          onTap: () => _toggleMonthCalendar(),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  headerMonthText,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w500,
+                                    color: kInk,
+                                    fontFeatures: kTabularFigures,
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                AnimatedRotation(
+                                  turns: _monthCalendarOpen ? 0.5 : 0.0,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: kMuted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Right: Back to Today OR Synced Status
+                    SizedBox(
+                      width: 74,
+                      child: Align(
                         alignment: Alignment.centerRight,
-                        child: Container(
-                          height: 38,
-                          padding: const EdgeInsets.symmetric(horizontal: 11),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: kBorder),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.restaurant, size: 13.5, color: Color(0xFFD97706)),
-                              const SizedBox(width: 4),
-                              Text(
-                                '$intake',
-                                style: const TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
+                        child: (_tabIndex == 0 && _timelineDate != today)
+                            ? InkWell(
+                                onTap: () => _selectTimelineDate(today),
+                                borderRadius: BorderRadius.circular(999),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: kSurface,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(color: kHairline),
+                                  ),
+                                  child: const Text(
+                                    '回到今天',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: kInk,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: pendingAiCount > 0 ? kAmberAccent : kEmeraldAccent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    pendingAiCount > 0 ? '待解析 $pendingAiCount' : '已同步',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: kSub,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Text(
-                                '/$budget',
-                                style: const TextStyle(fontSize: 12, color: kMuted),
-                              ),
-                              Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 7),
-                                width: 1,
-                                height: 12,
-                                color: kBorder,
-                              ),
-                              const Icon(Icons.local_fire_department,
-                                  size: 13.5, color: Color(0xFF0284C7)),
-                              const SizedBox(width: 3),
-                              Text(
-                                '$burn',
-                                style: const TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
-                              ),
-                              Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 7),
-                                width: 1,
-                                height: 12,
-                                color: kBorder,
-                              ),
-                              const Icon(Icons.monitor_weight_outlined,
-                                  size: 13.5, color: Color(0xFF7C3AED)),
-                              const SizedBox(width: 3),
-                              Text(
-                                weight != null ? '$weight斤' : '--',
-                                style: const TextStyle(
-                                    fontSize: 13, fontWeight: FontWeight.w700, color: kInk),
-                              ),
-                            ],
-                          ),
-                        ),
                       ),
                     ),
+                  ],
+                ),
+              ),
+
+            // Body (no overlapping floating FAB!)
+            Expanded(
+              child: IndexedStack(
+                index: _tabIndex,
+                children: [
+                  TimelinePage(
+                    db: _db!,
+                    media: _media!,
+                    entries: _entries,
+                    profile: _profile,
+                    filterKind: _filterKind,
+                    onFilterKindChanged: (k) => setState(() => _filterKind = k),
+                    selectedDate: _timelineDate,
+                    onSelectDate: _selectTimelineDate,
+                    monthCalendarOpen: _monthCalendarOpen,
+                    onToggleMonthCalendar: _toggleMonthCalendar,
+                    calendarMonth: _calendarMonth,
+                    onChangeCalendarMonth: (m) => setState(() => _calendarMonth = m),
+                    highlightedEntryId: _highlightedEntryId,
+                    jumpSequence: _jumpSequence,
+                    openComposerSignal: _openComposerSeq,
+                    onRefresh: _reloadAll,
+                    onToast: _showToast,
                   ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => SettingsPage(
-                            db: _db!,
-                            media: _media!,
-                            onChanged: () => _reloadAll(),
-                            onLockNow: () => setState(() => _pinLocked = true),
+                  TrendsPage(
+                    trends: _trends ??
+                        TrendsSnapshot(
+                          today: DailySummary(
+                            date: today,
+                            intakeKcal: 0,
+                            proteinG: 0,
+                            carbsG: 0,
+                            fatG: 0,
+                            workoutKcal: 0,
+                            budgetKcal: _profile.dailyCalorieBudget,
+                            remainingKcal: _profile.dailyCalorieBudget,
+                            weightJin: null,
+                            movingAvg7Jin: null,
+                            hasHighSodium: false,
+                            draftCount: 0,
                           ),
+                          weightPoints: const [],
+                          calorieDays: const [],
                         ),
-                      );
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: kBorder),
-                      ),
-                      child: const Icon(Icons.settings_outlined, size: 20, color: kInk),
-                    ),
+                    targetWeightJin: _profile.targetWeightJin,
+                    dailyBudgetKcal: _profile.dailyCalorieBudget,
+                  ),
+                  ChatPage(
+                    db: _db!,
+                    media: _media!,
+                    entries: _entries,
+                    messages: _messages,
+                    todaySummary: _trends?.today,
+                    onRefresh: _reloadAll,
+                    onJumpToEntry: _jumpToEntry,
+                  ),
+                  SettingsPage(
+                    db: _db!,
+                    media: _media!,
+                    onChanged: () => _reloadAll(),
+                    onLockNow: () => setState(() => _pinLocked = true),
+                    refreshSignal: _reloadSeq,
                   ),
                 ],
               ),
             ),
-            LinearProgressIndicator(
-              value: progress,
-              minHeight: 2,
-              backgroundColor: kBorder,
-              color: over ? const Color(0xFFE11D48) : kInk,
-            ),
-            Expanded(
-              child: IndexedStack(
-        index: _tabIndex,
-        children: [
-          TimelinePage(
-            db: _db!,
-            media: _media!,
-            entries: _entries,
-            filterKind: _filterKind,
-            onFilterKindChanged: (k) => setState(() => _filterKind = k),
-            selectedDate: _timelineDate,
-            onSelectDate: (d) => setState(() => _timelineDate = d),
-            highlightedEntryId: _highlightedEntryId,
-            jumpSequence: _jumpSequence,
-            onRefresh: _reloadAll,
-            onToast: _showToast,
-          ),
-          TrendsPage(
-            trends: _trends ??
-                TrendsSnapshot(
-                  today: DailySummary(
-                    date: localTodayIso(),
-                    intakeKcal: 0,
-                    proteinG: 0,
-                    carbsG: 0,
-                    fatG: 0,
-                    workoutKcal: 0,
-                    budgetKcal: _profile.dailyCalorieBudget,
-                    remainingKcal: _profile.dailyCalorieBudget,
-                    weightJin: null,
-                    movingAvg7Jin: null,
-                    hasHighSodium: false,
-                    draftCount: 0,
-                  ),
-                  weightPoints: const [],
-                  calorieDays: const [],
-                ),
-            targetWeightJin: _profile.targetWeightJin,
-          ),
-          ChatPage(
-            db: _db!,
-            media: _media!,
-            entries: _entries,
-            messages: _messages,
-            onRefresh: _reloadAll,
-            onJumpToEntry: _jumpToEntry,
-          ),
-        ],
-      ),
-            ),
           ],
         ),
       ),
+
+      // 5-Slot Bottom Navigation Bar with Centered "+ 记一笔" CTA (Prototype v1.3 lines 487-518)
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
-          color: Colors.white,
-          border: Border(top: BorderSide(color: kBorder)),
+          color: kCanvas,
+          border: Border(top: BorderSide(color: kHairline)),
         ),
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: 60,
+            height: 64,
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                for (final item in const [
-                  (0, Icons.schedule_outlined, Icons.schedule, '时间线'),
-                  (1, Icons.bar_chart_outlined, Icons.bar_chart_rounded, '趋势'),
-                  (2, Icons.chat_bubble_outline, Icons.chat_bubble, 'AI 复盘'),
-                ])
-                  Expanded(
-                    child: InkWell(
-                      onTap: () => setState(() => _tabIndex = item.$1),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            _tabIndex == item.$1 ? item.$3 : item.$2,
-                            size: 22,
-                            color: _tabIndex == item.$1 ? kInk : const Color(0xFFA1A1AA),
+                _navTabItem(
+                  index: 0,
+                  icon: Icons.access_time_outlined,
+                  activeIcon: Icons.access_time_filled,
+                  label: '时间线',
+                ),
+                _navTabItem(
+                  index: 1,
+                  icon: Icons.bar_chart_outlined,
+                  activeIcon: Icons.bar_chart_rounded,
+                  label: '趋势',
+                ),
+                // Center Slot: "+ 记一笔" CTA button
+                Expanded(
+                  child: InkWell(
+                    onTap: _triggerRecordSheet,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: kInk,
+                            borderRadius: BorderRadius.circular(9),
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            item.$4,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: _tabIndex == item.$1 ? FontWeight.w600 : FontWeight.w500,
-                              color: _tabIndex == item.$1 ? kInk : const Color(0xFFA1A1AA),
-                            ),
+                          child: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          '记一笔',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.0,
+                            fontWeight: FontWeight.w600,
+                            color: kInk,
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
+                ),
+                _navTabItem(
+                  index: 2,
+                  icon: Icons.chat_bubble_outline_rounded,
+                  activeIcon: Icons.chat_bubble_rounded,
+                  label: 'AI 复盘',
+                ),
+                _navTabItem(
+                  index: 3,
+                  icon: Icons.settings_outlined,
+                  activeIcon: Icons.settings_rounded,
+                  label: '设置',
+                ),
               ],
             ),
           ),
@@ -444,45 +518,98 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
     );
   }
 
+  Widget _navTabItem({
+    required int index,
+    required IconData icon,
+    required IconData activeIcon,
+    required String label,
+  }) {
+    final active = _tabIndex == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _tabIndex = index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              height: 28,
+              child: Center(
+                child: Icon(
+                  active ? activeIcon : icon,
+                  size: 22,
+                  color: active ? kInk : kMuted,
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.0,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? kInk : kMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildPinGate() {
     return Scaffold(
-      backgroundColor: kPaper,
+      backgroundColor: kSurface,
       body: Center(
         child: Container(
-          width: 300,
-          padding: const EdgeInsets.all(20),
+          width: 315,
+          padding: const EdgeInsets.all(22),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: kBorder),
+            color: kCanvas,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: kHairline),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Delta · 轻迹',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
-              const SizedBox(height: 4),
-              const Text('请输入本机访问 PIN 解锁个人账本',
-                  style: TextStyle(fontSize: 12, color: kMuted)),
-              const SizedBox(height: 14),
+              const Row(
+                children: [
+                  DeltaLogoBadge(size: 24),
+                  SizedBox(width: 8),
+                  Text('Delta · 轻迹',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: kInk)),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Text('请输入本机隐私锁 PIN 解锁个人账本',
+                  style: TextStyle(fontSize: 13, color: kSub)),
+              const SizedBox(height: 16),
               TextField(
                 controller: _pinInputCtrl,
                 obscureText: true,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: '输入 PIN',
-                  border: OutlineInputBorder(),
+                style: const TextStyle(fontSize: 16, fontFeatures: kTabularFigures),
+                decoration: InputDecoration(
+                  hintText: '输入 PIN 码',
+                  hintStyle: const TextStyle(fontSize: 15, color: kMuted),
+                  filled: true,
+                  fillColor: kSurface,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide.none,
+                  ),
                 ),
               ),
               if (_pinError != null) ...[
-                const SizedBox(height: 6),
-                Text(_pinError!, style: const TextStyle(fontSize: 11.5, color: Color(0xFFE11D48))),
+                const SizedBox(height: 8),
+                Text(_pinError!, style: const TextStyle(fontSize: 13, color: kDanger)),
               ],
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
+                height: 44,
                 child: FilledButton(
                   onPressed: () async {
                     final db = _db;
@@ -501,8 +628,11 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                       setState(() => _pinError = 'PIN 错误');
                     }
                   },
-                  style: FilledButton.styleFrom(backgroundColor: kInk),
-                  child: const Text('解锁进入'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kInk,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text('解锁进入', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                 ),
               ),
             ],

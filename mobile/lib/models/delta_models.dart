@@ -275,6 +275,28 @@ class AiPreset {
     required this.visionModel,
     required this.note,
   });
+
+  factory AiPreset.fromJson(Map<String, dynamic> json) {
+    return AiPreset(
+      id: (json['id'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      baseUrl: (json['baseUrl'] ?? '').toString(),
+      model: (json['model'] ?? '').toString(),
+      visionBaseUrl: (json['visionBaseUrl'] ?? '').toString(),
+      visionModel: (json['visionModel'] ?? '').toString(),
+      note: (json['note'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'baseUrl': baseUrl,
+        'model': model,
+        'visionBaseUrl': visionBaseUrl,
+        'visionModel': visionModel,
+        'note': note,
+      };
 }
 
 const List<AiPreset> kAiPresets = [
@@ -324,6 +346,7 @@ class AiConfig {
   final String visionApiKey;
   final String visionModel;
   final Map<String, String> providerKeys;
+  final List<AiPreset> customProviders;
 
   const AiConfig({
     this.baseUrl = 'https://token.sensenova.cn/v1',
@@ -333,6 +356,7 @@ class AiConfig {
     this.visionApiKey = '',
     this.visionModel = '',
     this.providerKeys = const {},
+    this.customProviders = const [],
   });
 
   static String normalizeEndpoint(String? url) {
@@ -382,6 +406,21 @@ class AiConfig {
       mappedKeys[normalizeEndpoint(vUrl)] = vKey.trim();
     }
 
+    final rawCustom = json['customProviders'];
+    final parsedCustom = <AiPreset>[];
+    if (rawCustom is List) {
+      for (final item in rawCustom) {
+        if (item is Map) {
+          final preset = AiPreset.fromJson(Map<String, dynamic>.from(item));
+          if (preset.title.trim().isNotEmpty &&
+              preset.baseUrl.trim().isNotEmpty &&
+              preset.model.trim().isNotEmpty) {
+            parsedCustom.add(preset);
+          }
+        }
+      }
+    }
+
     return AiConfig(
       baseUrl: bUrl,
       apiKey: key,
@@ -390,6 +429,7 @@ class AiConfig {
       visionApiKey: vKey,
       visionModel: (json['visionModel'] ?? '').toString(),
       providerKeys: mappedKeys,
+      customProviders: parsedCustom,
     );
   }
 
@@ -401,6 +441,8 @@ class AiConfig {
         'visionApiKey': visionApiKey,
         'visionModel': visionModel,
         'providerKeys': providerKeys,
+        if (customProviders.isNotEmpty)
+          'customProviders': customProviders.map((e) => e.toJson()).toList(),
       };
 }
 

@@ -16,15 +16,17 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
-    project.evaluationDependsOn(":app")
     val overrideNdk = System.getenv("DELTA_ANDROID_NDK_VERSION")?.trim()
-    if (!overrideNdk.isNullOrEmpty()) {
-        plugins.withId("com.android.library") {
-            extensions.configure<com.android.build.gradle.LibraryExtension> {
-                ndkVersion = overrideNdk
+    if (!overrideNdk.isNullOrEmpty() && project.name != "app") {
+        afterEvaluate {
+            plugins.withId("com.android.library") {
+                extensions.configure<com.android.build.gradle.LibraryExtension> {
+                    ndkVersion = overrideNdk
+                }
             }
         }
     }
+    project.evaluationDependsOn(":app")
 }
 
 tasks.register<Delete>("clean") {

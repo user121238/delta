@@ -68,6 +68,42 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  fonts:
+    - family: JetBrainsMonoDigits
+      fonts:
+        - asset: assets/fonts/JetBrainsMonoDigits-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/JetBrainsMonoDigits-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/JetBrainsMonoDigits-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/JetBrainsMonoDigits-Bold.ttf
+          weight: 700
+    - family: JetBrainsMono
+      fonts:
+        - asset: assets/fonts/JetBrainsMono-Regular.ttf
+          weight: 400
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700
+    - family: MiSans
+      fonts:
+        - asset: assets/fonts/MiSans-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/MiSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/MiSans-Semibold.ttf
+          weight: 600
+        - asset: assets/fonts/MiSans-Bold.ttf
+          weight: 700
+
   # To add assets to your application, add an assets section, like this:
   # assets:
   #   - images/a_dot_burr.jpeg
