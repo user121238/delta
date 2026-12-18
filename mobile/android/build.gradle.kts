@@ -17,6 +17,14 @@ subprojects {
 }
 subprojects {
     project.evaluationDependsOn(":app")
+    val overrideNdk = System.getenv("DELTA_ANDROID_NDK_VERSION")?.trim()
+    if (!overrideNdk.isNullOrEmpty()) {
+        plugins.withId("com.android.library") {
+            extensions.configure<com.android.build.gradle.LibraryExtension> {
+                ndkVersion = overrideNdk
+            }
+        }
+    }
 }
 
 tasks.register<Delete>("clean") {
