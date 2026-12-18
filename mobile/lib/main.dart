@@ -27,10 +27,30 @@ class DeltaApp extends StatelessWidget {
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: kPaper,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: kInk,
+        colorScheme: const ColorScheme.light(
+          primary: kInk,
+          onPrimary: Colors.white,
+          secondary: kInk,
+          onSecondary: Colors.white,
           surface: Colors.white,
+          onSurface: kInk,
+          primaryContainer: Color(0xFFF4F4F5),
+          onPrimaryContainer: kInk,
+          secondaryContainer: Color(0xFFF4F4F5),
+          onSecondaryContainer: kInk,
+          outline: kBorder,
         ),
+        chipTheme: ChipThemeData(
+          backgroundColor: Colors.white,
+          selectedColor: kInk,
+          labelStyle: const TextStyle(fontSize: 11.5, color: kInk),
+          secondaryLabelStyle: const TextStyle(fontSize: 11.5, color: Colors.white),
+          side: const BorderSide(color: kBorder),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+        dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+        datePickerTheme: const DatePickerThemeData(backgroundColor: Colors.white),
+        timePickerTheme: const TimePickerThemeData(backgroundColor: Colors.white),
       ),
       home: const DeltaHomeShell(),
     );
@@ -184,12 +204,12 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
           children: [
             Container(
               color: kPaper,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
               child: Row(
                 children: [
                   Container(
-                    width: 30,
-                    height: 30,
+                    width: 28,
+                    height: 28,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: kInk,
@@ -199,44 +219,92 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                       'Δ',
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 16,
+                        fontSize: 15,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('Delta · 轻迹',
-                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: kInk)),
-                      Text('离线可用 · 记下三餐与风',
-                          style: TextStyle(fontSize: 10, color: kMuted)),
+                      Text('Delta',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.1,
+                            color: kInk,
+                          )),
+                      Text('轻迹',
+                          style: TextStyle(fontSize: 10, height: 1.15, color: kMuted)),
                     ],
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: kBorder),
-                        ),
-                        child: Text(
-                          '$intake/$budget · 燃$burn · ${weight != null ? '$weight斤' : '--'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: kInk),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: kBorder),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.restaurant, size: 12, color: Color(0xFFD97706)),
+                              const SizedBox(width: 3),
+                              Text(
+                                '$intake',
+                                style: const TextStyle(
+                                    fontSize: 11.5, fontWeight: FontWeight.w700, color: kInk),
+                              ),
+                              Text(
+                                '/$budget',
+                                style: const TextStyle(fontSize: 11, color: kMuted),
+                              ),
+                              Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 6),
+                                width: 1,
+                                height: 10,
+                                color: kBorder,
+                              ),
+                              const Icon(Icons.local_fire_department,
+                                  size: 12, color: Color(0xFF0284C7)),
+                              const SizedBox(width: 2),
+                              Text(
+                                '$burn',
+                                style: const TextStyle(
+                                    fontSize: 11.5, fontWeight: FontWeight.w700, color: kInk),
+                              ),
+                              Container(
+                                margin: const EdgeInsets.symmetric(horizontal: 6),
+                                width: 1,
+                                height: 10,
+                                color: kBorder,
+                              ),
+                              const Icon(Icons.monitor_weight_outlined,
+                                  size: 12, color: Color(0xFF7C3AED)),
+                              const SizedBox(width: 2),
+                              Text(
+                                weight != null ? '$weight斤' : '--',
+                                style: const TextStyle(
+                                    fontSize: 11.5, fontWeight: FontWeight.w700, color: kInk),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
-                  IconButton(
-                    onPressed: () {
+                  const SizedBox(width: 4),
+                  InkWell(
+                    onTap: () {
                       Navigator.of(context).push(
                         MaterialPageRoute<void>(
                           builder: (_) => SettingsPage(
@@ -248,9 +316,17 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
                         ),
                       );
                     },
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                    icon: const Icon(Icons.settings_outlined, size: 20, color: kInk),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: kBorder),
+                      ),
+                      child: const Icon(Icons.settings_outlined, size: 16, color: kInk),
+                    ),
                   ),
                 ],
               ),
@@ -315,28 +391,50 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
           ],
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        backgroundColor: Colors.white,
-        selectedIndex: _tabIndex,
-        onDestinationSelected: (idx) => setState(() => _tabIndex = idx),
-        height: 62,
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.schedule_outlined),
-            selectedIcon: Icon(Icons.schedule),
-            label: '时间线',
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: kBorder)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 54,
+            child: Row(
+              children: [
+                for (final item in const [
+                  (0, Icons.schedule_outlined, Icons.schedule, '时间线'),
+                  (1, Icons.bar_chart_outlined, Icons.bar_chart_rounded, '趋势'),
+                  (2, Icons.chat_bubble_outline, Icons.chat_bubble, 'AI 复盘'),
+                ])
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => setState(() => _tabIndex = item.$1),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            _tabIndex == item.$1 ? item.$3 : item.$2,
+                            size: 19,
+                            color: _tabIndex == item.$1 ? kInk : const Color(0xFFA1A1AA),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            item.$4,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: _tabIndex == item.$1 ? FontWeight.w600 : FontWeight.w500,
+                              color: _tabIndex == item.$1 ? kInk : const Color(0xFFA1A1AA),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-          NavigationDestination(
-            icon: Icon(Icons.bar_chart_outlined),
-            selectedIcon: Icon(Icons.bar_chart),
-            label: '趋势',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.chat_bubble_outline),
-            selectedIcon: Icon(Icons.chat_bubble),
-            label: 'AI 复盘',
-          ),
-        ],
+        ),
       ),
     );
   }

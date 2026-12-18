@@ -111,27 +111,26 @@ class DateFilterBar extends StatelessWidget {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4.5),
         decoration: BoxDecoration(
-          color: active ? kInk : Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: active ? kInk : kBorder),
+          color: active ? kInk : const Color(0xFFF4F4F5),
+          borderRadius: BorderRadius.circular(8),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 12, color: active ? Colors.white : kMuted),
+              Icon(icon, size: 11.5, color: active ? Colors.white : kMuted),
               const SizedBox(width: 4),
             ],
             Text(
               label,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 11.5,
                 fontWeight: FontWeight.w500,
-                color: active ? Colors.white : kInk,
+                color: active ? Colors.white : kMuted,
               ),
             ),
           ],

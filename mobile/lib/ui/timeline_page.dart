@@ -738,31 +738,34 @@ class _TimelinePageState extends State<TimelinePage> {
           const SizedBox(height: 8),
           Row(
             children: [
-              IconButton(
-                onPressed: _busy ? null : () => _pickImages(camera: false),
-                icon: const Icon(Icons.photo_library_outlined, size: 20, color: kMuted),
+              _smallIconBtn(
+                icon: Icons.photo_library_outlined,
                 tooltip: '从相册选图（自动转 JPEG）',
+                onTap: _busy ? null : () => _pickImages(camera: false),
               ),
-              IconButton(
-                onPressed: _busy ? null : () => _pickImages(camera: true),
-                icon: const Icon(Icons.photo_camera_outlined, size: 20, color: kMuted),
+              const SizedBox(width: 6),
+              _smallIconBtn(
+                icon: Icons.photo_camera_outlined,
                 tooltip: '拍照',
+                onTap: _busy ? null : () => _pickImages(camera: true),
               ),
               const Spacer(),
               FilledButton.icon(
                 onPressed: _busy ? null : _submitComposer,
                 style: FilledButton.styleFrom(
                   backgroundColor: kInk,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 icon: _busy
                     ? const SizedBox(
-                        width: 14,
-                        height: 14,
+                        width: 13,
+                        height: 13,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                       )
-                    : const Icon(Icons.send_rounded, size: 15),
-                label: Text(_useAi ? '记一笔' : '直接保存', style: const TextStyle(fontSize: 12.5)),
+                    : const Icon(Icons.send_rounded, size: 14),
+                label: Text(_useAi ? '记一笔' : '保存', style: const TextStyle(fontSize: 12)),
               ),
             ],
           ),
@@ -942,62 +945,61 @@ class _TimelinePageState extends State<TimelinePage> {
                     await widget.db.updateEntry(entry.id, status: EntryStatuses.confirmed);
                     await widget.onRefresh();
                   },
+                  borderRadius: BorderRadius.circular(7),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    height: 26,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     decoration: BoxDecoration(
                       color: kInk,
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(7),
                     ),
                     child: const Text('确认记录',
                         style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white)),
                   ),
                 ),
               if (entry.kind == EntryKinds.meal) ...[
-                const SizedBox(width: 4),
+                const SizedBox(width: 5),
                 InkWell(
                   onTap: () async {
                     await widget.db.toggleHalveMeal(entry.id);
                     await widget.onRefresh();
                   },
+                  borderRadius: BorderRadius.circular(7),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                    height: 26,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
                     decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(7),
                       border: Border.all(color: kBorder),
                     ),
                     child: Text(entry.isHalved ? '×2' : '÷2',
-                        style: const TextStyle(fontSize: 11, color: kInk)),
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: kInk)),
                   ),
                 ),
               ],
-              IconButton(
-                onPressed: () => _openEditSheet(entry),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: const Icon(Icons.edit_outlined, size: 16, color: kMuted),
+              const SizedBox(width: 4),
+              _cardActionBtn(
+                icon: Icons.edit_outlined,
+                onTap: () => _openEditSheet(entry),
               ),
-              IconButton(
-                onPressed: () => _confirmDeleteEntry(entry),
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                icon: const Icon(Icons.delete_outline, size: 16, color: kMuted),
+              const SizedBox(width: 2),
+              _cardActionBtn(
+                icon: Icons.delete_outline,
+                onTap: () => _confirmDeleteEntry(entry),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  entry.summary,
-                  style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _buildMetricChip(entry),
-            ],
+          const SizedBox(height: 8),
+          Text(
+            entry.summary,
+            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
           ),
+          if (_hasMetricChip(entry)) ...[
+            const SizedBox(height: 3),
+            _buildMetricChip(entry),
+          ],
           if (entry.rawText.trim().isNotEmpty && entry.rawText.trim() != entry.summary.trim()) ...[
             const SizedBox(height: 4),
             Text(entry.rawText, style: const TextStyle(fontSize: 12, color: kMuted)),
@@ -1407,6 +1409,51 @@ class _TimelinePageState extends State<TimelinePage> {
     );
   }
 
+  bool _hasMetricChip(EntryItem entry) {
+    if (entry.kind == EntryKinds.meal) return true;
+    if (entry.kind == EntryKinds.workout) {
+      return (entry.distanceKm ?? 0) > 0 || (entry.durationMin ?? 0) > 0 || entry.activeKcal > 0;
+    }
+    if (entry.kind == EntryKinds.weight) return entry.jin != null;
+    return (entry.sleepHours ?? 0) > 0;
+  }
+
+  Widget _smallIconBtn({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: kBorder),
+            color: Colors.white,
+          ),
+          child: Icon(icon, size: 17, color: kMuted),
+        ),
+      ),
+    );
+  }
+
+  Widget _cardActionBtn({required IconData icon, required VoidCallback onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(7),
+      child: SizedBox(
+        width: 26,
+        height: 26,
+        child: Icon(icon, size: 15, color: kMuted),
+      ),
+    );
+  }
+
   Widget _filterChip({
     required String label,
     required bool active,
@@ -1414,18 +1461,18 @@ class _TimelinePageState extends State<TimelinePage> {
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
         decoration: BoxDecoration(
           color: active ? kInk : Colors.white,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
           border: Border.all(color: active ? kInk : kBorder),
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: FontWeight.w500,
             color: active ? Colors.white : kInk,
           ),

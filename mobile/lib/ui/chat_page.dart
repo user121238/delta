@@ -379,10 +379,21 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               Row(
                 children: [
-                  IconButton(
-                    onPressed: _busy ? null : _pickImages,
-                    icon: const Icon(Icons.photo_library_outlined, size: 20, color: kMuted),
+                  InkWell(
+                    onTap: _busy ? null : _pickImages,
+                    borderRadius: BorderRadius.circular(9),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: kBorder),
+                        color: Colors.white,
+                      ),
+                      child: const Icon(Icons.photo_library_outlined, size: 17, color: kMuted),
+                    ),
                   ),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: TextField(
                       controller: _inputCtrl,
@@ -394,12 +405,13 @@ class _ChatPageState extends State<ChatPage> {
                         hintText: '问 AI 复盘或规划…',
                         filled: true,
                         fillColor: const Color(0xFFFAFAFA),
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: const BorderSide(color: kBorder),
                         ),
                         enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
+                          borderRadius: BorderRadius.circular(10),
                           borderSide: const BorderSide(color: kBorder),
                         ),
                       ),
@@ -410,15 +422,17 @@ class _ChatPageState extends State<ChatPage> {
                     onPressed: _busy ? null : _send,
                     style: FilledButton.styleFrom(
                       backgroundColor: kInk,
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     child: _busy
                         ? const SizedBox(
-                            width: 14,
-                            height: 14,
+                            width: 13,
+                            height: 13,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                           )
-                        : const Icon(Icons.send_rounded, size: 16),
+                        : const Icon(Icons.send_rounded, size: 15),
                   ),
                 ],
               ),
