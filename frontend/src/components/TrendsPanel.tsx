@@ -45,7 +45,7 @@ export function TrendsPanel({ today, weightPoints, calorieDays, targetWeightJin 
           </div>
         </div>
         <div className="mt-2 flex items-center justify-between rounded-xl bg-zinc-50/80 px-3 py-1.5 text-[11px] text-zinc-600 tabular-nums">
-          <span>蛋白 <strong className="text-zinc-900">{today?.proteinG ?? 0}g</strong></span>
+          <span>蛋白质 <strong className="text-zinc-900">{today?.proteinG ?? 0}g</strong></span>
           <span className="text-zinc-300">|</span>
           <span>碳水 <strong className="text-zinc-900">{today?.carbsG ?? 0}g</strong></span>
           <span className="text-zinc-300">|</span>

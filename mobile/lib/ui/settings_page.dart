@@ -48,6 +48,7 @@ class _SettingsPageState extends State<SettingsPage> {
   final _serverUrlCtrl = TextEditingController();
   final _serverPinCtrl = TextEditingController();
   String _lastSyncAt = '';
+  List<EntryItem> _trashEntries = const [];
 
   bool _loading = true;
   bool _busy = false;
@@ -64,9 +65,11 @@ class _SettingsPageState extends State<SettingsPage> {
     final ai = await widget.db.getAiConfig();
     final pinHash = await widget.db.getLocalPinHash();
     final sync = await widget.db.getSyncConfig();
+    final trash = await widget.db.getDeletedEntries(limit: 100);
 
     if (!mounted) return;
     setState(() {
+      _trashEntries = trash;
       _heightCtrl.text = profile.heightCm.toStringAsFixed(0);
       _targetWeightCtrl.text = profile.targetWeightJin.toStringAsFixed(1);
       _budgetCtrl.text = profile.dailyCalorieBudget.toString();
@@ -306,6 +309,124 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Future<void> _openTrashSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Text('最近删除 · 回收站',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: kInk)),
+                    const Spacer(),
+                    Text('${_trashEntries.length} 条',
+                        style: const TextStyle(fontSize: 13, color: kMuted)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (_trashEntries.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Center(
+                      child: Text('回收站为空', style: TextStyle(fontSize: 14, color: kMuted)),
+                    ),
+                  )
+                else
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.of(ctx).size.height * 0.55,
+                    ),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _trashEntries.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
+                      itemBuilder: (_, idx) {
+                        final item = _trashEntries[idx];
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFAFAFA),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: kBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.summary,
+                                  style: const TextStyle(
+                                      fontSize: 14.5, fontWeight: FontWeight.w600, color: kInk)),
+                              const SizedBox(height: 2),
+                              Text('${item.occurredDate} · ${item.kind}',
+                                  style: const TextStyle(fontSize: 12, color: kMuted)),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed: () async {
+                                        await widget.db.restoreEntry(item.id);
+                                        final updated = await widget.db.getDeletedEntries(limit: 100);
+                                        widget.onChanged();
+                                        if (mounted) setState(() => _trashEntries = updated);
+                                        setSheetState(() {});
+                                      },
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 40),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                      child: const Text('恢复记录', style: TextStyle(fontSize: 13)),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: FilledButton(
+                                      onPressed: () async {
+                                        await widget.db.purgeEntry(item.id);
+                                        widget.media.cleanupOrphanFiles(
+                                          await widget.db.getAllReferencedMediaUrls(),
+                                        );
+                                        final updated = await widget.db.getDeletedEntries(limit: 100);
+                                        widget.onChanged();
+                                        if (mounted) setState(() => _trashEntries = updated);
+                                        setSheetState(() {});
+                                      },
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: const Color(0xFFE11D48),
+                                        minimumSize: const Size(0, 40),
+                                        shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(10)),
+                                      ),
+                                      child: const Text('彻底删除', style: TextStyle(fontSize: 13)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -495,6 +616,39 @@ class _SettingsPageState extends State<SettingsPage> {
                             style: const TextStyle(fontSize: 11, color: kMuted)),
                       ],
                     ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _sectionCard(
+                  '最近删除（回收站）',
+                  InkWell(
+                    onTap: _openTrashSheet,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      height: 46,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFAFAFA),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: kBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.delete_outline, size: 19, color: kInk),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text('查看误删记录与彻底清理',
+                                style: TextStyle(fontSize: 14, color: kInk)),
+                          ),
+                          Text(
+                            '${_trashEntries.length} 条',
+                            style: const TextStyle(fontSize: 13, color: kMuted),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.chevron_right, size: 18, color: kMuted),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),

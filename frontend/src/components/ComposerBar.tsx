@@ -226,7 +226,7 @@ export function ComposerBar({ onSubmitLog }: Props) {
               step="0.1"
               value={manualSubNum}
               onChange={(e) => setManualSubNum(e.target.value)}
-              placeholder={manualKind === 'meal' ? '蛋白 g(可选)' : '距离 km(可选)'}
+              placeholder={manualKind === 'meal' ? '蛋白质 g (可选)' : '距离 km (可选)'}
               className="w-28 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-xs tabular-nums"
             />
           )}

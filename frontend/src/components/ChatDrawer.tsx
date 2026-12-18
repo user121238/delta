@@ -230,7 +230,7 @@ export function ChatDrawer({
             <div className="flex flex-wrap gap-1.5">
               {[
                 '帮我做一下这周热量缺口和掉秤复盘',
-                '今晚食堂吃什么能把蛋白补够又不超标？',
+                '今晚食堂吃什么能把蛋白质补够又不超标？',
                 '昨晚练腿今天有点酸，晚上怎么安排？',
               ].map((prompt) => (
                 <button

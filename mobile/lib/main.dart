@@ -84,7 +84,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
 
   int _tabIndex = 0;
   List<EntryItem> _entries = const [];
-  List<EntryItem> _trashEntries = const [];
   List<ChatMessageItem> _messages = const [];
   TrendsSnapshot? _trends;
   UserProfile _profile = const UserProfile();
@@ -126,7 +125,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
     final today = localTodayIso();
     final results = await Future.wait([
       db.getEntries(limit: 500),
-      db.getDeletedEntries(limit: 50),
       db.getMessages(limit: 500),
       db.getTrends(today, days: 30),
       db.getProfile(),
@@ -135,11 +133,10 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
     if (!mounted) return;
     setState(() {
       _entries = results[0] as List<EntryItem>;
-      _trashEntries = results[1] as List<EntryItem>;
-      _messages = results[2] as List<ChatMessageItem>;
-      _trends = results[3] as TrendsSnapshot;
-      _profile = results[4] as UserProfile;
-      _pinHash = results[5] as String?;
+      _messages = results[1] as List<ChatMessageItem>;
+      _trends = results[2] as TrendsSnapshot;
+      _profile = results[3] as UserProfile;
+      _pinHash = results[4] as String?;
     });
   }
 
@@ -354,7 +351,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> {
             db: _db!,
             media: _media!,
             entries: _entries,
-            trashEntries: _trashEntries,
             filterKind: _filterKind,
             onFilterKindChanged: (k) => setState(() => _filterKind = k),
             selectedDate: _timelineDate,

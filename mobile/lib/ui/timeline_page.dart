@@ -11,7 +11,6 @@ class TimelinePage extends StatefulWidget {
   final AppDb db;
   final MediaStore media;
   final List<EntryItem> entries;
-  final List<EntryItem> trashEntries;
   final String filterKind;
   final ValueChanged<String> onFilterKindChanged;
   final String selectedDate;
@@ -26,7 +25,6 @@ class TimelinePage extends StatefulWidget {
     required this.db,
     required this.media,
     required this.entries,
-    required this.trashEntries,
     required this.filterKind,
     required this.onFilterKindChanged,
     required this.selectedDate,
@@ -55,7 +53,6 @@ class _TimelinePageState extends State<TimelinePage> {
   bool _busy = false;
   String? _progressText;
   String? _errorText;
-  bool _showTrash = false;
 
   @override
   void initState() {
@@ -433,9 +430,9 @@ class _TimelinePageState extends State<TimelinePage> {
             ),
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: 16),
 
-        // 分类筛选 + 全部确认 + 回收站
+        // 分类筛选 + 全部确认（不再把回收站塞在这里）
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -452,9 +449,9 @@ class _TimelinePageState extends State<TimelinePage> {
                   active: widget.filterKind == item.$1,
                   onTap: () => widget.onFilterKindChanged(item.$1),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
               ],
-              if (visibleDraftIds.isNotEmpty) ...[
+              if (visibleDraftIds.isNotEmpty)
                 InkWell(
                   onTap: () async {
                     final cnt = await widget.db.confirmDrafts(ids: visibleDraftIds);
@@ -480,31 +477,25 @@ class _TimelinePageState extends State<TimelinePage> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-              ],
-              _filterChip(
-                label: widget.trashEntries.isNotEmpty
-                    ? '回收站 (${widget.trashEntries.length})'
-                    : '回收站',
-                active: _showTrash,
-                onTap: () => setState(() => _showTrash = !_showTrash),
-              ),
             ],
           ),
         ),
 
-        if (_showTrash) ...[
-          const SizedBox(height: 10),
-          _buildTrashPanel(),
-        ],
-
-        const SizedBox(height: 10),
-        DateFilterBar(
-          selectedDate: widget.selectedDate,
-          onSelectDate: widget.onSelectDate,
-          activeDates: activeDates,
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: kBorder),
+          ),
+          child: DateFilterBar(
+            selectedDate: widget.selectedDate,
+            onSelectDate: widget.onSelectDate,
+            activeDates: activeDates,
+          ),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 16),
 
         if (visibleEntries.isEmpty)
           Container(
@@ -675,7 +666,7 @@ class _TimelinePageState extends State<TimelinePage> {
                       style: const TextStyle(fontSize: 12.5),
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: _manualKind == EntryKinds.meal ? '蛋白 g (可选)' : '距离 km (可选)',
+                        hintText: _manualKind == EntryKinds.meal ? '蛋白质 g (可选)' : '距离 km (可选)',
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                     ),
@@ -795,86 +786,6 @@ class _TimelinePageState extends State<TimelinePage> {
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTrashPanel() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: kBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('回收站（可恢复或彻底删除）',
-                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kInk)),
-              TextButton(
-                onPressed: () => setState(() => _showTrash = false),
-                child: const Text('收起', style: TextStyle(fontSize: 11.5)),
-              ),
-            ],
-          ),
-          if (widget.trashEntries.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('回收站为空。', style: TextStyle(fontSize: 12, color: kMuted)),
-            )
-          else
-            for (final item in widget.trashEntries)
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFAFAFA),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(item.summary,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
-                            Text('${item.occurredDate} · ${_kindLabel(item.kind)}',
-                                style: const TextStyle(fontSize: 10.5, color: kMuted)),
-                          ],
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          await widget.db.restoreEntry(item.id);
-                          await widget.onRefresh();
-                          widget.onToast('已恢复记录。');
-                        },
-                        child: const Text('恢复', style: TextStyle(fontSize: 11.5)),
-                      ),
-                      TextButton(
-                        onPressed: () async {
-                          await widget.db.purgeEntry(item.id);
-                          widget.media.cleanupOrphanFiles(
-                            await widget.db.getAllReferencedMediaUrls(),
-                          );
-                          await widget.onRefresh();
-                        },
-                        child: const Text('彻底删',
-                            style: TextStyle(fontSize: 11.5, color: Color(0xFFE11D48))),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
         ],
       ),
     );
@@ -1240,7 +1151,7 @@ class _TimelinePageState extends State<TimelinePage> {
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
                           decoration: InputDecoration(
                             isDense: true,
-                            labelText: entry.kind == EntryKinds.meal ? '蛋白 (g)' : '距离 (km)',
+                            labelText: entry.kind == EntryKinds.meal ? '蛋白质 (g)' : '距离 (km)',
                           ),
                         ),
                       ),
@@ -1381,8 +1292,8 @@ class _TimelinePageState extends State<TimelinePage> {
   Widget _buildMetricChip(EntryItem entry) {
     if (entry.kind == EntryKinds.meal) {
       return Text(
-        '${entry.kcal} kcal${entry.proteinG > 0 ? ' · 蛋白 ${entry.proteinG}g' : ''}',
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kInk),
+        '${entry.kcal} kcal${entry.proteinG > 0 ? ' · 蛋白质 ${entry.proteinG}g' : ''}',
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
       );
     }
     if (entry.kind == EntryKinds.workout) {
@@ -1407,13 +1318,6 @@ class _TimelinePageState extends State<TimelinePage> {
     }
     return const SizedBox.shrink();
   }
-
-  String _kindLabel(String kind) => switch (kind) {
-        EntryKinds.meal => '饮食',
-        EntryKinds.workout => '运动',
-        EntryKinds.weight => '体重',
-        _ => '随记',
-      };
 
   Widget _kindBadge(String kind) {
     final (label, bg, fg) = switch (kind) {

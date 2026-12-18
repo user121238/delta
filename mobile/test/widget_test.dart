@@ -39,6 +39,6 @@ void main() {
 
     expect(find.text('1032'), findsOneWidget);
     expect(find.text('405'), findsOneWidget);
-    expect(find.text('蛋白 62.5g'), findsOneWidget);
+    expect(find.text('蛋白质 62.5g'), findsOneWidget);
   });
 }

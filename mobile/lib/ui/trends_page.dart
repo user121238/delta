@@ -116,7 +116,7 @@ class _TrendsPageState extends State<TrendsPage> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('蛋白 ${today.proteinG}g',
+                    Text('蛋白质 ${today.proteinG}g',
                         style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
                     Text('碳水 ${today.carbsG}g',
                         style: const TextStyle(fontSize: 13, color: kInk, fontWeight: FontWeight.w600)),
@@ -151,27 +151,31 @@ class _TrendsPageState extends State<TrendsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('体重趋势（斤）',
-                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kInk)),
-                      Text('实线=空腹称重 · 紫虚线=7日移动均线 · 绿线=目标',
-                          style: TextStyle(fontSize: 11, color: kMuted)),
-                    ],
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('体重趋势（斤）',
+                            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: kInk)),
+                        SizedBox(height: 2),
+                        Text('实线=空腹称重 · 紫虚线=7日移动均线 · 绿线=目标',
+                            style: TextStyle(fontSize: 11.5, color: kMuted)),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF5F3FF),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
                       '目标 ${widget.targetWeightJin} 斤',
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF6D28D9),
                       ),
@@ -230,18 +234,24 @@ class _TrendsPageState extends State<TrendsPage> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(weightPoints.first.date.substring(5),
-                        style: const TextStyle(fontSize: 10.5, color: kMuted)),
-                    Text(
-                      '${activeWeight!.date.substring(5)} · ${activeWeight.weightJin} 斤'
-                      '${activeWeight.movingAvg7Jin != null ? ' (均 ${activeWeight.movingAvg7Jin})' : ''}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: kInk,
+                        style: const TextStyle(fontSize: 11.5, color: kMuted)),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '${activeWeight!.date.substring(5)} · ${activeWeight.weightJin} 斤'
+                        '${activeWeight.movingAvg7Jin != null ? ' (均 ${activeWeight.movingAvg7Jin})' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: kInk,
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 6),
                     Text(weightPoints.last.date.substring(5),
-                        style: const TextStyle(fontSize: 10.5, color: kMuted)),
+                        style: const TextStyle(fontSize: 11.5, color: kMuted)),
                   ],
                 ),
               ],
@@ -256,30 +266,37 @@ class _TrendsPageState extends State<TrendsPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text('近14日热量节奏',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kInk)),
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: kInk)),
+              const SizedBox(height: 2),
               const Text('深柱=饮食摄入 · 蓝条=运动消耗（点击查看当日明细）',
-                  style: TextStyle(fontSize: 11, color: kMuted)),
+                  style: TextStyle(fontSize: 11.5, color: kMuted)),
               const SizedBox(height: 12),
               _buildBarChart(calorieDays, activeDay?.date),
               if (activeDay != null) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
                     color: const Color(0xFFF4F4F5),
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
                         activeDay.date.substring(5),
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kInk),
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kInk),
                       ),
-                      Text(
-                        '摄入 ${activeDay.intakeKcal} · 运动 ${activeDay.workoutKcal} · 预算 ${activeDay.budgetKcal} kcal',
-                        style: const TextStyle(fontSize: 11, color: kMuted),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '摄入 ${activeDay.intakeKcal} · 运动 ${activeDay.workoutKcal} · 预算 ${activeDay.budgetKcal} kcal',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.end,
+                          style: const TextStyle(fontSize: 12, color: kMuted),
+                        ),
                       ),
                     ],
                   ),

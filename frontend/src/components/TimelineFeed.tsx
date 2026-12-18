@@ -905,7 +905,7 @@ function MetricChips({ entry }: { entry: EntryDto }) {
           <span className="font-semibold text-zinc-900">{p.kcal} kcal</span>
         ) : null}
         {p.protein_g !== undefined && p.protein_g > 0 ? (
-          <span className="text-zinc-500">蛋白 {p.protein_g}g</span>
+          <span className="text-zinc-500">蛋白质 {p.protein_g}g</span>
         ) : null}
       </div>
     );
