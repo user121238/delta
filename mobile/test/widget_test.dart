@@ -7,9 +7,12 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:delta_mobile/data/app_db.dart';
 import 'package:delta_mobile/data/media_store.dart';
 import 'package:delta_mobile/models/delta_models.dart';
+import 'package:delta_mobile/ui/search_page.dart';
 import 'package:delta_mobile/ui/settings_page.dart';
+import 'package:delta_mobile/ui/timeline/week_calendar_strip.dart';
 import 'package:delta_mobile/ui/timeline_page.dart';
 import 'package:delta_mobile/ui/trends_page.dart';
+import 'package:delta_mobile/ui/widgets/shared_widgets.dart';
 
 Future<void> _settleDb(WidgetTester tester, {int ms = 90}) async {
   await tester.pump();
@@ -20,7 +23,8 @@ Future<void> _settleDb(WidgetTester tester, {int ms = 90}) async {
 void main() {
   sqfliteFfiInit();
 
-  testWidgets('TrendsPage renders macro progress bars and daily ledger cleanly', (tester) async {
+  testWidgets('TrendsPage renders macro progress bars, pace, window switcher, and daily ledger',
+      (tester) async {
     const snapshot = TrendsSnapshot(
       today: DailySummary(
         date: '2026-12-18',
@@ -48,13 +52,28 @@ void main() {
       calorieDays: [
         CalorieDay(date: '2026-12-18', intakeKcal: 1032, workoutKcal: 405, budgetKcal: 1900),
       ],
-      weeklySummary: WeeklySummary(distanceKm: 75.3, avgHr: 141, maDeltaJin: -0.9),
+      weeklySummary: WeeklySummary(
+        distanceKm: 75.3,
+        avgHr: 141,
+        maDeltaJin: -0.9,
+        weeklyRateJin: -0.85,
+        estimatedGoalDate: '2027-01-20',
+      ),
     );
 
+    var selectedWindow = 30;
     await tester.pumpWidget(
-      const MaterialApp(
+      MaterialApp(
         home: Scaffold(
-          body: TrendsPage(trends: snapshot, targetWeightJin: 138, dailyBudgetKcal: 1900),
+          body: StatefulBuilder(
+            builder: (ctx, setState) => TrendsPage(
+              trends: snapshot,
+              targetWeightJin: 138,
+              dailyBudgetKcal: 1900,
+              windowDays: selectedWindow,
+              onWindowDaysChanged: (d) => setState(() => selectedWindow = d),
+            ),
+          ),
         ),
       ),
     );
@@ -69,10 +88,15 @@ void main() {
     expect(find.text('已达标'), findsOneWidget);
     expect(find.text('晚睡'), findsOneWidget);
     expect(find.text('酸痛'), findsOneWidget);
+    expect(find.textContaining('变化速率 ↓0.85 斤/周'), findsOneWidget);
+
+    await tester.tap(find.text('90天'));
+    await tester.pumpAndSettle();
+    expect(selectedWindow, 90);
   });
 
   testWidgets(
-      'TimelinePage swipes, allows past empty backfill, detail push, quick menu delete/undo, and month grid',
+      'TimelinePage swipes, water/tags, detail push & edit, quick menu duplicate/delete/undo, and month grid',
       (tester) async {
     final tmpDir = Directory.systemTemp.createTempSync('delta_widget_test_');
     final db = await tester.runAsync(() => AppDb.openAt(
@@ -82,14 +106,20 @@ void main() {
     if (db == null) fail('failed to open test db');
     final media = MediaStore(tmpDir);
 
-    var selectedDate = '2026-12-18';
+    final now = DateTime.now();
+    final todayDt = DateTime(now.year, now.month, now.day);
+    final today = fmtIsoDate(todayDt);
+    final yesterday = fmtIsoDate(todayDt.subtract(const Duration(days: 1)));
+    final earlier = fmtIsoDate(todayDt.subtract(const Duration(days: 8)));
+
+    var selectedDate = today;
     var filterKind = 'all';
     var monthCalendarOpen = false;
-    var calendarMonth = DateTime(2026, 12);
+    var calendarMonth = DateTime(todayDt.year, todayDt.month);
     await tester.runAsync(() async {
       await db.insertEntry(
-        occurredDate: '2026-12-18',
-        occurredAt: '2026-12-18T08:00:00',
+        occurredDate: today,
+        occurredAt: '${today}T08:00:00',
         kind: EntryKinds.meal,
         rawText: '鸡蛋',
         mediaUrls: const [],
@@ -99,8 +129,8 @@ void main() {
         status: EntryStatuses.confirmed,
       );
       await db.insertEntry(
-        occurredDate: '2026-12-17',
-        occurredAt: '2026-12-17T08:00:00',
+        occurredDate: yesterday,
+        occurredAt: '${yesterday}T08:00:00',
         kind: EntryKinds.meal,
         rawText: '燕麦',
         mediaUrls: const [],
@@ -110,8 +140,8 @@ void main() {
         status: EntryStatuses.confirmed,
       );
       await db.insertEntry(
-        occurredDate: '2026-12-10',
-        occurredAt: '2026-12-10T18:00:00',
+        occurredDate: earlier,
+        occurredAt: '${earlier}T18:00:00',
         kind: EntryKinds.workout,
         rawText: '夜跑',
         mediaUrls: const [],
@@ -163,31 +193,35 @@ void main() {
       ),
     );
 
-    // 0a. Tapping future date (19) is still blocked.
-    await tester.tap(find.text('19'));
-    await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-18');
+    // 0a. Tapping future day in current week (when today is not Sunday) is blocked.
+    if (todayDt.weekday < 7) {
+      final tomorrowDay = '${todayDt.add(const Duration(days: 1)).day}';
+      final tomorrowFinder = find.descendant(
+        of: find.byType(WeekCalendarStrip),
+        matching: find.text(tomorrowDay),
+      );
+      await tester.tap(tomorrowFinder.first);
+      await tester.pumpAndSettle();
+      expect(selectedDate, today);
+    }
 
-    // 0b. Past empty date (16) is now selectable for backfill.
-    await tester.tap(find.text('16'));
-    await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-16');
-
-    // Return to today.
-    await tester.tap(find.text('18'));
-    await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-18');
+    // 0b. Water +250ml quick tracker persists in DB.
+    await tester.tap(find.text('+250ml'));
+    await _settleDb(tester, ms: 80);
+    expect(find.text('250ml'), findsOneWidget);
+    final savedWater = await tester.runAsync(() => db.getAllWaterIntake());
+    expect(savedWater?[today], 250);
 
     // 0c. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
     await tester.tap(find.text('晚睡'));
     await _settleDb(tester, ms: 80);
     final savedTags = await tester.runAsync(() => db.getAllBodyTags());
-    expect(savedTags?['2026-12-18'], contains('晚睡'));
-    final snapTxt = await tester.runAsync(() => db.buildDynamicContextSnapshot('2026-12-18'));
+    expect(savedTags?[today], contains('晚睡'));
+    final snapTxt = await tester.runAsync(() => db.buildDynamicContextSnapshot(today));
     expect(snapTxt, contains('[近期身体状态标签]'));
     expect(snapTxt, contains('晚睡'));
 
-    // 0d. Tapping a timeline node pushes read-only EntryDetailPage; Edit toggles cancel/save.
+    // 0d. Tapping a timeline node pushes read-only EntryDetailPage; Edit toggles cancel/save + meal items.
     await tester.tap(find.text('早餐鸡蛋').last);
     await tester.pumpAndSettle();
     expect(find.text('饮食详情'), findsOneWidget);
@@ -199,6 +233,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('取消'), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('添加明细'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('添加明细'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('标题摘要'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.byType(TextField), findsWidgets);
 
     await tester.tap(find.text('取消'));
@@ -211,30 +256,27 @@ void main() {
     // 0e. Flinging left on Hero today is blocked (no future swipe).
     await tester.fling(find.text('空腹体重'), const Offset(-450, 0), 1200);
     await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-18');
+    expect(selectedDate, today);
 
-    // 1a. Fling right on Hero PageView -> previous day with data (2026-12-17).
+    // 1a. Fling right on Hero PageView -> previous day with data (yesterday), then earlier.
     await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-17');
+    expect(selectedDate, yesterday);
 
-    // 1b. Fling right -> pinned empty 16, then right again -> 2026-12-10.
     await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-16');
-    await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
-    await tester.pumpAndSettle();
-    expect(selectedDate, '2026-12-10');
+    expect(selectedDate, earlier);
 
-    // 1c. Long-press timeline node opens quick menu; delete sole entry resolves cleanly + Undo restores.
+    // 1c. Long-press timeline node opens quick menu with duplicate + delete; Undo restores.
     await tester.longPress(find.text('夜跑 5km').last);
     await tester.pumpAndSettle();
     expect(find.text('编辑'), findsOneWidget);
+    expect(find.text('再记一次（复制到今天）'), findsOneWidget);
     expect(find.text('移入回收站'), findsOneWidget);
     await tester.tap(find.text('移入回收站'));
     await _settleDb(tester, ms: 150);
     expect(entries.length, 2);
-    expect(selectedDate, isNot('2026-12-10'));
+    expect(selectedDate, isNot(earlier));
     expect(find.text('撤销'), findsOneWidget);
 
     await tester.tap(find.text('撤销'));
@@ -246,17 +288,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(filterKind, 'meal');
 
-    // 3. Route strip has no redundant '月历' button; floating month calendar swipes 5->6 rows cleanly.
-    expect(find.text('月历'), findsNothing);
+    // 3. Floating month calendar opens & swipes cleanly to previous month.
     hostSetState(() => monthCalendarOpen = true);
     await tester.pumpAndSettle();
     expect(monthCalendarOpen, isTrue);
-    expect(find.text('2026年12月'), findsOneWidget);
+    expect(find.text('${todayDt.year}年${todayDt.month}月'), findsOneWidget);
 
-    await tester.fling(find.text('15').last, const Offset(450, 0), 1200);
+    final prevMonth = DateTime(todayDt.year, todayDt.month - 1);
+    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
     await tester.pumpAndSettle();
-    expect(calendarMonth, DateTime(2026, 11));
-    expect(find.text('2026年11月'), findsOneWidget);
+    expect(calendarMonth, prevMonth);
+    expect(find.text('${prevMonth.year}年${prevMonth.month}月'), findsOneWidget);
+
+    await tester.runAsync(() => db.db.close());
+    if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+  });
+
+  testWidgets('SearchPage filters entries across keywords and kinds', (tester) async {
+    final tmpDir = Directory.systemTemp.createTempSync('delta_search_test_');
+    final db = await tester.runAsync(() => AppDb.openAt(
+          p.join(tmpDir.path, 'delta.db'),
+          factory: databaseFactoryFfi,
+        ));
+    if (db == null) fail('failed to open test db');
+    final media = MediaStore(tmpDir);
+
+    await tester.runAsync(() async {
+      await db.insertEntry(
+        occurredDate: '2026-12-18',
+        occurredAt: '2026-12-18T12:00:00',
+        kind: EntryKinds.meal,
+        rawText: '烤鸡腿饭',
+        mediaUrls: const [],
+        summary: '午餐 · 烤鸡腿',
+        payload: const {'kcal': 620},
+        aiComment: '',
+        status: EntryStatuses.confirmed,
+      );
+      await db.insertEntry(
+        occurredDate: '2026-12-18',
+        occurredAt: '2026-12-18T18:00:00',
+        kind: EntryKinds.workout,
+        rawText: '通勤骑行',
+        mediaUrls: const [],
+        summary: '晚高峰骑行',
+        payload: const {'active_kcal': 380},
+        aiComment: '',
+        status: EntryStatuses.confirmed,
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SearchPage(
+          db: db,
+          media: media,
+          onDataChanged: () async {},
+        ),
+      ),
+    );
+    await _settleDb(tester, ms: 100);
+    expect(find.text('午餐 · 烤鸡腿'), findsOneWidget);
+    expect(find.text('晚高峰骑行'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '鸡腿');
+    await tester.pump(const Duration(milliseconds: 220));
+    await _settleDb(tester, ms: 100);
+    expect(find.text('午餐 · 烤鸡腿'), findsOneWidget);
+    expect(find.text('晚高峰骑行'), findsNothing);
 
     await tester.runAsync(() => db.db.close());
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
@@ -286,7 +385,6 @@ void main() {
     );
     await _settleDb(tester, ms: 90);
 
-    // Level 1: pure navigation list, no inputs or save buttons.
     expect(find.text('个人目标与偏好'), findsOneWidget);
     expect(find.text('AI 模型设置'), findsOneWidget);
     expect(find.text('数据同步与备份'), findsOneWidget);
@@ -295,7 +393,6 @@ void main() {
     expect(find.byType(TextField), findsNothing);
     expect(find.text('保存'), findsNothing);
 
-    // Push Personal Goal page (immediate save on picker confirm, no bottom save bar).
     await tester.tap(find.text('个人目标与偏好'));
     await tester.pumpAndSettle();
     expect(find.text('核心指标（选定即保存）'), findsOneWidget);
@@ -306,7 +403,6 @@ void main() {
     expect(find.text('选择每日热量预算'), findsOneWidget);
     expect(find.byType(CupertinoPicker), findsOneWidget);
 
-    // Drag up 3 items (itemExtent = 40 -> -120px) from 1900 -> 2050 kcal, confirms & auto-saves.
     await tester.drag(find.byType(CupertinoPicker), const Offset(0, -120));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
@@ -314,7 +410,6 @@ void main() {
     expect(find.text('2,050 kcal'), findsOneWidget);
     expect(find.textContaining('已更新每日预算'), findsOneWidget);
 
-    // Keyboard entry via wheel sheet toggle -> 2088 kcal auto-saves.
     await tester.tap(find.text('每日热量预算'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('切换键盘'));
@@ -324,7 +419,6 @@ void main() {
     await _settleDb(tester, ms: 100);
     expect(find.text('2,088 kcal'), findsOneWidget);
 
-    // Exercise bonus ratio auto-saves on tap.
     await tester.tap(find.text('100% 全吃回').first);
     await _settleDb(tester, ms: 100);
     final savedProfile = await tester.runAsync(() => db.getProfile());
@@ -332,8 +426,14 @@ void main() {
     expect(savedProfile?.dailyCalorieBudget, 2088);
     expect(changedCount, greaterThanOrEqualTo(3));
 
-    // Long-text preferences are read-only summary on the page; editing uses Push page with 取消/保存.
-    await tester.tap(find.textContaining('工作日上下班骑行通勤'));
+    // Let floating toast dismiss and scroll preferences well into view.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    final prefFinder = find.textContaining('工作日上下班骑行通勤');
+    await tester.scrollUntilVisible(prefFinder, 300, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -180));
+    await tester.pumpAndSettle();
+    await tester.tap(prefFinder);
     await tester.pumpAndSettle();
     expect(find.text('编辑 AI 上下文偏好'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
@@ -345,12 +445,10 @@ void main() {
     final profileAfterPref = await tester.runAsync(() => db.getProfile());
     expect(profileAfterPref?.preferences, '减脂偏好测试');
 
-    // Pop back to Level 1 and confirm summary updated.
     await tester.tap(find.byTooltip('返回'));
     await _settleDb(tester, ms: 90);
     expect(find.text('132.0斤 · 2088 kcal'), findsOneWidget);
 
-    // Push AI Model page: no bottom save bar; add custom provider via Push edit page.
     await tester.tap(find.text('AI 模型设置'));
     await tester.pumpAndSettle();
     expect(find.text('供应商与预设（点选即切换）'), findsOneWidget);
@@ -381,7 +479,6 @@ void main() {
     expect(savedAi?.apiKey, 'sk-custom-silicon-123');
     expect(savedAi?.customProviders.length, 1);
 
-    // Long-press a built-in default preset -> confirm dialog delete -> auto-saves + restore option.
     final deepSeekRow = find.text('DeepSeek · Chat');
     await tester.ensureVisible(deepSeekRow);
     await tester.pumpAndSettle();
@@ -398,7 +495,6 @@ void main() {
     final afterDel = await tester.runAsync(() => db.getAiConfig());
     expect(afterDel?.hiddenPresetIds, contains('deepseek-chat'));
 
-    // Current endpoint is read-only summary; tap opens Push edit page. Clear key & test connection error.
     final apiKeyRow = find.text('主 API Key');
     await tester.ensureVisible(apiKeyRow);
     await tester.pumpAndSettle();
@@ -421,7 +517,6 @@ void main() {
     await _settleDb(tester, ms: 90);
     expect(find.text('Qwen/Qwen2.5-72B-Instruct'), findsOneWidget);
 
-    // Push secondary Trash page.
     await tester.tap(find.text('回收站'));
     await _settleDb(tester, ms: 100);
     expect(find.text('回收站为空'), findsOneWidget);

@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
@@ -29,6 +31,7 @@ class EntryDetailPage extends StatefulWidget {
 }
 
 class _EntryDetailPageState extends State<EntryDetailPage> {
+  final _picker = ImagePicker();
   late EntryItem _entry;
   late bool _editing;
   bool _rawExpanded = false;
@@ -46,9 +49,14 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   late double _editCarbs;
   late double _editFat;
   late bool _editHighSodium;
+  late List<MealItem> _editMealItems;
   double? _editDistanceKm;
+  int? _editDurationMin;
+  int? _editAvgHr;
   late double _editWeightJin;
   double? _editSleepHours;
+  late List<String> _editMediaUrls;
+  final List<File> _newPickedFiles = [];
 
   @override
   void initState() {
@@ -71,9 +79,14 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     _editCarbs = _entry.carbsG;
     _editFat = _entry.fatG;
     _editHighSodium = _entry.isHighSodium;
+    _editMealItems = List<MealItem>.from(_entry.mealItems);
     _editDistanceKm = _entry.distanceKm;
+    _editDurationMin = _entry.durationMin;
+    _editAvgHr = _entry.avgHr;
     _editWeightJin = _entry.jin ?? widget.fallbackWeightJin ?? 140.0;
     _editSleepHours = _entry.sleepHours;
+    _editMediaUrls = List<String>.from(_entry.mediaUrls);
+    _newPickedFiles.clear();
     _hintCtrl.clear();
   }
 
@@ -140,6 +153,205 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     }
   }
 
+  Future<void> _duplicateToToday() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final dup = await widget.db.duplicateEntryToDate(
+        _entry.id,
+        targetDate: localTodayIso(),
+      );
+      if (dup != null) {
+        await widget.onChanged();
+        if (mounted) {
+          showAppToast(context, '已复制「${dup.summary}」到今天');
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickAdditionalPhotos({required bool camera}) async {
+    final total = _editMediaUrls.length + _newPickedFiles.length;
+    if (total >= 9 || _busy) return;
+    try {
+      if (camera) {
+        final photo = await _picker.pickImage(
+          source: ImageSource.camera,
+          maxWidth: 1024,
+          maxHeight: 1024,
+          imageQuality: 80,
+        );
+        if (photo != null && mounted) {
+          setState(() => _newPickedFiles.add(File(photo.path)));
+        }
+      } else {
+        final photos = await _picker.pickMultiImage(
+          maxWidth: 1024,
+          maxHeight: 1024,
+          imageQuality: 80,
+          limit: 9 - total,
+        );
+        if (photos.isNotEmpty && mounted) {
+          setState(() {
+            for (final f in photos) {
+              if (_editMediaUrls.length + _newPickedFiles.length < 9) {
+                _newPickedFiles.add(File(f.path));
+              }
+            }
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, '选图失败: $e', isError: true);
+    }
+  }
+
+  Future<void> _editOrAddMealItem({int? index}) async {
+    final existing = index != null ? _editMealItems[index] : null;
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final amountCtrl = TextEditingController(text: existing?.amount ?? '');
+    final kcalCtrl = TextEditingController(
+      text: existing != null && existing.kcal > 0 ? '${existing.kcal}' : '',
+    );
+
+    final result = await showModalBottomSheet<MealItem>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kHairline,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              existing == null ? '添加食物明细' : '编辑食物明细',
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: nameCtrl,
+              autofocus: true,
+              style: const TextStyle(fontSize: 15, color: kInk),
+              decoration: InputDecoration(
+                labelText: '食物名称',
+                hintText: '例如：烤鸡腿 / 米饭',
+                filled: true,
+                fillColor: kSurface,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: amountCtrl,
+                    style: const TextStyle(fontSize: 15, color: kInk),
+                    decoration: InputDecoration(
+                      labelText: '分量（可选）',
+                      hintText: '例如：1个 / 150g',
+                      filled: true,
+                      fillColor: kSurface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TextField(
+                    controller: kcalCtrl,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                      fontFeatures: kTabularFigures,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: '热量 (kcal)',
+                      hintText: '例如：240',
+                      filled: true,
+                      fillColor: kSurface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: FilledButton(
+                onPressed: () {
+                  final name = nameCtrl.text.trim();
+                  if (name.isEmpty) return;
+                  final kcal = int.tryParse(kcalCtrl.text.trim()) ?? 0;
+                  final amt = amountCtrl.text.trim();
+                  Navigator.pop(
+                    ctx,
+                    MealItem(
+                      name: name,
+                      amount: amt.isEmpty ? null : amt,
+                      kcal: kcal.clamp(0, 10000),
+                    ),
+                  );
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: kInk,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: const Text('确定', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    Future<void>.delayed(const Duration(milliseconds: 350), () {
+      nameCtrl.dispose();
+      amountCtrl.dispose();
+      kcalCtrl.dispose();
+    });
+
+    if (result != null && mounted) {
+      setState(() {
+        if (index != null) {
+          _editMealItems[index] = result;
+        } else {
+          _editMealItems.add(result);
+        }
+      });
+    }
+  }
+
   Future<void> _saveEdits() async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -151,10 +363,27 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         nextPayload['carbs_g'] = _editCarbs;
         nextPayload['fat_g'] = _editFat;
         nextPayload['is_high_sodium'] = _editHighSodium;
+        if (_editMealItems.isNotEmpty) {
+          nextPayload['items'] = _editMealItems.map((m) => m.toJson()).toList();
+        } else {
+          nextPayload.remove('items');
+        }
       } else if (_entry.kind == EntryKinds.workout) {
         nextPayload['active_kcal'] = _editKcal;
-        if (_editDistanceKm != null) {
+        if (_editDistanceKm != null && _editDistanceKm! > 0) {
           nextPayload['distance_km'] = _editDistanceKm;
+        } else {
+          nextPayload.remove('distance_km');
+        }
+        if (_editDurationMin != null && _editDurationMin! > 0) {
+          nextPayload['duration_min'] = _editDurationMin;
+        } else {
+          nextPayload.remove('duration_min');
+        }
+        if (_editAvgHr != null && _editAvgHr! > 0) {
+          nextPayload['avg_hr'] = _editAvgHr;
+        } else {
+          nextPayload.remove('avg_hr');
         }
       } else if (_entry.kind == EntryKinds.weight) {
         nextPayload['jin'] = double.parse(_editWeightJin.toStringAsFixed(2));
@@ -163,6 +392,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         nextPayload['sleep_hours'] = _editSleepHours;
       }
 
+      final newlySavedUrls = _newPickedFiles.isNotEmpty
+          ? await widget.media.saveImageFiles(_newPickedFiles, maxCount: 9 - _editMediaUrls.length)
+          : const <String>[];
+      final combinedMedia = [..._editMediaUrls, ...newlySavedUrls];
+
       final updated = await widget.db.updateEntry(
         _entry.id,
         occurredDate: _editDate,
@@ -170,6 +404,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         summary: _summaryCtrl.text.trim(),
         rawText: _rawCtrl.text,
         payload: nextPayload,
+        mediaUrls: combinedMedia,
       );
       if (updated != null) {
         _entry = updated;
@@ -193,7 +428,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     try {
       final aiConfig = await widget.db.getAiConfig();
       final snap = await widget.db.buildDynamicContextSnapshot(localTodayIso());
-      final imgs = await widget.media.loadAsDataUrls(_entry.mediaUrls);
+      final imgs = await widget.media.loadAsDataUrls(_editMediaUrls);
+      for (final f in _newPickedFiles) {
+        final du = await widget.media.fileToDataUrl(f);
+        if (du != null) imgs.add(du);
+      }
       final rec = await AiClient.recalculateEntry(
         config: aiConfig,
         snapshot: snap,
@@ -322,6 +561,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
       ),
       actions: [
+        IconButton(
+          tooltip: '再记一次',
+          onPressed: _busy ? null : _duplicateToToday,
+          icon: const Icon(Icons.copy_outlined, size: 19, color: kSub),
+        ),
         TextButton(
           onPressed: () => setState(() => _editing = true),
           child: const Text(
@@ -627,7 +871,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
         ],
 
-        // Photos
+        // Photos (supports multi-image swipeable lightbox)
         if (_entry.mediaUrls.isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(
@@ -652,6 +896,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                       LocalMediaThumb(
                         media: widget.media,
                         relativeUrl: url,
+                        galleryUrls: _entry.mediaUrls,
                         size: 96,
                         borderRadius: 12,
                       ),
@@ -747,6 +992,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           : '未记录',
       _ => '$_editKcal kcal',
     };
+
+    final itemsKcalSum = _editMealItems.fold<int>(0, (acc, e) => acc + e.kcal);
+    final totalPhotoCount = _editMediaUrls.length + _newPickedFiles.length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
@@ -887,11 +1135,13 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 ListTile(
                   title: const Text('运动距离', style: TextStyle(fontSize: 15, color: kInk)),
                   trailing: Text(
-                    _editDistanceKm != null ? '${_editDistanceKm!.toStringAsFixed(1)} km' : '未记录',
+                    _editDistanceKm != null && _editDistanceKm! > 0
+                        ? '${_editDistanceKm!.toStringAsFixed(1)} km'
+                        : '未记录',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
-                      color: _editDistanceKm != null ? kInk : kMuted,
+                      color: _editDistanceKm != null && _editDistanceKm! > 0 ? kInk : kMuted,
                       fontFeatures: kTabularFigures,
                     ),
                   ),
@@ -901,7 +1151,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                       title: '输入运动距离',
                       initialValue: _editDistanceKm ?? 5.0,
                       minWhole: 0,
-                      maxWhole: 150,
+                      maxWhole: 200,
                       unit: 'km',
                       initialKeyboardMode: true,
                     );
@@ -910,13 +1160,263 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     }
                   },
                 ),
+                const Divider(height: 1, indent: 16, color: kHairline),
+                ListTile(
+                  title: const Text('运动时长', style: TextStyle(fontSize: 15, color: kInk)),
+                  trailing: Text(
+                    _editDurationMin != null && _editDurationMin! > 0
+                        ? '$_editDurationMin 分钟'
+                        : '未记录',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: _editDurationMin != null && _editDurationMin! > 0 ? kInk : kMuted,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showIosIntWheelPicker(
+                      context,
+                      title: '输入运动时长',
+                      initialValue: _editDurationMin ?? 30,
+                      min: 0,
+                      max: 600,
+                      step: 5,
+                      unit: '分钟',
+                      initialKeyboardMode: true,
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _editDurationMin = picked > 0 ? picked : null);
+                    }
+                  },
+                ),
+                const Divider(height: 1, indent: 16, color: kHairline),
+                ListTile(
+                  title: const Text('平均心率', style: TextStyle(fontSize: 15, color: kInk)),
+                  trailing: Text(
+                    _editAvgHr != null && _editAvgHr! > 0 ? '$_editAvgHr BPM' : '未记录',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: _editAvgHr != null && _editAvgHr! > 0 ? kInk : kMuted,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                  onTap: () async {
+                    final picked = await showIosIntWheelPicker(
+                      context,
+                      title: '输入平均心率',
+                      initialValue: _editAvgHr ?? 135,
+                      min: 0,
+                      max: 220,
+                      step: 1,
+                      unit: 'BPM',
+                      initialKeyboardMode: true,
+                    );
+                    if (picked != null && mounted) {
+                      setState(() => _editAvgHr = picked > 0 ? picked : null);
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+        ),
+
+        // Meal Food Items Editor (Meal only)
+        if (_entry.kind == EntryKinds.meal) ...[
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: kCanvas,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '食物明细 (${_editMealItems.length})',
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () => _editOrAddMealItem(),
+                      style: TextButton.styleFrom(
+                        foregroundColor: kCobaltAccent,
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('添加明细', style: TextStyle(fontSize: 13)),
+                    ),
+                  ],
+                ),
+                if (_editMealItems.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text(
+                      '暂无单品明细，可点击右上角「添加明细」拆分食物热量',
+                      style: TextStyle(fontSize: 12.5, color: kMuted),
+                    ),
+                  )
+                else ...[
+                  for (var i = 0; i < _editMealItems.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: kHairline),
+                    InkWell(
+                      onTap: () => _editOrAddMealItem(index: i),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 9),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                _editMealItems[i].amount != null &&
+                                        _editMealItems[i].amount!.isNotEmpty
+                                    ? '${_editMealItems[i].name} · ${_editMealItems[i].amount}'
+                                    : _editMealItems[i].name,
+                                style: const TextStyle(fontSize: 14, color: kInk),
+                              ),
+                            ),
+                            Text(
+                              '${_editMealItems[i].kcal} kcal',
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: kSub,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            InkWell(
+                              onTap: () => setState(() => _editMealItems.removeAt(i)),
+                              borderRadius: BorderRadius.circular(999),
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(Icons.close_rounded, size: 16, color: kMuted),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (itemsKcalSum > 0 && itemsKcalSum != _editKcal) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton(
+                      onPressed: () => setState(() => _editKcal = itemsKcalSum),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kCobaltAccent,
+                        side: BorderSide(color: kCobaltAccent.withValues(alpha: 0.4)),
+                        minimumSize: const Size(double.infinity, 36),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      child: Text(
+                        '按明细合计更新总热量（$itemsKcalSum kcal）',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ],
+
+        // Photos Editor
+        const SizedBox(height: 14),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: kCanvas,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    '关联图片 ($totalPhotoCount/9)',
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
+                  ),
+                  const Spacer(),
+                  if (totalPhotoCount < 9) ...[
+                    TextButton.icon(
+                      onPressed: () => _pickAdditionalPhotos(camera: true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: kSub,
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.photo_camera_outlined, size: 15),
+                      label: const Text('拍照', style: TextStyle(fontSize: 12.5)),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _pickAdditionalPhotos(camera: false),
+                      style: TextButton.styleFrom(
+                        foregroundColor: kCobaltAccent,
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.photo_library_outlined, size: 15),
+                      label: const Text('选图', style: TextStyle(fontSize: 12.5)),
+                    ),
+                  ],
+                ],
+              ),
+              if (totalPhotoCount == 0)
+                const Padding(
+                  padding: EdgeInsets.only(top: 6),
+                  child: Text('暂无图片，可拍照或从相册补传', style: TextStyle(fontSize: 12.5, color: kMuted)),
+                )
+              else ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: [
+                    for (var i = 0; i < _editMediaUrls.length; i++)
+                      _editablePhotoTile(
+                        child: LocalMediaThumb(
+                          media: widget.media,
+                          relativeUrl: _editMediaUrls[i],
+                          galleryUrls: _editMediaUrls,
+                          size: 72,
+                          borderRadius: 10,
+                        ),
+                        onRemove: () => setState(() => _editMediaUrls.removeAt(i)),
+                      ),
+                    for (var i = 0; i < _newPickedFiles.length; i++)
+                      _editablePhotoTile(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.file(
+                            _newPickedFiles[i],
+                            width: 72,
+                            height: 72,
+                            fit: BoxFit.cover,
+                            cacheWidth: 180,
+                            cacheHeight: 180,
+                          ),
+                        ),
+                        onRemove: () => setState(() => _newPickedFiles.removeAt(i)),
+                      ),
+                  ],
+                ),
               ],
             ],
           ),
         ),
         const SizedBox(height: 14),
 
-        // Text Fields
+        // Text Fields + AI Recalc
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1006,6 +1506,40 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _editablePhotoTile({
+    required Widget child,
+    required VoidCallback onRemove,
+  }) {
+    return SizedBox(
+      width: 78,
+      height: 78,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned(left: 0, top: 6, child: child),
+          Positioned(
+            right: 0,
+            top: 0,
+            child: InkWell(
+              onTap: onRemove,
+              child: Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: kInk,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: kCanvas, width: 1.5),
+                ),
+                child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

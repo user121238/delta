@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/delta_models.dart';
@@ -45,6 +44,8 @@ class AiParseResult {
 class AiClient {
   AiClient._();
 
+  static final http.Client _httpClient = http.Client();
+
   static Future<({int latencyMs, String detail})> testConnection({
     required String baseUrl,
     required String apiKey,
@@ -72,7 +73,7 @@ class AiClient {
     }
 
     final sw = Stopwatch()..start();
-    final resp = await http
+    final resp = await _httpClient
         .post(
           uri,
           headers: {
@@ -154,13 +155,20 @@ class AiClient {
     required String defaultDate,
     String? rawText,
     List<String> imageDataUrls = const [],
+    void Function(String status)? onProgress,
   }) async {
-    final prepared = await _prepareMultimodalInput(config, rawText, imageDataUrls);
+    final prepared = await _prepareMultimodalInput(
+      config,
+      rawText,
+      imageDataUrls,
+      onProgress: onProgress,
+    );
     final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
     if (route.apiKey.isEmpty) {
       throw StateError('未配置 AI API Key，请先在设置中填写（或改用“快捷手记”）。');
     }
 
+    onProgress?.call('正在拆解记录与热量明细…');
     final systemPrompt = '''
 你是 Delta（个人减脂与生活时间线副驾驶）。
 当前本地日期：$defaultDate。
@@ -207,13 +215,20 @@ $_sharedEntrySchema
     required List<ChatMessageItem> history,
     String? userMessage,
     List<String> imageDataUrls = const [],
+    void Function(String status)? onProgress,
   }) async {
-    final prepared = await _prepareMultimodalInput(config, userMessage, imageDataUrls);
+    final prepared = await _prepareMultimodalInput(
+      config,
+      userMessage,
+      imageDataUrls,
+      onProgress: onProgress,
+    );
     final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
     if (route.apiKey.isEmpty) {
       throw StateError('未配置 AI API Key，请先在设置中填写。');
     }
 
+    onProgress?.call('AI 正在结合账本生成复盘回复…');
     final systemPrompt = '''
 你是 Delta（个人减脂与生活时间线副驾驶）。
 当前本地日期：$defaultDate。
@@ -335,11 +350,82 @@ $_sharedEntrySchema
     return parsed.entries.first;
   }
 
+  /// Apply AI-parsed split entries onto an existing offline `pending_ai` record,
+  /// correctly routing `media_indexes` across BOTH the first updated entry and any extra split entries.
+  static Future<List<EntryItem>> applyPendingAiRetry({
+    required AppDb db,
+    required EntryItem pendingItem,
+    required List<ExtractedEntry> items,
+  }) async {
+    if (items.isEmpty) return const [];
+    final mediaUrls = pendingItem.mediaUrls;
+    final hasExplicitMapping = mediaUrls.isNotEmpty &&
+        items.any((item) => item.mediaIndexes.any((idx) => idx >= 0 && idx < mediaUrls.length));
+
+    List<String> pickMedia(ExtractedEntry entry, int index) {
+      if (mediaUrls.isEmpty) return const [];
+      if (hasExplicitMapping) {
+        return entry.mediaIndexes
+            .where((idx) => idx >= 0 && idx < mediaUrls.length)
+            .toSet()
+            .map((idx) => mediaUrls[idx])
+            .toList();
+      }
+      return index == 0 ? mediaUrls : const [];
+    }
+
+    final affected = <EntryItem>[];
+    final first = items.first;
+    final firstTime = _tryParseTime(first.occurredTime);
+    final firstOccurredAt = firstTime != null
+        ? '${first.occurredDate}T${_formatTimeWithSecOffset(firstTime, 0)}'
+        : (first.occurredDate == pendingItem.occurredDate
+            ? pendingItem.occurredAt
+            : '${first.occurredDate}T${_formatTimeWithSecOffset(DateTime.now(), 0)}');
+    final firstMedia = pickMedia(first, 0);
+
+    final updated = await db.updateEntry(
+      pendingItem.id,
+      occurredDate: first.occurredDate,
+      occurredAt: firstOccurredAt,
+      kind: first.kind,
+      summary: first.summary,
+      payload: first.payload,
+      aiComment: first.aiComment,
+      status: EntryStatuses.draft,
+      mediaUrls: firstMedia.isNotEmpty ? firstMedia : (hasExplicitMapping ? const [] : mediaUrls),
+    );
+    if (updated != null) affected.add(updated);
+
+    final now = DateTime.now();
+    for (var i = 1; i < items.length; i++) {
+      final item = items[i];
+      final parsedTime = _tryParseTime(item.occurredTime);
+      final baseClock = parsedTime ?? now;
+      final occurredAt = '${item.occurredDate}T${_formatTimeWithSecOffset(baseClock, i)}';
+      final inserted = await db.insertEntry(
+        occurredDate: item.occurredDate,
+        occurredAt: occurredAt,
+        kind: item.kind,
+        rawText: pendingItem.rawText,
+        mediaUrls: pickMedia(item, i),
+        summary: item.summary,
+        payload: item.payload,
+        aiComment: item.aiComment,
+        status: EntryStatuses.draft,
+      );
+      affected.add(inserted);
+    }
+
+    return affected;
+  }
+
   static Future<({String effectiveText, List<String> remainingImages})> _prepareMultimodalInput(
     AiConfig config,
     String? userText,
-    List<String> imageDataUrls,
-  ) async {
+    List<String> imageDataUrls, {
+    void Function(String status)? onProgress,
+  }) async {
     if (imageDataUrls.isEmpty) {
       return (effectiveText: userText ?? '', remainingImages: const <String>[]);
     }
@@ -351,6 +437,7 @@ $_sharedEntrySchema
     final useTwoStageOcr = vis.apiKey.isNotEmpty && (hasDistinctPrimary || imageDataUrls.length >= 3);
 
     if (!useTwoStageOcr) {
+      onProgress?.call('正在识别 ${imageDataUrls.length} 张图片…');
       final header =
           '本次共附带 ${imageDataUrls.length} 张图片（按顺序编号为 图0 ~ 图${imageDataUrls.length - 1}），请按各自所属事件拆分 entries 并填写对应的 media_indexes。';
       final combined =
@@ -367,6 +454,8 @@ $_sharedEntrySchema
 
     // Run bounded concurrency (2) so multi-image batches stay fast and reliable.
     final results = List<String>.filled(imageDataUrls.length, '');
+    var completed = 0;
+    onProgress?.call('视觉识图中 (0/${imageDataUrls.length})…');
     for (var start = 0; start < imageDataUrls.length; start += 2) {
       final end = (start + 2).clamp(0, imageDataUrls.length);
       final futures = <Future<void>>[];
@@ -387,6 +476,8 @@ $_sharedEntrySchema
             wantJsonObject: false,
           );
           results[imageIdx] = '【图$imageIdx 识别结果】\n${text.trim()}';
+          completed++;
+          onProgress?.call('视觉识图中 ($completed/${imageDataUrls.length})…');
         }());
       }
       await Future.wait(futures);
@@ -423,7 +514,7 @@ ${results.join('\n\n')}
       if (wantJsonObject) 'response_format': {'type': 'json_object'},
     };
 
-    var resp = await http
+    var resp = await _httpClient
         .post(
           Uri.parse(endpoint),
           headers: {
@@ -436,7 +527,7 @@ ${results.join('\n\n')}
 
     if (resp.statusCode == 400 && wantJsonObject) {
       body.remove('response_format');
-      resp = await http
+      resp = await _httpClient
           .post(
             Uri.parse(endpoint),
             headers: {

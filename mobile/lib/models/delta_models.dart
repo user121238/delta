@@ -200,6 +200,9 @@ class UserProfile {
   final double targetWeightJin;
   final int dailyCalorieBudget;
   final double exerciseBonusRatio;
+  final int? proteinGoalG;
+  final int? carbsGoalG;
+  final int? fatGoalG;
   final String preferences;
 
   const UserProfile({
@@ -211,11 +214,47 @@ class UserProfile {
     this.targetWeightJin = 132.0,
     this.dailyCalorieBudget = 1900,
     this.exerciseBonusRatio = 0.5,
+    this.proteinGoalG,
+    this.carbsGoalG,
+    this.fatGoalG,
     this.preferences = '工作日上下班骑行通勤约20km；中午吃食堂；晚餐15分钟快手菜；希望稳步减脂不掉代谢',
   });
 
+  /// Mifflin-St Jeor BMR estimation based on gender, age, height and weight (jin).
+  int estimateBmr({double? currentWeightJin}) {
+    final weightKg = ((currentWeightJin ?? targetWeightJin) / 2.0).clamp(30.0, 200.0);
+    final base = 10 * weightKg + 6.25 * heightCm - 5 * age;
+    final adjusted = gender == '女' ? base - 161 : base + 5;
+    return adjusted.round().clamp(900, 3500);
+  }
+
+  /// Sedentary TDEE estimate (~1.2x BMR).
+  int estimateSedentaryTdee({double? currentWeightJin}) {
+    return (estimateBmr(currentWeightJin: currentWeightJin) * 1.2).round();
+  }
+
+  /// Effective macro goals: user override if set, otherwise derived dynamically
+  /// from dailyCalorieBudget (25% protein, 48% carbs, 27% fat).
+  int get effectiveProteinGoalG {
+    if (proteinGoalG != null && proteinGoalG! > 0) return proteinGoalG!;
+    return ((dailyCalorieBudget * 0.25) / 4.0).round().clamp(60, 260);
+  }
+
+  int get effectiveCarbsGoalG {
+    if (carbsGoalG != null && carbsGoalG! > 0) return carbsGoalG!;
+    return ((dailyCalorieBudget * 0.48) / 4.0).round().clamp(80, 450);
+  }
+
+  int get effectiveFatGoalG {
+    if (fatGoalG != null && fatGoalG! > 0) return fatGoalG!;
+    return ((dailyCalorieBudget * 0.27) / 9.0).round().clamp(30, 140);
+  }
+
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final rawRatio = _toDouble(json['exerciseBonusRatio']) ?? 0.5;
+    final rawP = json['proteinGoalG'] != null ? _toInt(json['proteinGoalG']) : null;
+    final rawC = json['carbsGoalG'] != null ? _toInt(json['carbsGoalG']) : null;
+    final rawF = json['fatGoalG'] != null ? _toInt(json['fatGoalG']) : null;
     return UserProfile(
       gender: (json['gender'] ?? '男').toString(),
       age: _toInt(json['age'], fallback: 31),
@@ -225,6 +264,9 @@ class UserProfile {
       targetWeightJin: _toDouble(json['targetWeightJin']) ?? 132.0,
       dailyCalorieBudget: _toInt(json['dailyCalorieBudget'], fallback: 1900),
       exerciseBonusRatio: rawRatio.clamp(0.0, 1.0).toDouble(),
+      proteinGoalG: rawP != null && rawP > 0 ? rawP : null,
+      carbsGoalG: rawC != null && rawC > 0 ? rawC : null,
+      fatGoalG: rawF != null && rawF > 0 ? rawF : null,
       preferences: (json['preferences'] ?? '').toString(),
     );
   }
@@ -238,6 +280,9 @@ class UserProfile {
         'targetWeightJin': targetWeightJin,
         'dailyCalorieBudget': dailyCalorieBudget,
         'exerciseBonusRatio': exerciseBonusRatio,
+        if (proteinGoalG != null && proteinGoalG! > 0) 'proteinGoalG': proteinGoalG,
+        if (carbsGoalG != null && carbsGoalG! > 0) 'carbsGoalG': carbsGoalG,
+        if (fatGoalG != null && fatGoalG! > 0) 'fatGoalG': fatGoalG,
         'preferences': preferences,
       };
 
@@ -250,6 +295,12 @@ class UserProfile {
     double? targetWeightJin,
     int? dailyCalorieBudget,
     double? exerciseBonusRatio,
+    int? proteinGoalG,
+    bool clearProteinGoal = false,
+    int? carbsGoalG,
+    bool clearCarbsGoal = false,
+    int? fatGoalG,
+    bool clearFatGoal = false,
     String? preferences,
   }) {
     return UserProfile(
@@ -261,6 +312,9 @@ class UserProfile {
       targetWeightJin: targetWeightJin ?? this.targetWeightJin,
       dailyCalorieBudget: dailyCalorieBudget ?? this.dailyCalorieBudget,
       exerciseBonusRatio: (exerciseBonusRatio ?? this.exerciseBonusRatio).clamp(0.0, 1.0).toDouble(),
+      proteinGoalG: clearProteinGoal ? null : (proteinGoalG ?? this.proteinGoalG),
+      carbsGoalG: clearCarbsGoal ? null : (carbsGoalG ?? this.carbsGoalG),
+      fatGoalG: clearFatGoal ? null : (fatGoalG ?? this.fatGoalG),
       preferences: preferences ?? this.preferences,
     );
   }
@@ -478,14 +532,14 @@ class SyncConfig {
   final String lastSyncAt;
 
   const SyncConfig({
-    this.serverUrl = 'http://10.126.126.1',
+    this.serverUrl = '',
     this.pin = '',
     this.lastSyncAt = '',
   });
 
   factory SyncConfig.fromJson(Map<String, dynamic> json) {
     return SyncConfig(
-      serverUrl: (json['serverUrl'] ?? 'http://10.126.126.1').toString(),
+      serverUrl: (json['serverUrl'] ?? '').toString(),
       pin: (json['pin'] ?? '').toString(),
       lastSyncAt: (json['lastSyncAt'] ?? '').toString(),
     );
@@ -550,11 +604,15 @@ class WeeklySummary {
   final double distanceKm;
   final int? avgHr;
   final double? maDeltaJin;
+  final double? weeklyRateJin;
+  final String? estimatedGoalDate;
 
   const WeeklySummary({
     this.distanceKm = 0,
     this.avgHr,
     this.maDeltaJin,
+    this.weeklyRateJin,
+    this.estimatedGoalDate,
   });
 }
 
@@ -586,6 +644,16 @@ class TrendsSnapshot {
   });
 }
 
+class FrequentEntryTemplate {
+  final EntryItem sample;
+  final int count;
+
+  const FrequentEntryTemplate({
+    required this.sample,
+    required this.count,
+  });
+}
+
 class ExportSnapshot {
   final String exportedAt;
   final UserProfile profile;
@@ -593,6 +661,7 @@ class ExportSnapshot {
   final List<EntryItem> trashEntries;
   final List<ChatMessageItem> messages;
   final Map<String, List<String>> bodyTags;
+  final Map<String, int> waterIntakeMl;
   final AiConfig? aiConfig;
 
   const ExportSnapshot({
@@ -602,6 +671,7 @@ class ExportSnapshot {
     required this.trashEntries,
     required this.messages,
     this.bodyTags = const {},
+    this.waterIntakeMl = const {},
     this.aiConfig,
   });
 
@@ -618,6 +688,16 @@ class ExportSnapshot {
             .toSet()
             .toList();
         if (tags.isNotEmpty) parsedTags[date] = tags;
+      }
+    }
+
+    final parsedWater = <String, int>{};
+    final rawWater = json['waterIntakeMl'];
+    if (rawWater is Map) {
+      for (final entry in rawWater.entries) {
+        final date = entry.key.toString().trim();
+        final ml = _toInt(entry.value);
+        if (date.isNotEmpty && ml > 0) parsedWater[date] = ml;
       }
     }
 
@@ -639,6 +719,7 @@ class ExportSnapshot {
           .map((e) => ChatMessageItem.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       bodyTags: parsedTags,
+      waterIntakeMl: parsedWater,
       aiConfig: json['aiConfig'] is Map
           ? AiConfig.fromJson(Map<String, dynamic>.from(json['aiConfig'] as Map))
           : null,
@@ -652,6 +733,7 @@ class ExportSnapshot {
         'trashEntries': trashEntries.map((e) => e.toExportJson()).toList(),
         'messages': messages.map((m) => m.toExportJson()).toList(),
         if (bodyTags.isNotEmpty) 'bodyTags': bodyTags,
+        if (waterIntakeMl.isNotEmpty) 'waterIntakeMl': waterIntakeMl,
         if (aiConfig != null) 'aiConfig': aiConfig!.toJson(),
       };
 }

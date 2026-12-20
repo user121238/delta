@@ -7,12 +7,18 @@ class TrendsPage extends StatefulWidget {
   final TrendsSnapshot trends;
   final double targetWeightJin;
   final int dailyBudgetKcal;
+  final UserProfile? profile;
+  final int windowDays;
+  final ValueChanged<int>? onWindowDaysChanged;
 
   const TrendsPage({
     super.key,
     required this.trends,
     required this.targetWeightJin,
     this.dailyBudgetKcal = 1900,
+    this.profile,
+    this.windowDays = 30,
+    this.onWindowDaysChanged,
   });
 
   @override
@@ -28,7 +34,8 @@ class _TrendsPageState extends State<TrendsPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.trends.weightPoints.isNotEmpty) {
       if (_selectedWeightIdx == null ||
-          _selectedWeightIdx! >= widget.trends.weightPoints.length) {
+          _selectedWeightIdx! >= widget.trends.weightPoints.length ||
+          oldWidget.windowDays != widget.windowDays) {
         _selectedWeightIdx = widget.trends.weightPoints.length - 1;
       }
     } else {
@@ -49,6 +56,11 @@ class _TrendsPageState extends State<TrendsPage> {
     final today = widget.trends.today;
     final weightPoints = widget.trends.weightPoints;
     final calorieDays = widget.trends.calorieDays;
+    final effectiveProfile = widget.profile ??
+        UserProfile(
+          targetWeightJin: widget.targetWeightJin,
+          dailyCalorieBudget: widget.dailyBudgetKcal,
+        );
 
     final weightIdx = weightPoints.isEmpty
         ? null
@@ -105,7 +117,6 @@ class _TrendsPageState extends State<TrendsPage> {
               ),
               const SizedBox(height: 16),
 
-              // 3-Column Precision Metrics separated by vertical hairlines
               IntrinsicHeight(
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -147,25 +158,24 @@ class _TrendsPageState extends State<TrendsPage> {
               ),
               const SizedBox(height: 20),
 
-              // 3 Sleek Macro Progress Bars (6px height, 13px typography)
               _macroBar(
                 label: '蛋白质',
                 grams: today.proteinG,
-                goalGrams: 120,
+                goalGrams: effectiveProfile.effectiveProteinGoalG.toDouble(),
                 color: kInk,
               ),
               const SizedBox(height: 14),
               _macroBar(
                 label: '碳水化合物',
                 grams: today.carbsG,
-                goalGrams: 210,
+                goalGrams: effectiveProfile.effectiveCarbsGoalG.toDouble(),
                 color: kAmberAccent.withValues(alpha: 0.85),
               ),
               const SizedBox(height: 14),
               _macroBar(
                 label: '脂肪',
                 grams: today.fatG,
-                goalGrams: 55,
+                goalGrams: effectiveProfile.effectiveFatGoalG.toDouble(),
                 color: kSub.withValues(alpha: 0.65),
               ),
 
@@ -188,7 +198,7 @@ class _TrendsPageState extends State<TrendsPage> {
           ),
         ),
 
-        // 2. 体重趋势 (7-Day Moving Average Hero)
+        // 2. 体重趋势 (7-Day Moving Average Hero + Range Selector + Pace/ETA)
         Container(
           padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
           decoration: const BoxDecoration(
@@ -257,6 +267,14 @@ class _TrendsPageState extends State<TrendsPage> {
                   ),
                 ],
               ),
+              if (widget.onWindowDaysChanged != null) ...[
+                const SizedBox(height: 12),
+                _buildWindowSelector(),
+              ],
+              if (weekly.weeklyRateJin != null) ...[
+                const SizedBox(height: 10),
+                _buildPaceStrip(weekly),
+              ],
               const SizedBox(height: 14),
               if (weightPoints.isEmpty)
                 Container(
@@ -404,9 +422,9 @@ class _TrendsPageState extends State<TrendsPage> {
                         ),
                         const SizedBox(height: 3),
                         Text(
-                          '深柱摄入 · 蓝柱运动 · 虚线 ${widget.dailyBudgetKcal}',
+                          '深柱摄入 · 蓝柱运动 · 虚线 ${widget.dailyBudgetKcal} · 折算 ${(effectiveProfile.exerciseBonusRatio * 100).round()}%',
                           style: const TextStyle(
-                            fontSize: 13,
+                            fontSize: 12.5,
                             color: kMuted,
                             fontFeatures: kTabularFigures,
                           ),
@@ -445,10 +463,111 @@ class _TrendsPageState extends State<TrendsPage> {
                 ],
               ),
               const SizedBox(height: 16),
-              _buildRhythmBarChart(calorieDays, activeDay?.date),
+              _buildRhythmBarChart(
+                calorieDays,
+                activeDay?.date,
+                effectiveProfile.exerciseBonusRatio,
+              ),
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildWindowSelector() {
+    return Container(
+      padding: const EdgeInsets.all(2.5),
+      decoration: BoxDecoration(
+        color: kSurface,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          for (final opt in const [
+            (14, '14天'),
+            (30, '30天'),
+            (90, '90天'),
+            (3650, '全部'),
+          ])
+            Expanded(
+              child: InkWell(
+                onTap: () {
+                  if (widget.windowDays != opt.$1) {
+                    widget.onWindowDaysChanged?.call(opt.$1);
+                  }
+                },
+                borderRadius: BorderRadius.circular(8),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: widget.windowDays == opt.$1 ? kCanvas : Colors.transparent,
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: widget.windowDays == opt.$1
+                        ? const [
+                            BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 3,
+                              offset: Offset(0, 1),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: Text(
+                    opt.$2,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: widget.windowDays == opt.$1 ? FontWeight.w600 : FontWeight.w500,
+                      color: widget.windowDays == opt.$1 ? kInk : kSub,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaceStrip(WeeklySummary weekly) {
+    final rate = weekly.weeklyRateJin!;
+    final arrow = rate <= 0 ? '↓' : '↑';
+    final rateColor = rate <= 0 ? kEmeraldAccent : kAmberAccent;
+    final eta = weekly.estimatedGoalDate;
+    final etaShort = eta != null && eta.length >= 10 ? eta.substring(5) : eta;
+
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: rateColor.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            '变化速率 $arrow${rate.abs().toStringAsFixed(2)} 斤/周',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: rateColor,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ),
+        if (etaShort != null) ...[
+          const SizedBox(width: 8),
+          Text(
+            '按当前节奏预计 $etaShort 达标',
+            style: const TextStyle(
+              fontSize: 12,
+              color: kSub,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -557,7 +676,7 @@ class _TrendsPageState extends State<TrendsPage> {
     required double goalGrams,
     required Color color,
   }) {
-    final pct = (grams / goalGrams).clamp(0.0, 1.0);
+    final pct = goalGrams > 0 ? (grams / goalGrams).clamp(0.0, 1.0) : 0.0;
     return Column(
       children: [
         Row(
@@ -606,7 +725,11 @@ class _TrendsPageState extends State<TrendsPage> {
     return (ratio * (count - 1)).round().clamp(0, count - 1);
   }
 
-  Widget _buildRhythmBarChart(List<CalorieDay> days, String? selectedDate) {
+  Widget _buildRhythmBarChart(
+    List<CalorieDay> days,
+    String? selectedDate,
+    double exerciseBonusRatio,
+  ) {
     if (days.isEmpty) return const SizedBox.shrink();
     var maxVal = max(2400, widget.dailyBudgetKcal + 300);
     for (final d in days) {
@@ -621,7 +744,6 @@ class _TrendsPageState extends State<TrendsPage> {
       height: chartH + 22,
       child: Stack(
         children: [
-          // Horizontal dashed budget line
           Positioned(
             left: 0,
             right: 0,
@@ -643,7 +765,8 @@ class _TrendsPageState extends State<TrendsPage> {
               final burnH = d.workoutKcal > 0
                   ? max(6.0, (d.workoutKcal / maxVal) * chartH)
                   : 0.0;
-              final over = d.intakeKcal > d.budgetKcal + (d.workoutKcal * 0.5).round();
+              final over =
+                  d.intakeKcal > d.budgetKcal + (d.workoutKcal * exerciseBonusRatio).round();
               final showLabel = i == 0 || i == days.length ~/ 2 || i == days.length - 1;
 
               return Expanded(
@@ -804,7 +927,6 @@ class _WeightChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(padL - 8 - tp.width, y - tp.height / 2));
     }
 
-    // Green dashed goal line (#059669)
     final targetY = yOf(targetWeightJin);
     _drawDashedLine(
       canvas,
@@ -815,7 +937,6 @@ class _WeightChartPainter extends CustomPainter {
         ..strokeWidth = 1.2,
     );
 
-    // Light gray daily weight polyline (#D1D5DB)
     if (points.length >= 2) {
       final rawPath = Path()..moveTo(xOf(0), yOf(points[0].weightJin));
       for (var i = 1; i < points.length; i++) {
@@ -830,7 +951,6 @@ class _WeightChartPainter extends CustomPainter {
       );
     }
 
-    // Bold 7-day moving average hero solid line (#111111, 2.4px)
     final maOffsets = <Offset>[];
     for (var i = 0; i < points.length; i++) {
       final ma = points[i].movingAvg7Jin;
@@ -852,7 +972,6 @@ class _WeightChartPainter extends CustomPainter {
       );
     }
 
-    // Hollow white/gray dots for daily morning weights
     for (var i = 0; i < points.length; i++) {
       final pt = Offset(xOf(i), yOf(points[i].weightJin));
       if (i == selectedIdx) {
@@ -869,7 +988,6 @@ class _WeightChartPainter extends CustomPainter {
       );
     }
 
-    // Solid black dot with white stroke on latest MA point
     if (maOffsets.isNotEmpty) {
       final lastMa = maOffsets.last;
       canvas.drawCircle(lastMa, 4.0, Paint()..color = kInk);

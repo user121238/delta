@@ -92,14 +92,13 @@ void main() {
     expect(afterConfirm.today.remainingKcal, 1700);
     expect(afterConfirm.today.hasHighSodium, isTrue);
 
-    // Deleting keeps file while in trash; purging removes orphan upload.
     expect(await db.deleteEntry(meal.id), isTrue);
     expect(media.cleanupOrphanFiles(await db.getAllReferencedMediaUrls()), 0);
     expect(await db.purgeEntry(meal.id), isTrue);
     expect(media.cleanupOrphanFiles(await db.getAllReferencedMediaUrls()), 1);
   });
 
-  test('zip export and idempotent merge/replace roundtrip', () async {
+  test('zip export (isolate) and idempotent merge/replace roundtrip with water intake', () async {
     final imgUrl = await media.saveImageBytes(Uint8List.fromList([9, 8, 7]), ext: '.png');
     final entry = await db.insertEntry(
       occurredDate: '2026-12-18',
@@ -112,6 +111,7 @@ void main() {
       aiComment: '',
       status: EntryStatuses.confirmed,
     );
+    await db.addWaterMl('2026-12-18', 750);
     await db.insertMessage(
       role: 'assistant',
       content: '已记录今日晨重。',
@@ -121,7 +121,6 @@ void main() {
     final zipBytes = await BackupService.exportZipBytes(db, media);
     expect(zipBytes.isNotEmpty, isTrue);
 
-    // Merge into fresh db + fresh media dir
     final targetDir = Directory.systemTemp.createTempSync('delta_mobile_target_');
     try {
       final db2 = await AppDb.openAt(
@@ -141,8 +140,8 @@ void main() {
       expect(res1.importedMessages, 1);
       expect(res1.importedMediaFiles, 1);
       expect(media2.resolveFile(imgUrl)?.existsSync(), isTrue);
+      expect((await db2.getAllWaterIntake())['2026-12-18'], 750);
 
-      // Re-merge must skip duplicates cleanly
       final res2 = await BackupService.importBackupBytes(
         bytes: zipBytes,
         fileName: 'backup.zip',
@@ -157,6 +156,112 @@ void main() {
     } finally {
       if (targetDir.existsSync()) targetDir.deleteSync(recursive: true);
     }
+  });
+
+  test('searchEntries, duplicateEntryToDate, and frequent templates work accurately', () async {
+    final m1 = await db.insertEntry(
+      occurredDate: '2026-12-16',
+      occurredAt: '2026-12-16T08:00:00',
+      kind: EntryKinds.meal,
+      rawText: '早餐 2水煮蛋 + 甜玉米',
+      mediaUrls: const [],
+      summary: '早餐 · 鸡蛋玉米',
+      payload: {
+        'kcal': 380,
+        'protein_g': 18.0,
+        'items': [
+          {'name': '水煮蛋', 'kcal': 140},
+          {'name': '甜玉米', 'kcal': 240},
+        ],
+      },
+      aiComment: '优质碳水和蛋白',
+      status: EntryStatuses.confirmed,
+    );
+    await db.insertEntry(
+      occurredDate: '2026-12-17',
+      occurredAt: '2026-12-17T08:05:00',
+      kind: EntryKinds.meal,
+      rawText: '早餐 2水煮蛋 + 甜玉米',
+      mediaUrls: const [],
+      summary: '早餐 · 鸡蛋玉米',
+      payload: {'kcal': 380, 'protein_g': 18.0},
+      aiComment: '',
+      status: EntryStatuses.confirmed,
+    );
+    await db.insertEntry(
+      occurredDate: '2026-12-17',
+      occurredAt: '2026-12-17T18:30:00',
+      kind: EntryKinds.workout,
+      rawText: '晚高峰骑行 12km',
+      mediaUrls: const [],
+      summary: '通勤骑行',
+      payload: {'active_kcal': 360, 'distance_km': 12.0, 'duration_min': 42, 'avg_hr': 145},
+      aiComment: '',
+      status: EntryStatuses.confirmed,
+    );
+
+    final byFoodItem = await db.searchEntries('水煮蛋');
+    expect(byFoodItem.length, 2);
+
+    final byWorkoutKind = await db.searchEntries('骑行', kind: EntryKinds.workout);
+    expect(byWorkoutKind.length, 1);
+    expect(byWorkoutKind.first.avgHr, 145);
+
+    final dup = await db.duplicateEntryToDate(m1.id, targetDate: '2026-12-18');
+    expect(dup, isNotNull);
+    expect(dup!.occurredDate, '2026-12-18');
+    expect(dup.kcal, 380);
+    expect(dup.status, EntryStatuses.confirmed);
+
+    final templates = await db.getFrequentEntryTemplates(limit: 5);
+    expect(templates.first.sample.summary, '早餐 · 鸡蛋玉米');
+    expect(templates.first.count, 3);
+  });
+
+  test('AiClient applyPendingAiRetry routes multi-image media_indexes cleanly', () async {
+    final pending = await db.insertEntry(
+      occurredDate: '2026-12-18',
+      occurredAt: '2026-12-18T12:00:00',
+      kind: EntryKinds.note,
+      rawText: '午饭和骑行图',
+      mediaUrls: const ['/uploads/202612/meal.jpg', '/uploads/202612/ride.jpg'],
+      summary: '待解析',
+      payload: const {},
+      aiComment: '',
+      status: EntryStatuses.pendingAi,
+    );
+
+    final affected = await AiClient.applyPendingAiRetry(
+      db: db,
+      pendingItem: pending,
+      items: const [
+        ExtractedEntry(
+          occurredDate: '2026-12-18',
+          occurredTime: '12:15',
+          kind: EntryKinds.meal,
+          summary: '食堂午餐',
+          aiComment: '蛋白不错',
+          payload: {'kcal': 560},
+          mediaIndexes: [0],
+        ),
+        ExtractedEntry(
+          occurredDate: '2026-12-18',
+          occurredTime: '18:00',
+          kind: EntryKinds.workout,
+          summary: '晚间骑行',
+          aiComment: '燃脂高效',
+          payload: {'active_kcal': 420},
+          mediaIndexes: [1],
+        ),
+      ],
+    );
+
+    expect(affected.length, 2);
+    expect(affected[0].id, pending.id);
+    expect(affected[0].mediaUrls, const ['/uploads/202612/meal.jpg']);
+    expect(affected[1].mediaUrls, const ['/uploads/202612/ride.jpg']);
+    expect(affected[0].status, EntryStatuses.draft);
+    expect(affected[1].status, EntryStatuses.draft);
   });
 
   test('AiClient applyParsedEntries handles replace_entry_id and occurred_time', () async {
@@ -220,11 +325,9 @@ void main() {
       ),
     );
 
-    // Default export excludes AI config
     final snapWithoutAi = await db.exportSnapshot(includeAiConfig: false);
     expect(snapWithoutAi.aiConfig, isNull);
 
-    // Optional export includes AI config
     final zipWithAi = await BackupService.exportZipBytes(db, media, includeAiConfig: true);
 
     final targetDir = Directory.systemTemp.createTempSync('delta_ai_import_');
@@ -235,7 +338,6 @@ void main() {
       );
       final media2 = MediaStore(targetDir);
 
-      // Local already has '硅基流动' configured with its own key
       await db2.saveAiConfig(
         const AiConfig(
           baseUrl: 'https://api.siliconflow.cn/v1',
@@ -272,7 +374,6 @@ void main() {
       final second = merged1.customProviders.firstWhere((e) => e.title == '硅基流动 2');
       expect(second.apiKey, 'sk-backup-silicon');
 
-      // Importing again allocates numeric suffix '3'
       await BackupService.importBackupBytes(
         bytes: zipWithAi,
         fileName: 'backup-with-ai.zip',

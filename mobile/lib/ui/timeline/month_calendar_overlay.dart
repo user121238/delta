@@ -1,0 +1,475 @@
+import 'package:flutter/material.dart';
+import '../widgets/shared_widgets.dart';
+import 'timeline_models.dart';
+
+class MonthCalendarOverlay extends StatelessWidget {
+  final PageController controller;
+  final DateTime calendarMonth;
+  final int maxMonthIndex;
+  final int currentMonthIndex;
+  final DateTime Function(int index) monthFromIndex;
+  final Map<String, DayRollup> rollups;
+  final String selectedDate;
+  final String activeDateKey;
+  final DayRollup activeRollup;
+  final String today;
+  final ValueChanged<DateTime> onChangeCalendarMonth;
+  final ValueChanged<int> onMonthPageChanged;
+  final ValueChanged<String> onSelectDate;
+  final VoidCallback onClose;
+
+  const MonthCalendarOverlay({
+    super.key,
+    required this.controller,
+    required this.calendarMonth,
+    required this.maxMonthIndex,
+    required this.currentMonthIndex,
+    required this.monthFromIndex,
+    required this.rollups,
+    required this.selectedDate,
+    required this.activeDateKey,
+    required this.activeRollup,
+    required this.today,
+    required this.onChangeCalendarMonth,
+    required this.onMonthPageChanged,
+    required this.onSelectDate,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final year = calendarMonth.year;
+    final month = calendarMonth.month;
+    final atMaxMonth = currentMonthIndex >= maxMonthIndex;
+    const double fixedGridHeight = 382.0;
+
+    final hasPreviewContent = activeRollup.workoutEntry != null ||
+        activeRollup.weightJin != null ||
+        activeRollup.intakeKcal > 0 ||
+        activeRollup.entryCount > 0;
+
+    return Container(
+      decoration: const BoxDecoration(color: kCanvas),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            child: Row(
+              children: [
+                InkWell(
+                  onTap: () => onChangeCalendarMonth(DateTime(year, month - 1)),
+                  borderRadius: BorderRadius.circular(8),
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.chevron_left_rounded, size: 18, color: kSub),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    '$year年$month月',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: atMaxMonth ? null : () => onChangeCalendarMonth(DateTime(year, month + 1)),
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: atMaxMonth ? kHairline : kSub,
+                    ),
+                  ),
+                ),
+                const Spacer(),
+                _legendDot(kCobaltAccent, '轨迹'),
+                const SizedBox(width: 8),
+                _legendBar(kCobaltAccent, '消耗'),
+                const SizedBox(width: 8),
+                InkWell(
+                  onTap: () {
+                    onSelectDate('all');
+                    onClose();
+                  },
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: selectedDate == 'all' ? kInk : kSurface,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '全部',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: selectedDate == 'all' ? Colors.white : kSub,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  onTap: onClose,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: kSurface,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      '收起',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w500,
+                        color: kSub,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+            child: Row(
+              children: [
+                for (final w in const ['一', '二', '三', '四', '五', '六', '日'])
+                  Expanded(
+                    child: Center(
+                      child: Text(w, style: const TextStyle(fontSize: 12, color: kMuted)),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: fixedGridHeight,
+            child: PageView.builder(
+              controller: controller,
+              itemCount: maxMonthIndex + 1,
+              onPageChanged: onMonthPageChanged,
+              itemBuilder: (ctx, pageIdx) {
+                final m = monthFromIndex(pageIdx);
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: _buildMonthGridFor(m.year, m.month),
+                );
+              },
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: kSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: kHairline),
+            ),
+            child: hasPreviewContent
+                ? Column(
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Text(
+                                      activeDateKey.substring(5),
+                                      style: const TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: kInk,
+                                        fontFeatures: kTabularFigures,
+                                      ),
+                                    ),
+                                    if (activeRollup.weightJin != null) ...[
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${activeRollup.weightJin!.toStringAsFixed(1)} 斤',
+                                        style: const TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w700,
+                                          color: kInk,
+                                          fontFeatures: kTabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                    if (activeRollup.weightDelta != null) ...[
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${activeRollup.weightDelta! <= 0 ? '↓' : '↑'}${activeRollup.weightDelta!.abs().toStringAsFixed(1)}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          fontFeatures: kTabularFigures,
+                                          color: activeRollup.weightDelta! <= 0
+                                              ? kEmeraldAccent
+                                              : kMuted,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  activeRollup.workoutEntry != null
+                                      ? '运动：${activeRollup.workoutEntry!.summary}'
+                                      : '当日记录 ${activeRollup.entryCount} 条 · 无运动记录',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 13, color: kSub),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '摄入 ${activeRollup.intakeKcal} kcal · 消耗 ${activeRollup.burnKcal} kcal',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: kMuted,
+                                    fontFeatures: kTabularFigures,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (activeRollup.workoutEntry != null) ...[
+                            const SizedBox(width: 10),
+                            Container(
+                              width: 54,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: kCanvas,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: kHairline),
+                              ),
+                              child: Center(
+                                child: WorkoutRouteThumb(
+                                  seed: activeRollup.workoutEntry!.id,
+                                  width: 40,
+                                  height: 26,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const Divider(height: 1, color: kHairline),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            '点击日期切换当日明细',
+                            style: TextStyle(fontSize: 12, color: kMuted),
+                          ),
+                          InkWell(
+                            onTap: onClose,
+                            child: const Text(
+                              '查看时间线 →',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: kInk,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            activeDateKey.substring(5),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: kInk,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          const Text(
+                            '当日暂无体重、饮食或运动记录',
+                            style: TextStyle(fontSize: 13, color: kMuted),
+                          ),
+                        ],
+                      ),
+                      TextButton(
+                        onPressed: onClose,
+                        child: const Text('收起', style: TextStyle(fontSize: 13, color: kSub)),
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMonthGridFor(int year, int month) {
+    final firstDay = DateTime.utc(year, month, 1);
+    final leadingBlanks = firstDay.weekday - 1;
+    final daysInMonth = DateTime(year, month + 1, 0).day;
+    final todayParsed = DateTime.tryParse(today) ?? DateTime.now();
+    final todayUtc = DateTime.utc(todayParsed.year, todayParsed.month, todayParsed.day);
+
+    final cells = <Widget>[];
+    for (var i = 0; i < leadingBlanks; i++) {
+      cells.add(const SizedBox(height: 58));
+    }
+    for (var day = 1; day <= daysInMonth; day++) {
+      final dt = DateTime.utc(year, month, day);
+      final dateKey = fmtIsoDate(dt);
+      final r = rollups[dateKey] ?? const DayRollup();
+      final isSelected = selectedDate == dateKey;
+      final isToday = dateKey == today;
+      final isFuture = dt.isAfter(todayUtc);
+      final hasWorkout = r.workoutEntry != null;
+      final hasAny = r.entryCount > 0;
+
+      cells.add(
+        Opacity(
+          opacity: isFuture ? 0.30 : 1.0,
+          child: InkWell(
+            onTap: isFuture ? null : () => onSelectDate(dateKey),
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 58,
+              margin: const EdgeInsets.all(1.5),
+              padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? kInk
+                    : isToday
+                        ? kSurface
+                        : kCanvas,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: isSelected
+                      ? kInk
+                      : isToday
+                          ? kInk.withValues(alpha: 0.30)
+                          : Colors.transparent,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Center(
+                        child: Text(
+                          '$day',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            height: 1.0,
+                            color: isSelected ? Colors.white : kInk,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ),
+                      if (hasWorkout || hasAny)
+                        Positioned(
+                          right: 2,
+                          top: 0,
+                          child: Container(
+                            width: 5,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: hasWorkout
+                                  ? (isSelected ? const Color(0xFF38BDF8) : kCobaltAccent)
+                                  : (isSelected ? Colors.white54 : kMuted),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  Text(
+                    r.weightJin != null ? r.weightJin!.toStringAsFixed(1) : ' ',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      height: 1.0,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: kTabularFigures,
+                      color: r.weightJin == null
+                          ? Colors.transparent
+                          : isSelected
+                              ? Colors.white.withValues(alpha: 0.95)
+                              : kInk,
+                    ),
+                  ),
+                  BurnBarIndicator(burnKcal: r.burnKcal, isSelected: isSelected),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    while (cells.length % 7 != 0) {
+      cells.add(const SizedBox(height: 58));
+    }
+    final rows = <Widget>[];
+    for (var i = 0; i < cells.length; i += 7) {
+      rows.add(
+        Row(
+          children: [
+            for (var j = 0; j < 7; j++) Expanded(child: cells[i + j]),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+    );
+  }
+
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(fontSize: 11, color: kMuted)),
+      ],
+    );
+  }
+
+  Widget _legendBar(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 12,
+          height: 3,
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(999)),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: const TextStyle(fontSize: 11, color: kMuted)),
+      ],
+    );
+  }
+}

@@ -339,6 +339,7 @@ class MarkdownBubble extends StatelessWidget {
 class LocalMediaThumb extends StatelessWidget {
   final MediaStore media;
   final String relativeUrl;
+  final List<String>? galleryUrls;
   final double size;
   final double borderRadius;
   final VoidCallback? onTap;
@@ -347,6 +348,7 @@ class LocalMediaThumb extends StatelessWidget {
     super.key,
     required this.media,
     required this.relativeUrl,
+    this.galleryUrls,
     this.size = 52,
     this.borderRadius = 12,
     this.onTap,
@@ -355,9 +357,27 @@ class LocalMediaThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final file = media.resolveFile(relativeUrl);
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+    final decodePx = (size * dpr).round().clamp(48, 512);
+
     return InkWell(
       onTap: onTap ??
           () {
+            if (galleryUrls != null && galleryUrls!.length > 1) {
+              final files = <File>[];
+              var initialIdx = 0;
+              for (final u in galleryUrls!) {
+                final f = media.resolveFile(u);
+                if (f != null && f.existsSync()) {
+                  if (u == relativeUrl) initialIdx = files.length;
+                  files.add(f);
+                }
+              }
+              if (files.isNotEmpty) {
+                showImageGalleryLightbox(context, files, initialIndex: initialIdx);
+                return;
+              }
+            }
             if (file != null && file.existsSync()) {
               showImageLightbox(context, file);
             }
@@ -373,8 +393,16 @@ class LocalMediaThumb extends StatelessWidget {
             border: Border.all(color: kHairline),
             borderRadius: BorderRadius.circular(borderRadius),
           ),
-          child: (file != null && file.existsSync())
-              ? Image.file(file, fit: BoxFit.cover)
+          child: file != null
+              ? Image.file(
+                  file,
+                  fit: BoxFit.cover,
+                  cacheWidth: decodePx,
+                  cacheHeight: decodePx,
+                  errorBuilder: (_, _, _) => const Center(
+                    child: Icon(Icons.broken_image_outlined, size: 18, color: kMuted),
+                  ),
+                )
               : const Center(
                   child: Icon(Icons.broken_image_outlined, size: 18, color: kMuted),
                 ),
@@ -385,28 +413,114 @@ class LocalMediaThumb extends StatelessWidget {
 }
 
 Future<void> showImageLightbox(BuildContext context, File imageFile) {
+  return showImageGalleryLightbox(context, [imageFile], initialIndex: 0);
+}
+
+Future<void> showImageGalleryLightbox(
+  BuildContext context,
+  List<File> imageFiles, {
+  int initialIndex = 0,
+}) {
+  if (imageFiles.isEmpty) return Future<void>.value();
+  final safeInitial = initialIndex.clamp(0, imageFiles.length - 1);
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.88),
-    builder: (ctx) => GestureDetector(
-      onTap: () => Navigator.of(ctx).pop(),
+    barrierColor: Colors.black.withValues(alpha: 0.90),
+    builder: (ctx) => _ImageGalleryLightboxDialog(
+      files: imageFiles,
+      initialIndex: safeInitial,
+    ),
+  );
+}
+
+class _ImageGalleryLightboxDialog extends StatefulWidget {
+  final List<File> files;
+  final int initialIndex;
+
+  const _ImageGalleryLightboxDialog({
+    required this.files,
+    required this.initialIndex,
+  });
+
+  @override
+  State<_ImageGalleryLightboxDialog> createState() => _ImageGalleryLightboxDialogState();
+}
+
+class _ImageGalleryLightboxDialogState extends State<_ImageGalleryLightboxDialog> {
+  late final PageController _pageCtrl;
+  late int _currentIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentIndex = widget.initialIndex;
+    _pageCtrl = PageController(initialPage: widget.initialIndex);
+  }
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.files.length;
+    return GestureDetector(
+      onTap: () => Navigator.of(context).pop(),
       child: Scaffold(
         backgroundColor: Colors.transparent,
         body: SafeArea(
           child: Stack(
             children: [
-              Center(
-                child: InteractiveViewer(
-                  minScale: 0.8,
-                  maxScale: 4.0,
-                  child: Image.file(imageFile),
+              PageView.builder(
+                controller: _pageCtrl,
+                itemCount: total,
+                onPageChanged: (idx) => setState(() => _currentIndex = idx),
+                itemBuilder: (_, idx) => Center(
+                  child: InteractiveViewer(
+                    minScale: 0.8,
+                    maxScale: 4.0,
+                    child: Image.file(
+                      widget.files[idx],
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.broken_image_outlined,
+                        size: 44,
+                        color: Colors.white54,
+                      ),
+                    ),
+                  ),
                 ),
               ),
+              if (total > 1)
+                Positioned(
+                  top: 16,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '${_currentIndex + 1} / $total',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Positioned(
                 top: 12,
                 right: 12,
                 child: IconButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: () => Navigator.of(context).pop(),
                   style: IconButton.styleFrom(
                     backgroundColor: Colors.white.withValues(alpha: 0.2),
                   ),
@@ -417,8 +531,8 @@ Future<void> showImageLightbox(BuildContext context, File imageFile) {
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 Future<int?> showIosIntWheelPicker(

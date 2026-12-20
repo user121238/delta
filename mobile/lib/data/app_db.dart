@@ -73,6 +73,11 @@ class AppDb {
   }
 
   static Future<void> _ensureSchema(Database db) async {
+    try {
+      await db.rawQuery('PRAGMA journal_mode = WAL;');
+    } catch (_) {
+      // Ignore on platforms or in-memory databases that do not support WAL.
+    }
     await _createSchema(db);
     final cols = await db.rawQuery('PRAGMA table_info(entries);');
     final names = cols.map((r) => (r['name'] ?? '').toString()).toSet();
@@ -109,7 +114,7 @@ class AppDb {
     String? kind,
     String? fromDate,
     String? toDate,
-    int limit = 500,
+    int limit = 5000,
   }) async {
     final clauses = <String>['deleted_at IS NULL'];
     final args = <Object?>[];
@@ -128,6 +133,55 @@ class AppDb {
     }
 
     args.add(limit.clamp(1, 100000));
+    final rows = await db.rawQuery('''
+      SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+             payload_json, ai_comment, status, created_at, sync_uuid, updated_at
+      FROM entries
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY occurred_date DESC, occurred_at DESC, id DESC
+      LIMIT ?
+    ''', args);
+
+    return rows.map(_readEntry).toList();
+  }
+
+  /// Full-text keyword search across summary, raw_text, ai_comment, and payload_json (food items).
+  Future<List<EntryItem>> searchEntries(
+    String query, {
+    String? kind,
+    int limit = 100,
+  }) async {
+    final clean = query.trim();
+    if (clean.isEmpty) {
+      return getEntries(kind: kind, limit: limit);
+    }
+    final clauses = <String>['deleted_at IS NULL'];
+    final args = <Object?>[];
+
+    if (kind != null && EntryKinds.all.contains(kind)) {
+      clauses.add('kind = ?');
+      args.add(kind);
+    }
+
+    final tokens = clean
+        .split(RegExp(r'\s+'))
+        .map((t) => t.trim())
+        .where((t) => t.isNotEmpty)
+        .take(5)
+        .toList();
+
+    for (final token in tokens) {
+      final escaped = token.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+      final pattern = '%$escaped%';
+      clauses.add(
+        "(summary LIKE ? ESCAPE '\\' OR raw_text LIKE ? ESCAPE '\\' "
+        "OR ai_comment LIKE ? ESCAPE '\\' OR payload_json LIKE ? ESCAPE '\\' "
+        "OR occurred_date LIKE ? ESCAPE '\\')",
+      );
+      args.addAll([pattern, pattern, pattern, pattern, pattern]);
+    }
+
+    args.add(limit.clamp(1, 500));
     final rows = await db.rawQuery('''
       SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
              payload_json, ai_comment, status, created_at, sync_uuid, updated_at
@@ -183,6 +237,60 @@ class AppDb {
       'updated_at': now,
     });
     return (await getEntryById(id))!;
+  }
+
+  /// Clone an existing entry onto [targetDate] as a confirmed entry at the current wall-clock time.
+  Future<EntryItem?> duplicateEntryToDate(
+    int id, {
+    required String targetDate,
+  }) async {
+    final source = await getEntryById(id);
+    if (source == null) return null;
+    final now = DateTime.now();
+    final occurredAt =
+        '${targetDate}T${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+    return insertEntry(
+      occurredDate: targetDate,
+      occurredAt: occurredAt,
+      kind: source.kind,
+      rawText: source.rawText,
+      mediaUrls: const [],
+      summary: source.summary,
+      payload: Map<String, dynamic>.from(source.payload),
+      aiComment: source.aiComment,
+      status: EntryStatuses.confirmed,
+    );
+  }
+
+  /// Return frequently logged confirmed meal/workout entries as 1-tap quick templates.
+  Future<List<FrequentEntryTemplate>> getFrequentEntryTemplates({int limit = 6}) async {
+    final recent = await getEntries(limit: 300);
+    final counts = <String, int>{};
+    final samples = <String, EntryItem>{};
+
+    for (final e in recent) {
+      if (e.status != EntryStatuses.confirmed) continue;
+      if (e.kind != EntryKinds.meal && e.kind != EntryKinds.workout) continue;
+      final title = e.summary.trim();
+      if (title.isEmpty) continue;
+      final hasMetric = (e.kind == EntryKinds.meal && e.kcal > 0) ||
+          (e.kind == EntryKinds.workout && e.activeKcal > 0);
+      if (!hasMetric) continue;
+
+      final key = '${e.kind}|${title.toLowerCase()}';
+      counts[key] = (counts[key] ?? 0) + 1;
+      samples.putIfAbsent(key, () => e);
+    }
+
+    final list = counts.entries
+        .map((kv) => FrequentEntryTemplate(sample: samples[kv.key]!, count: kv.value))
+        .toList();
+    list.sort((a, b) {
+      final cmp = b.count.compareTo(a.count);
+      if (cmp != 0) return cmp;
+      return b.sample.occurredAt.compareTo(a.sample.occurredAt);
+    });
+    return list.take(limit).toList();
   }
 
   Future<EntryItem?> updateEntry(
@@ -291,14 +399,15 @@ class AppDb {
   }
 
   Future<bool> deleteEntry(int id) async {
+    final now = nowSqlStamp();
     final rows = await db.rawUpdate(
       'UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
-      [nowSqlStamp(), nowSqlStamp(), id],
+      [now, now, id],
     );
     return rows > 0;
   }
 
-  Future<List<EntryItem>> getDeletedEntries({int limit = 50}) async {
+  Future<List<EntryItem>> getDeletedEntries({int limit = 100}) async {
     final rows = await db.rawQuery('''
       SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
              payload_json, ai_comment, status, created_at, sync_uuid, updated_at
@@ -323,7 +432,7 @@ class AppDb {
     return rows > 0;
   }
 
-  Future<List<ChatMessageItem>> getMessages({int limit = 500}) async {
+  Future<List<ChatMessageItem>> getMessages({int limit = 2000}) async {
     final rows = await db.rawQuery('''
       SELECT id, role, content, media_json, linked_entry_ids_json, created_at, sync_uuid
       FROM (
@@ -467,6 +576,49 @@ class AppDb {
     return cur;
   }
 
+  Future<Map<String, int>> getAllWaterIntake() async {
+    final raw = await _getSetting('water_intake');
+    if (raw == null || raw.trim().isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return {};
+      final out = <String, int>{};
+      for (final entry in decoded.entries) {
+        final date = entry.key.toString().trim();
+        final ml = entry.value is num
+            ? (entry.value as num).round()
+            : int.tryParse(entry.value.toString()) ?? 0;
+        if (date.isNotEmpty && ml > 0) out[date] = ml;
+      }
+      return out;
+    } catch (_) {
+      return {};
+    }
+  }
+
+  Future<void> saveAllWaterIntake(Map<String, int> map) async {
+    final clean = <String, int>{};
+    for (final entry in map.entries) {
+      final date = entry.key.trim();
+      if (date.isNotEmpty && entry.value > 0) {
+        clean[date] = entry.value;
+      }
+    }
+    await _setSetting('water_intake', jsonEncode(clean));
+  }
+
+  Future<int> addWaterMl(String date, int deltaMl) async {
+    final all = await getAllWaterIntake();
+    final next = ((all[date] ?? 0) + deltaMl).clamp(0, 10000);
+    if (next <= 0) {
+      all.remove(date);
+    } else {
+      all[date] = next;
+    }
+    await saveAllWaterIntake(all);
+    return next;
+  }
+
   Future<String?> getLocalPinHash() => _getSetting('pin_hash');
 
   Future<void> saveLocalPin(String? pin) async {
@@ -479,19 +631,39 @@ class AppDb {
     }
   }
 
+  Future<bool> getAutoLockOnBackground() async {
+    final raw = await _getSetting('pin_auto_lock');
+    if (raw == null || raw.trim().isEmpty) return true;
+    return raw.trim().toLowerCase() != 'false';
+  }
+
+  Future<void> saveAutoLockOnBackground(bool enabled) =>
+      _setSetting('pin_auto_lock', enabled ? 'true' : 'false');
+
   bool verifyPin(String candidate, String storedHash) {
     final hash = sha256.convert(utf8.encode('delta-mobile-pin:${candidate.trim()}')).toString();
     return hash == storedHash;
+  }
+
+  Future<int> countPendingAiEntries() async {
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM entries WHERE deleted_at IS NULL AND status = ?',
+      [EntryStatuses.pendingAi],
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['cnt'] as num?)?.toInt() ?? 0;
   }
 
   Future<TrendsSnapshot> getTrends(String todayDate, {int days = 30}) async {
     final profile = await getProfile();
     final allBodyTags = await getAllBodyTags();
     final todayParsed = DateTime.parse(todayDate);
-    final fromParsed = todayParsed.subtract(Duration(days: days.clamp(7, 120)));
+    final clampedDays = days.clamp(7, 3650);
+    final fromParsed = todayParsed.subtract(Duration(days: clampedDays));
     final fromStr = _fmtDate(fromParsed);
 
-    final entries = await getEntries(fromDate: fromStr, toDate: todayDate, limit: 1000);
+    final entries = await getEntries(fromDate: fromStr, toDate: todayDate, limit: 10000);
+    final pendingAiCount = await countPendingAiEntries();
 
     final seenWeightDates = <String>{};
     final weightRaw = <({String date, double jin, String note})>[];
@@ -575,7 +747,6 @@ class AppDb {
     final hasHighSodium =
         todayConfirmed.any((e) => e.kind == EntryKinds.meal && e.isHighSodium);
     final draftCount = todayAll.where((e) => e.status == EntryStatuses.draft).length;
-    final pendingAiCount = entries.where((e) => e.status == EntryStatuses.pendingAi).length;
 
     final effectiveBudget =
         profile.dailyCalorieBudget + (todayBurn * profile.exerciseBonusRatio).round();
@@ -623,6 +794,30 @@ class AppDb {
       );
     }
 
+    // Weight change pace (jin/week) & ETA to target weight
+    double? weeklyRateJin;
+    String? estimatedGoalDate;
+    if (weightPoints.length >= 2) {
+      final firstPt = weightPoints.first;
+      final lastPt = weightPoints.last;
+      final spanDays = DateTime.parse(lastPt.date).difference(DateTime.parse(firstPt.date)).inDays;
+      if (spanDays >= 2) {
+        final startVal = firstPt.movingAvg7Jin ?? firstPt.weightJin;
+        final endVal = lastPt.movingAvg7Jin ?? lastPt.weightJin;
+        final rate = (endVal - startVal) / spanDays * 7.0;
+        weeklyRateJin = double.parse(rate.toStringAsFixed(2));
+
+        final remainingToLose = endVal - profile.targetWeightJin;
+        if (remainingToLose > 0 && rate < -0.05) {
+          final daysNeeded = (remainingToLose / (-rate) * 7.0).round();
+          if (daysNeeded > 0 && daysNeeded <= 365 * 2) {
+            final eta = DateTime.parse(lastPt.date).add(Duration(days: daysNeeded));
+            estimatedGoalDate = _fmtDate(eta);
+          }
+        }
+      }
+    }
+
     return TrendsSnapshot(
       today: DailySummary(
         date: todayDate,
@@ -645,6 +840,8 @@ class AppDb {
         distanceKm: double.parse(weekDistanceKm.toStringAsFixed(1)),
         avgHr: hrCount > 0 ? (hrSum / hrCount).round() : null,
         maDeltaJin: maDeltaJin,
+        weeklyRateJin: weeklyRateJin,
+        estimatedGoalDate: estimatedGoalDate,
       ),
     );
   }
@@ -671,6 +868,9 @@ class AppDb {
         .toList()
       ..sort((a, b) => b.key.compareTo(a.key));
 
+    final allWater = await getAllWaterIntake();
+    final todayWaterMl = allWater[todayDate] ?? 0;
+
     final sb = StringBuffer();
     sb.writeln(
       '[用户画像] ${profile.gender}, ${profile.age}岁, ${profile.heightCm}cm, '
@@ -681,8 +881,10 @@ class AppDb {
     );
     sb.writeln(
       '[今日进度 $todayDate] 已确认摄入 ${trends.today.intakeKcal} kcal '
-      '(蛋白 ${trends.today.proteinG}g), 运动消耗 ${trends.today.workoutKcal} kcal, '
+      '(蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g), '
+      '运动消耗 ${trends.today.workoutKcal} kcal, '
       '今日推荐上限 ${trends.today.budgetKcal} kcal, 剩余额度 ${trends.today.remainingKcal} kcal, '
+      '${todayWaterMl > 0 ? '今日饮水 ${todayWaterMl}ml, ' : ''}'
       '待确认草稿 ${trends.today.draftCount} 条。',
     );
     final recentWeights = trends.weightPoints
@@ -737,6 +939,7 @@ class AppDb {
     final trash = await getDeletedEntries(limit: 100000);
     final messages = await getMessages(limit: 100000);
     final bodyTags = await getAllBodyTags();
+    final waterIntakeMl = await getAllWaterIntake();
     final aiConfig = includeAiConfig ? await getAiConfig() : null;
     final now = DateTime.now();
     final exportedAt = '${_fmtDate(now)}T${now.hour.toString().padLeft(2, '0')}:'
@@ -749,6 +952,7 @@ class AppDb {
       trashEntries: trash,
       messages: messages,
       bodyTags: bodyTags,
+      waterIntakeMl: waterIntakeMl,
       aiConfig: aiConfig,
     );
   }
@@ -781,6 +985,17 @@ class AppDb {
       await saveAllBodyTags(merged);
     }
 
+    if (replaceExisting) {
+      await saveAllWaterIntake(snapshot.waterIntakeMl);
+    } else if (snapshot.waterIntakeMl.isNotEmpty) {
+      final mergedWater = await getAllWaterIntake();
+      for (final entry in snapshot.waterIntakeMl.entries) {
+        final cur = mergedWater[entry.key] ?? 0;
+        if (entry.value > cur) mergedWater[entry.key] = entry.value;
+      }
+      await saveAllWaterIntake(mergedWater);
+    }
+
     await db.transaction((txn) async {
       if (replaceExisting) {
         await txn.delete('entries');
@@ -792,8 +1007,7 @@ class AppDb {
         final existingRows =
             await txn.rawQuery('SELECT id, occurred_at, kind, summary FROM entries');
         for (final row in existingRows) {
-          final key =
-              '${row['occurred_at']}|${row['kind']}|${row['summary']}';
+          final key = '${row['occurred_at']}|${row['kind']}|${row['summary']}';
           existingEntryKeys.putIfAbsent(key, () => (row['id'] as num).toInt());
         }
       }
