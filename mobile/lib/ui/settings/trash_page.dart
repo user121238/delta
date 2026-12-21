@@ -61,7 +61,7 @@ class _TrashSubPageState extends State<TrashSubPage> {
         title: const Text('清空回收站？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         content: Text(
           '将彻底删除全部 $_totalCount 条记录及其未被引用的本地图片，不可恢复。',
-          style: const TextStyle(fontSize: 13, color: kSub),
+          style: TextStyle(fontSize: 13, color: kSub),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
@@ -121,7 +121,7 @@ class _TrashSubPageState extends State<TrashSubPage> {
         title: const Text('彻底删除？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         content: Text(
           '将永久删除「${item.summary.isEmpty ? _kindLabel(item.kind) : item.summary}」及其未被引用的本地图片，不可恢复。',
-          style: const TextStyle(fontSize: 13, color: kSub),
+          style: TextStyle(fontSize: 13, color: kSub),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
@@ -172,7 +172,7 @@ class _TrashSubPageState extends State<TrashSubPage> {
           if (_totalCount > 0)
             TextButton(
               onPressed: _busy ? null : _clearAll,
-              child: const Text(
+              child: Text(
                 '清空',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: kDanger),
               ),
@@ -180,9 +180,9 @@ class _TrashSubPageState extends State<TrashSubPage> {
         ],
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
+          ? Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
           : _items.isEmpty
-              ? const Center(
+              ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -217,7 +217,7 @@ class _TrashSubPageState extends State<TrashSubPage> {
                         children: [
                           Text(
                             item.summary,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
                               color: kInk,
@@ -226,7 +226,7 @@ class _TrashSubPageState extends State<TrashSubPage> {
                           const SizedBox(height: 4),
                           Text(
                             '${item.occurredDate} · ${_kindLabel(item.kind)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: kMuted,
                               fontFeatures: kTabularFigures,
@@ -241,7 +241,7 @@ class _TrashSubPageState extends State<TrashSubPage> {
                                   style: OutlinedButton.styleFrom(
                                     foregroundColor: kInk,
                                     backgroundColor: kSurface,
-                                    side: const BorderSide(color: kHairline),
+                                    side: BorderSide(color: kHairline),
                                     minimumSize: const Size(0, 40),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(10),

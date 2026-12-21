@@ -17,6 +17,186 @@ abstract final class EntryStatuses {
 
 const List<String> kBodyStateTags = ['晚睡', '酸痛', '高钠', '储水'];
 
+abstract final class WeatherConditions {
+  static const String sunny = 'sunny';
+  static const String cloudy = 'cloudy';
+  static const String rain = 'rain';
+  static const String cold = 'cold';
+  static const String warm = 'warm';
+
+  static const Set<String> all = {sunny, cloudy, rain, cold, warm};
+}
+
+String classifyWeatherCondition({
+  int? wmoCode,
+  double? tempMin,
+  double? tempMax,
+}) {
+  if (wmoCode != null && wmoCode >= 51 && wmoCode <= 99) {
+    return WeatherConditions.rain;
+  }
+  if (tempMin != null && tempMin <= 13.0) {
+    return WeatherConditions.cold;
+  }
+  if (tempMax != null && tempMax >= 29.0) {
+    return WeatherConditions.warm;
+  }
+  if (wmoCode == 0 || wmoCode == 1) {
+    return WeatherConditions.sunny;
+  }
+  return WeatherConditions.cloudy;
+}
+
+String wmoWeatherLabel(int? code) {
+  if (code == null) return '多云';
+  if (code == 0) return '晴';
+  if (code == 1) return '少云';
+  if (code == 2) return '多云';
+  if (code == 3) return '阴';
+  if (code == 45 || code == 48) return '雾';
+  if (code >= 51 && code <= 55) return '毛毛雨';
+  if (code == 56 || code == 57) return '冻雨';
+  if (code == 61) return '小雨';
+  if (code == 63) return '中雨';
+  if (code == 65) return '大雨';
+  if (code == 66 || code == 67) return '冻雨';
+  if (code == 71) return '小雪';
+  if (code == 73) return '中雪';
+  if (code == 75 || code == 77) return '大雪';
+  if (code >= 80 && code <= 82) return '阵雨';
+  if (code == 85 || code == 86) return '阵雪';
+  if (code >= 95 && code <= 99) return '雷阵雨';
+  return '多云';
+}
+
+class DailyWeather {
+  final String date;
+  final int? wmoCode;
+  final String condition;
+  final String label;
+  final double? tempMin;
+  final double? tempMax;
+  final double? tempCurrent;
+  final bool isManual;
+  final String updatedAt;
+
+  const DailyWeather({
+    required this.date,
+    this.wmoCode,
+    required this.condition,
+    required this.label,
+    this.tempMin,
+    this.tempMax,
+    this.tempCurrent,
+    this.isManual = false,
+    required this.updatedAt,
+  });
+
+  String get displayText {
+    final tempStr = _formatTempText();
+    final cleanLabel = label.trim();
+    if (tempStr.isEmpty) return cleanLabel;
+    if (cleanLabel.isEmpty) return tempStr;
+    return '$tempStr $cleanLabel';
+  }
+
+  String _formatTempText() {
+    if (tempCurrent != null) {
+      return '${tempCurrent!.round()}°';
+    }
+    if (tempMin != null && tempMax != null) {
+      return '${tempMin!.round()}°–${tempMax!.round()}°';
+    }
+    if (tempMin != null) return '${tempMin!.round()}°';
+    if (tempMax != null) return '${tempMax!.round()}°';
+    return '';
+  }
+
+  factory DailyWeather.fromJson(Map<String, dynamic> json) {
+    final rawWmo = json['wmoCode'] ?? json['wmo_code'];
+    final wmo = rawWmo == null ? null : _toInt(rawWmo);
+    final tMin = _toDouble(json['tempMin'] ?? json['temp_min']);
+    final tMax = _toDouble(json['tempMax'] ?? json['temp_max']);
+    final tCur = _toDouble(json['tempCurrent'] ?? json['temp_current']);
+    final rawCond = (json['condition'] ?? '').toString().trim();
+    final cond = WeatherConditions.all.contains(rawCond)
+        ? rawCond
+        : classifyWeatherCondition(wmoCode: wmo, tempMin: tMin, tempMax: tMax);
+    final rawLabel = (json['label'] ?? '').toString().trim();
+    return DailyWeather(
+      date: (json['date'] ?? '').toString().trim(),
+      wmoCode: wmo,
+      condition: cond,
+      label: rawLabel.isNotEmpty ? rawLabel : wmoWeatherLabel(wmo),
+      tempMin: tMin,
+      tempMax: tMax,
+      tempCurrent: tCur,
+      isManual: _toBool(json['isManual'] ?? json['is_manual']),
+      updatedAt: (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'date': date,
+        if (wmoCode != null) 'wmoCode': wmoCode,
+        'condition': condition,
+        'label': label,
+        if (tempMin != null) 'tempMin': tempMin,
+        if (tempMax != null) 'tempMax': tempMax,
+        if (tempCurrent != null) 'tempCurrent': tempCurrent,
+        'isManual': isManual,
+        'updatedAt': updatedAt,
+      };
+}
+
+class WeatherSettings {
+  final bool enabled;
+  final String cityName;
+  final double? latitude;
+  final double? longitude;
+
+  const WeatherSettings({
+    this.enabled = false,
+    this.cityName = '',
+    this.latitude,
+    this.longitude,
+  });
+
+  bool get hasCity =>
+      cityName.trim().isNotEmpty && latitude != null && longitude != null;
+
+  factory WeatherSettings.fromJson(Map<String, dynamic> json) {
+    return WeatherSettings(
+      enabled: _toBool(json['enabled']),
+      cityName: (json['cityName'] ?? '').toString().trim(),
+      latitude: _toDouble(json['latitude']),
+      longitude: _toDouble(json['longitude']),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'enabled': enabled,
+        'cityName': cityName,
+        if (latitude != null) 'latitude': latitude,
+        if (longitude != null) 'longitude': longitude,
+      };
+
+  WeatherSettings copyWith({
+    bool? enabled,
+    String? cityName,
+    double? latitude,
+    double? longitude,
+    bool clearCity = false,
+  }) {
+    return WeatherSettings(
+      enabled: enabled ?? this.enabled,
+      cityName: clearCity ? '' : (cityName ?? this.cityName),
+      latitude: clearCity ? null : (latitude ?? this.latitude),
+      longitude: clearCity ? null : (longitude ?? this.longitude),
+    );
+  }
+}
+
 class MealItem {
   final String name;
   final String? amount;
@@ -628,6 +808,114 @@ class FrequentEntryTemplate {
   });
 }
 
+class CalibratedFood {
+  final String id;
+  final String name;
+  final String portion;
+  final double kcal;
+  final double protein;
+  final double carbs;
+  final double fat;
+  final String note;
+  final String updatedAt;
+
+  const CalibratedFood({
+    required this.id,
+    required this.name,
+    required this.portion,
+    required this.kcal,
+    this.protein = 0,
+    this.carbs = 0,
+    this.fat = 0,
+    this.note = '',
+    required this.updatedAt,
+  });
+
+  String get normalizedKey =>
+      '${name.trim().toLowerCase()}|${portion.trim().toLowerCase()}';
+
+  String formatForPrompt() {
+    String fmt(double v) => (v - v.round()).abs() < 0.05
+        ? v.round().toString()
+        : v.toStringAsFixed(1);
+    final macros = [
+      '蛋白 ${fmt(protein)}g',
+      '碳水 ${fmt(carbs)}g',
+      '脂肪 ${fmt(fat)}g',
+    ].join(' / ');
+    final cleanNote = note.trim();
+    final noteSuffix = cleanNote.isNotEmpty ? '（$cleanNote）' : '';
+    return '- $name ($portion)$noteSuffix: ${fmt(kcal)} kcal | $macros';
+  }
+
+  factory CalibratedFood.fromJson(Map<String, dynamic> json) {
+    return CalibratedFood(
+      id: (json['id'] ?? '').toString().trim(),
+      name: (json['name'] ?? '').toString().trim(),
+      portion: (json['portion'] ?? '1份').toString().trim(),
+      kcal: _toDouble(json['kcal']) ?? 0,
+      protein: _toDouble(json['protein']) ?? 0,
+      carbs: _toDouble(json['carbs']) ?? 0,
+      fat: _toDouble(json['fat']) ?? 0,
+      note: (json['note'] ?? '').toString().trim(),
+      updatedAt: (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'portion': portion,
+        'kcal': kcal,
+        'protein': protein,
+        'carbs': carbs,
+        'fat': fat,
+        if (note.isNotEmpty) 'note': note,
+        'updatedAt': updatedAt,
+      };
+}
+
+/// Prioritizes foods matching [queryHint], then fills remaining slots up to [limit]
+/// ordered by [updatedAt] descending.
+List<CalibratedFood> selectCalibratedFoodsForPrompt(
+  List<CalibratedFood> all, {
+  String queryHint = '',
+  int limit = 30,
+}) {
+  if (all.isEmpty || limit <= 0) return const [];
+  final sorted = List<CalibratedFood>.from(all)
+    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  if (sorted.length <= limit) return sorted;
+
+  final q = queryHint.trim().toLowerCase();
+  if (q.isEmpty) return sorted.take(limit).toList(growable: false);
+
+  final matched = <CalibratedFood>[];
+  final others = <CalibratedFood>[];
+  for (final item in sorted) {
+    final name = item.name.trim().toLowerCase();
+    final note = item.note.trim().toLowerCase();
+    final hit = (name.isNotEmpty && (q.contains(name) || _hasOverlapToken(q, name))) ||
+        (note.isNotEmpty && q.contains(note));
+    if (hit) {
+      matched.add(item);
+    } else {
+      others.add(item);
+    }
+  }
+  return [...matched, ...others].take(limit).toList(growable: false);
+}
+
+bool _hasOverlapToken(String query, String target) {
+  final tokens = query
+      .split(RegExp(r'[\s,，。、；;+/()（）]+'))
+      .where((t) => t.length >= 2);
+  for (final tok in tokens) {
+    if (target.contains(tok)) return true;
+  }
+  return false;
+}
+
 class ExportSnapshot {
   final String exportedAt;
   final UserProfile profile;
@@ -636,6 +924,8 @@ class ExportSnapshot {
   final List<ChatMessageItem> messages;
   final Map<String, List<String>> bodyTags;
   final List<String> bodyTagOptions;
+  final Map<String, DailyWeather> dailyWeather;
+  final List<CalibratedFood> calibratedFoods;
   final AiConfig? aiConfig;
 
   const ExportSnapshot({
@@ -646,6 +936,8 @@ class ExportSnapshot {
     required this.messages,
     this.bodyTags = const {},
     this.bodyTagOptions = const [],
+    this.dailyWeather = const {},
+    this.calibratedFoods = const [],
     this.aiConfig,
   });
 
@@ -677,6 +969,33 @@ class ExportSnapshot {
       }
     }
 
+    final parsedWeather = <String, DailyWeather>{};
+    final rawWeather = json['dailyWeather'];
+    if (rawWeather is Map) {
+      for (final entry in rawWeather.entries) {
+        final date = entry.key.toString().trim();
+        if (date.isEmpty || entry.value is! Map) continue;
+        final map = Map<String, dynamic>.from(entry.value as Map);
+        map.putIfAbsent('date', () => date);
+        final item = DailyWeather.fromJson(map);
+        if (item.date.isNotEmpty) {
+          parsedWeather[item.date] = item;
+        }
+      }
+    }
+
+    final parsedCalibratedFoods = <CalibratedFood>[];
+    final rawCalibrated = json['calibratedFoods'] ?? json['calibrated_foods'];
+    if (rawCalibrated is List) {
+      for (final item in rawCalibrated) {
+        if (item is! Map) continue;
+        final food = CalibratedFood.fromJson(Map<String, dynamic>.from(item));
+        if (food.name.isNotEmpty) {
+          parsedCalibratedFoods.add(food);
+        }
+      }
+    }
+
     return ExportSnapshot(
       exportedAt: (json['exportedAt'] ?? '').toString(),
       profile: json['profile'] is Map
@@ -696,6 +1015,8 @@ class ExportSnapshot {
           .toList(),
       bodyTags: parsedTags,
       bodyTagOptions: parsedTagOptions,
+      dailyWeather: parsedWeather,
+      calibratedFoods: parsedCalibratedFoods,
       aiConfig: json['aiConfig'] is Map
           ? AiConfig.fromJson(Map<String, dynamic>.from(json['aiConfig'] as Map))
           : null,
@@ -710,6 +1031,12 @@ class ExportSnapshot {
         'messages': messages.map((m) => m.toExportJson()).toList(),
         if (bodyTags.isNotEmpty) 'bodyTags': bodyTags,
         if (bodyTagOptions.isNotEmpty) 'bodyTagOptions': bodyTagOptions,
+        if (dailyWeather.isNotEmpty)
+          'dailyWeather': {
+            for (final kv in dailyWeather.entries) kv.key: kv.value.toJson(),
+          },
+        if (calibratedFoods.isNotEmpty)
+          'calibratedFoods': calibratedFoods.map((f) => f.toJson()).toList(),
         if (aiConfig != null) 'aiConfig': aiConfig!.toJson(),
       };
 }

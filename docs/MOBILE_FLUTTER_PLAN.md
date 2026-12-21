@@ -38,5 +38,6 @@
 - [x] **Stage 2 · AI 直连与离线待解析队列**：多模型路由、双阶段 OCR、`pending_ai` 批量补解析与图片索引保护。
 - [x] **Stage 3 · 核心 UI 与交互闭环**：时间线 1:1 手势、悬浮月历、详情页读写分离与单品编辑、全局搜索、趋势多维度、周复盘、自定义每日状态标签、关于页与往期日志。
 - [x] **Stage 4 · 仓库收口为纯本地客户端**：移除 Web/Backend/Docker 与家庭服务器同步，增加 `lastBackupAt` 与超期轻提醒。
-- [x] **Stage 5 · GitHub Actions 自动打包**：自动构建并发布无签名 `.ipa` 与 `.apk`。
-- [ ] **Stage 6 · 后续可选增强**：AI Key 按 provider `id` 隔离、PIN 随机盐 + PBKDF2 / 安全存储、流式 ZIP 编解码、按需评估 HealthKit / Health Connect。
+- [x] **Stage 5 · 双主题外观**：支持浅色 / 深色 / 跟随系统三档实时切换与暗色对比度适配（仅本机生效，不污染备份）。
+- [x] **Stage 6 · GitHub Actions 自动打包**：自动构建并发布无签名 `.ipa` 与 `.apk`。
+- [ ] **Stage 7 · 后续可选增强**：AI Key 按 provider `id` 隔离、PIN 随机盐 + PBKDF2 / 安全存储、流式 ZIP 编解码、按需评估 HealthKit / Health Connect。

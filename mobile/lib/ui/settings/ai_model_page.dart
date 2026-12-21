@@ -370,7 +370,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
           isCustom
               ? '确定要移除自定义供应商「$title」吗？'
               : '确定要移除默认供应商「$title」吗？后续可随时点击「恢复默认预设」找回。',
-          style: const TextStyle(fontSize: 13.5, color: kSub),
+          style: TextStyle(fontSize: 13.5, color: kSub),
         ),
         actions: [
           TextButton(
@@ -435,7 +435,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                           _shortPresetTitle(preset),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w500,
                             color: kInk,
@@ -450,7 +450,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                             color: kSurface,
                             borderRadius: BorderRadius.circular(5),
                           ),
-                          child: const Text(
+                          child: Text(
                             '自定义',
                             style: TextStyle(fontSize: 10.5, color: kSub),
                           ),
@@ -478,12 +478,12 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                 tooltip: '编辑',
                 constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                 padding: EdgeInsets.zero,
-                icon: const Icon(Icons.edit_outlined, size: 17, color: kSub),
+                icon: Icon(Icons.edit_outlined, size: 17, color: kSub),
               ),
             SizedBox(
               width: 24,
               child: active
-                  ? const Icon(Icons.check_rounded, size: 19, color: kCobaltAccent)
+                  ? Icon(Icons.check_rounded, size: 19, color: kCobaltAccent)
                   : null,
             ),
           ],
@@ -509,7 +509,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
             padding: const EdgeInsets.fromLTRB(32, 18, 20, 7),
             child: Row(
               children: [
-                const Text(
+                Text(
                   '供应商与预设（点选即切换）',
                   style: TextStyle(
                     fontSize: 12.5,
@@ -522,7 +522,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                 if (_hiddenPresetIds.isNotEmpty)
                   GestureDetector(
                     onTap: _busy ? null : _restoreDefaultPresets,
-                    child: const Text(
+                    child: Text(
                       '恢复默认预设',
                       style: TextStyle(
                         fontSize: 12.5,
@@ -538,11 +538,11 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
             children: [
               for (final preset in visibleDefaults) ...[
                 _providerRow(preset, isCustom: false),
-                const Divider(height: 1, indent: 56, color: kHairline),
+                Divider(height: 1, indent: 56, color: kHairline),
               ],
               for (final custom in _customProviders) ...[
                 _providerRow(custom, isCustom: true),
-                const Divider(height: 1, indent: 56, color: kHairline),
+                Divider(height: 1, indent: 56, color: kHairline),
               ],
               InkWell(
                 onTap: _busy ? null : () => _openProviderEditPage(),
@@ -552,7 +552,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                     children: [
                       settingsIosIconTile(Icons.add_rounded, kCobaltAccent),
                       const SizedBox(width: 12),
-                      const Text(
+                      Text(
                         '添加自定义供应商与 Key',
                         style: TextStyle(
                           fontSize: 15,
@@ -575,7 +575,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                 placeholder: _baseUrl.trim().isEmpty,
                 onTap: _busy ? null : _openEndpointEditPage,
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               settingsReadOnlyKvRow(
                 label: '主模型 ID',
                 value: _model.trim().isEmpty ? '未配置' : _model.trim(),
@@ -583,21 +583,21 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                 placeholder: _model.trim().isEmpty,
                 onTap: _busy ? null : _openEndpointEditPage,
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               settingsReadOnlyKvRow(
                 label: '主 API Key',
                 value: maskSecret(_apiKey),
                 placeholder: _apiKey.trim().isEmpty,
                 onTap: _busy ? null : _openEndpointEditPage,
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               settingsReadOnlyKvRow(
                 label: '视觉识图路由',
                 value: visionSummary,
                 placeholder: _visionModel.trim().isEmpty,
                 onTap: _busy ? null : _openEndpointEditPage,
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
                 child: Row(
@@ -632,7 +632,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                       onPressed: (_testingConn || _busy) ? null : _testConnection,
                       style: OutlinedButton.styleFrom(
                         foregroundColor: kInk,
-                        side: const BorderSide(color: kHairline),
+                        side: BorderSide(color: kHairline),
                         minimumSize: const Size(0, 34),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         shape: RoundedRectangleBorder(
@@ -750,16 +750,16 @@ class _ProviderEditSubPageState extends State<_ProviderEditSubPage> {
           settingsGroupedContainer(
             children: [
               settingsSingleLineCell('供应商名称', _nameCtrl, hint: '例如：硅基流动 / OpenAI / 中转站'),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               settingsSingleLineCell('Base URL', _urlCtrl, hint: '例如：https://api.openai.com/v1'),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               settingsSingleLineCell(
                 '主模型 ID',
                 _modelCtrl,
                 hint: '例如：gpt-4o-mini / Qwen2.5-72B',
                 boldValue: true,
               ),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
                 child: Row(
@@ -768,17 +768,17 @@ class _ProviderEditSubPageState extends State<_ProviderEditSubPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('API Key', style: TextStyle(fontSize: 12, color: kMuted)),
+                          Text('API Key', style: TextStyle(fontSize: 12, color: kMuted)),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _keyCtrl,
                             obscureText: _obscureKey,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               color: kInk,
                               fontFeatures: kTabularFigures,
                             ),
-                            decoration: const InputDecoration.collapsed(
+                            decoration: InputDecoration.collapsed(
                               hintText: 'sk-...',
                               hintStyle: TextStyle(color: kMuted),
                             ),
@@ -797,7 +797,7 @@ class _ProviderEditSubPageState extends State<_ProviderEditSubPage> {
                   ],
                 ),
               ),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               settingsSingleLineCell('视觉模型 ID（可选）', _visionModelCtrl, hint: '留空默认复用主模型'),
             ],
           ),
@@ -902,9 +902,9 @@ class _AiEndpointEditSubPageState extends State<_AiEndpointEditSubPage> {
           settingsGroupedContainer(
             children: [
               settingsSingleLineCell('主端点 BaseURL', _baseUrlCtrl),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               settingsSingleLineCell('主模型 ID', _modelCtrl, boldValue: true),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 12, 12),
                 child: Row(
@@ -913,17 +913,17 @@ class _AiEndpointEditSubPageState extends State<_AiEndpointEditSubPage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('主 API Key', style: TextStyle(fontSize: 12, color: kMuted)),
+                          Text('主 API Key', style: TextStyle(fontSize: 12, color: kMuted)),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _apiKeyCtrl,
                             obscureText: _obscureKey,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               color: kInk,
                               fontFeatures: kTabularFigures,
                             ),
-                            decoration: const InputDecoration.collapsed(
+                            decoration: InputDecoration.collapsed(
                               hintText: 'sk-...',
                               hintStyle: TextStyle(color: kMuted),
                             ),
@@ -948,9 +948,9 @@ class _AiEndpointEditSubPageState extends State<_AiEndpointEditSubPage> {
           settingsGroupedContainer(
             children: [
               settingsSingleLineCell('视觉模型 ID', _visionModelCtrl, hint: '例如 sensenova-6.9-flash'),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               settingsSingleLineCell('视觉端点 Endpoint', _visionBaseUrlCtrl, hint: '留空复用主端点'),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               settingsSingleLineCell(
                 '视觉 API Key',
                 _visionKeyCtrl,

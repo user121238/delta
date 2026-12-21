@@ -24,10 +24,10 @@ v:\Code\Delta
 └── mobile/
     ├── pubspec.yaml                    # 版本号与精简依赖
     ├── lib/
-    │   ├── main.dart                   # 入口、5 格底栏壳、切后台 15s 清栈重锁、跨零点刷新
+    │   ├── main.dart                   # 入口、双主题监听、5 格底栏壳、切后台 15s 清栈重锁、跨零点刷新
     │   ├── models/delta_models.dart    # 数据模型、AI 预设、BMR/TDEE、Backup 快照序列化
     │   ├── data/
-    │   │   ├── app_db.dart             # SQLite(WAL)、串行写队列、搜索、MA7 双指针、原子导入导出
+    │   │   ├── app_db.dart             # SQLite(WAL)、串行写队列、搜索、MA7 双指针、主题与标签持久化、原子导入导出
     │   │   ├── backup_service.dart     # Isolate 离线 ZIP 编解码与 lastBackupAt 记录
     │   │   └── media_store.dart        # appDocDir/uploads/yyyyMM 相对路径存储与孤儿图清理
     │   ├── services/ai_client.dart     # OpenAI 兼容直连、双阶段 OCR、重算、补解析图片路由
@@ -42,7 +42,7 @@ v:\Code\Delta
     │       ├── settings_page.dart      # 一级设置导航（含 backup 状态轻提醒）
     │       ├── settings/               # personal_goal / body_tags / ai_model / data_backup /
     │       │                           # trash / security / about / settings_shared
-    │       └── widgets/shared_widgets.dart # 设计令牌、iOS 滚轮选择器、Markdown 气泡、多图灯箱
+    │       └── widgets/shared_widgets.dart # 动态明暗双主题令牌、iOS 滚轮选择器、Markdown 气泡、多图灯箱
     └── test/                           # 数据库/备份单测与核心页面 Widget 测试
 ```
 
@@ -53,7 +53,7 @@ v:\Code\Delta
 1. **离线优先 SQLite（WAL）数据内核**：`entries`（单表主干字段 + JSON `payload`）、`messages` 与 `settings`（个人目标、自定义状态标签选项、AI 配置、本机 PIN 哈希、`lastBackupAt`）。
 2. **完整记录闭环**：AI 智能拆解（最多 9 张图、双阶段 OCR、无网进 `pending_ai` 队列）、快捷手记、常记一键复记、饮食 `÷2` 折半、详情页读写分离与单品编辑、AI 重算、软删 3 秒撤销与回收站彻底清空。
 3. **趋势与全局检索**：14天 / 30天 / 90天 / 全部体重趋势与 7 日均线、周均速率与预计达标日期、14 日热量节奏（动态匹配运动折算系数）、全局分词搜索与时间线高亮定位。
-4. **隐私与备份**：4~6 位纯数字本机 PIN 锁（切后台 ≥15s 自动清栈上锁）、离线 `.zip / .json` 导入导出（支持是否包含 AI 配置与 Key）、一级设置页备份超期轻提醒（>14 天或从未备份且有记录时呈琥珀色提示）。
+4. **隐私、主题与备份**：4~6 位纯数字本机 PIN 锁（切后台 ≥15s 自动清栈上锁）；**浅色 / 深色 / 跟随系统**三档外观主题实时切换与持久化（覆盖日历选中态、趋势图表与提示胶囊、空日期占位柱、吸顶筛选栏与系统栏亮暗色）；离线 `.zip / .json` 导入导出（支持是否包含 AI 配置与 Key）、一级设置页备份超期轻提醒（>14 天或从未备份且有记录时呈琥珀色提示）。
 
 ---
 

@@ -1,6 +1,6 @@
 # Delta · 轻迹 移动端（Mobile）功能清单
 
-> 对应版本：`1.0.3+4`（100% 纯本地 Flutter 客户端，已移除 Web/后端/家庭服务器同步及饮水打卡，新增「每日状态标签」管理、「关于」页与本机 `lastBackupAt` 备份提醒）  
+> 对应版本：`1.0.3+4`（100% 纯本地 Flutter 客户端；已移除 Web/后端/家庭服务器同步及饮水打卡，新增「每日状态标签」管理、「关于」页、本机 `lastBackupAt` 备份提醒与**浅色 / 深色 / 跟随系统**双主题）  
 > 技术栈：Flutter（Dart `^3.12.2`）+ 本地 SQLite（`sqflite` + `WAL` 模式）+ OpenAI 兼容多模态 API  
 > 定位：离线优先（Local-First）的个人减脂与生活日志客户端，适配 Android APK 与 iOS 无签名侧载（LiveContainer / SideStore）
 
@@ -14,7 +14,7 @@
   - 非今日视图时右侧显示「今天」快捷返回；存在离线待解析记录时显示琥珀色 `pending_ai` 计数提示。
   - 顶栏右侧内置**全局搜索**入口。
 - **跨零点与生命周期**：监听前后台生命周期，支持跨零点自动滚动日期并刷新数据；开启 PIN 锁且启用「切后台自动上锁」时，离开应用 ≥15 秒返回自动清栈并重新锁定。
-- **字体与视觉**：内置 `JetBrainsMonoDigits`（等宽数字对齐）+ `Inter` + 精简 `MiSans` 字体栈。
+- **字体与双主题视觉**：内置 `JetBrainsMonoDigits`（等宽数字对齐）+ `Inter` + 精简 `MiSans` 字体栈；支持**浅色 / 深色 / 跟随系统**三档外观主题实时切换（原地刷新组件树不丢滚动位置与二级页，联动状态栏/导航栏图标亮暗色，并针对日历选中态、趋势提示胶囊、空日期占位柱与吸顶筛选栏完成暗色对比度与重绘适配）。
 - **图片浏览**：缩略图启用 `cacheWidth / cacheHeight` 按设备 DPR 解码缓存防 OOM；点击进入基于 `PageView` + `InteractiveViewer` 的多图滑动灯箱（支持缩放与 `1 / N` 页码指示）。
 
 ---
@@ -101,7 +101,8 @@
 | 数据与恢复 | **数据备份与恢复** | 离线 `.zip` / `.json` 导出（可选是否打包 AI 配置与 Key，ZIP 编解码运行在 `Isolate.run()`）与增量合并/整库覆盖导入（`profile` / `body_tags` / `body_tag_options` 与记录同一事务提交，增量合并遇同名/同配置供应商自动追加数字后缀并保留独立 Key）。导出后记录本机 `lastBackupAt`（不随导入被覆盖），一级设置页实时显示 `尚未备份 / 今天已备份 / N 天前备份`（有记录且未备份或超 14 天时琥珀色轻提醒）；旧版含同步字段的备份自动兼容忽略。 |
 | 数据与恢复 | **回收站** | 展示软删除记录数量（`COUNT(*)`），支持单条恢复、二次确认单条彻底删除、一键清空全部回收站并自动清理无引用孤儿图片文件。 |
 | 安全与隐私 | **隐私锁与安全** | 开启/关闭/修改 4~6 位纯数字本机 PIN 锁（SHA-256 校验，不随备份导出或覆盖）；切后台 ≥15s 自动上锁开关（回前台自动清栈锁屏）；立即锁定应用。 |
-| 关于 | **关于 Delta** | 展示应用 Logo、版本号与 Build 号；支持查看当前版本及折叠展开往期版本更新日志（`v1.0.3` ~ `v1.0.0`）。 |
+| 外观与关于 | **外观主题** | BottomSheet 一键切换**跟随系统 / 浅色模式 / 深色模式**，本机 SQLite 持久化（`theme_mode`，默认跟随系统，不随备份覆盖），切换后实时生效并保持当前页面状态。 |
+| 外观与关于 | **关于 Delta** | 展示应用 Logo、版本号与 Build 号；支持查看当前版本及折叠展开往期版本更新日志（`v1.0.3` ~ `v1.0.0`）。 |
 
 ---
 
@@ -127,7 +128,7 @@ mobile/lib/
     ├── settings_page.dart            # 一级设置导航
     ├── settings/                     # personal_goal / body_tags / ai_model / data_backup /
     │                                 # trash / security / about / settings_shared
-    └── widgets/shared_widgets.dart   # 配色常量、iOS 滚轮选择器、Markdown 气泡、多图滑动灯箱
+    └── widgets/shared_widgets.dart   # 动态明暗双主题令牌、iOS 滚轮选择器、Markdown 气泡、多图滑动灯箱
 ```
 
 ---
@@ -135,4 +136,4 @@ mobile/lib/
 ## 10. 当前状态说明
 
 - **已移除功能**：轻量饮水打卡（`+250ml` / `-250ml`）与家庭服务器同步（`pullFromServer` / `pushToServer` / `SyncConfig`）已移除；仓库已精简为纯本地 `mobile/` 客户端。导入旧版备份时会自动忽略 `waterIntakeMl` 及历史同步字段。
-- **质量与测试**：`flutter analyze --no-pub` 零问题；`flutter test --no-pub` 13/13 全部通过（涵盖趋势计算、ZIP 往返与自定义标签合并、AI 补解析、并发标签串行、回收站清空、时间线交互、全局搜索与设置页流程）。
+- **质量与测试**：`flutter analyze --no-pub` 零问题；`flutter test --no-pub` 14/14 全部通过（涵盖趋势计算、ZIP 往返与自定义标签合并、AI 补解析、并发标签串行、回收站清空、旧备份兼容忽略、`lastBackupAt`、`外观主题` 切换持久化、时间线交互、全局搜索与设置页流程）。

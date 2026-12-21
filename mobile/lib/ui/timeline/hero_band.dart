@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../data/solar_terms.dart';
 import '../../models/delta_models.dart';
 import '../widgets/shared_widgets.dart';
 import 'timeline_models.dart';
+import 'weather_sheet.dart';
 
 class RouteMicroStrip extends StatelessWidget {
   final DayRollup rollup;
@@ -20,7 +22,7 @@ class RouteMicroStrip extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 0, 14, 0),
       decoration: BoxDecoration(
         color: kSurface.withValues(alpha: 0.65),
-        border: const Border(bottom: BorderSide(color: kHairline)),
+        border: Border(bottom: BorderSide(color: kHairline)),
       ),
       child: Row(
         children: [
@@ -28,10 +30,10 @@ class RouteMicroStrip extends StatelessWidget {
             Container(
               width: 6,
               height: 6,
-              decoration: const BoxDecoration(color: kInk, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: kInk, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
               child: Text(
                 '当前正在查看全部历史日期记录',
                 maxLines: 1,
@@ -51,7 +53,7 @@ class RouteMicroStrip extends StatelessWidget {
                 rollup.workoutEntry!.summary,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
                   color: kInk,
@@ -61,7 +63,7 @@ class RouteMicroStrip extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               formatWorkoutMetaText(rollup.workoutEntry!, rollup.burnKcal),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 color: kMuted,
                 fontFeatures: kTabularFigures,
@@ -71,10 +73,10 @@ class RouteMicroStrip extends StatelessWidget {
             Container(
               width: 6,
               height: 6,
-              decoration: const BoxDecoration(color: kHairline, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: kHairline, shape: BoxShape.circle),
             ),
             const SizedBox(width: 8),
-            const Expanded(
+            Expanded(
               child: Text(
                 '当日暂无运动轨迹记录',
                 maxLines: 1,
@@ -99,6 +101,8 @@ class HeroBand extends StatelessWidget {
   final List<String> dayTags;
   final List<String> tagOptions;
   final ValueChanged<String> onToggleTag;
+  final DailyWeather? weather;
+  final VoidCallback? onTapWeather;
 
   const HeroBand({
     super.key,
@@ -111,6 +115,8 @@ class HeroBand extends StatelessWidget {
     required this.dayTags,
     this.tagOptions = kBodyStateTags,
     required this.onToggleTag,
+    this.weather,
+    this.onTapWeather,
   });
 
   @override
@@ -121,10 +127,11 @@ class HeroBand extends StatelessWidget {
     final denom = effBudget > 0 ? effBudget : 1900;
     final intakePct = (rollup.intakeKcal / denom).clamp(0.0, 0.85);
     final burnPct = (rollup.burnKcal / denom).clamp(0.0, (1.0 - intakePct).clamp(0.0, 1.0));
+    final solarTerm = getSolarTermForIsoDate(activeDateKey);
 
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: kCanvas,
         border: Border(bottom: BorderSide(color: kHairline)),
       ),
@@ -143,15 +150,67 @@ class HeroBand extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          activeDateKey == today
-                              ? '今日剩余 kcal'
-                              : '${activeDateKey.substring(5)} 剩余 kcal',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: kMuted,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                activeDateKey == today
+                                    ? '今日剩余 kcal'
+                                    : '${activeDateKey.substring(5)} 剩余 kcal',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: kMuted,
+                                ),
+                              ),
+                            ),
+                            if (weather != null || solarTerm != null) ...[
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onTap: weather != null ? onTapWeather : null,
+                                behavior: HitTestBehavior.opaque,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 1),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (weather != null) ...[
+                                        Icon(
+                                          weatherIconFor(weather!.condition, weather!.label),
+                                          size: 13,
+                                          color: kMuted,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          weather!.displayText,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w400,
+                                            color: kMuted,
+                                            fontFeatures: kTabularFigures,
+                                          ),
+                                        ),
+                                      ],
+                                      if (solarTerm != null) ...[
+                                        if (weather != null)
+                                          Text(' · ', style: TextStyle(fontSize: 12, color: kMuted)),
+                                        Text(
+                                          solarTerm.name,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w400,
+                                            color: kMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -174,7 +233,7 @@ class HeroBand extends StatelessWidget {
                             children: [
                               Text.rich(
                                 TextSpan(
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: kSub,
                                     fontFeatures: kTabularFigures,
@@ -183,19 +242,19 @@ class HeroBand extends StatelessWidget {
                                     const TextSpan(text: '摄入 '),
                                     TextSpan(
                                       text: '${rollup.intakeKcal}',
-                                      style: const TextStyle(fontWeight: FontWeight.w600, color: kInk),
+                                      style: TextStyle(fontWeight: FontWeight.w600, color: kInk),
                                     ),
                                     TextSpan(text: ' / $effBudget'),
                                   ],
                                 ),
                               ),
-                              const Padding(
+                              Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 6),
                                 child: Text('|', style: TextStyle(fontSize: 12, color: kHairline)),
                               ),
                               Text.rich(
                                 TextSpan(
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: kSub,
                                     fontFeatures: kTabularFigures,
@@ -204,7 +263,7 @@ class HeroBand extends StatelessWidget {
                                     const TextSpan(text: '运动 '),
                                     TextSpan(
                                       text: '+${rollup.burnKcal}',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontWeight: FontWeight.w600,
                                         color: kCobaltAccent,
                                       ),
@@ -238,7 +297,7 @@ class HeroBand extends StatelessWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text(
+                            Text(
                               '空腹体重',
                               style: TextStyle(
                                 fontSize: 12,
@@ -271,7 +330,7 @@ class HeroBand extends StatelessWidget {
                             children: [
                               Text(
                                 displayWeight != null ? displayWeight!.toStringAsFixed(1) : '--.-',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 34,
                                   height: 1.0,
                                   fontWeight: FontWeight.w700,
@@ -281,7 +340,7 @@ class HeroBand extends StatelessWidget {
                                 ),
                               ),
                               const SizedBox(width: 4),
-                              const Text(
+                              Text(
                                 '斤',
                                 style: TextStyle(
                                   fontSize: 14,
@@ -295,7 +354,7 @@ class HeroBand extends StatelessWidget {
                         const SizedBox(height: 10),
                         Text(
                           '目标 ${profile.targetWeightJin.toStringAsFixed(1)} 斤',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             color: kMuted,
                             fontFeatures: kTabularFigures,
@@ -357,7 +416,7 @@ class HeroBand extends StatelessWidget {
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.only(top: 10),
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               border: Border(top: BorderSide(color: kHairline, width: 0.7)),
             ),
             child: Builder(
@@ -369,7 +428,7 @@ class HeroBand extends StatelessWidget {
                 ];
                 return Row(
                   children: [
-                    const Text('状态', style: TextStyle(fontSize: 12, color: kMuted)),
+                    Text('状态', style: TextStyle(fontSize: 12, color: kMuted)),
                     const SizedBox(width: 10),
                     Expanded(
                       child: SingleChildScrollView(
@@ -420,7 +479,7 @@ class HeroBand extends StatelessWidget {
             fontSize: 12,
             height: 1.15,
             fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-            color: active ? Colors.white : kSub,
+            color: active ? kOnInk : kSub,
           ),
         ),
       ),

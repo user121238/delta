@@ -6,6 +6,7 @@ import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
+import 'settings/food_calibration_page.dart';
 import 'widgets/shared_widgets.dart';
 
 class EntryDetailPage extends StatefulWidget {
@@ -220,6 +221,41 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     }
   }
 
+  Future<void> _calibrateMealItem(MealItem item) async {
+    final res = await showCalibrateFoodSheet(
+      context: context,
+      db: widget.db,
+      prefillName: item.name,
+      prefillPortion: (item.amount != null && item.amount!.trim().isNotEmpty)
+          ? item.amount!.trim()
+          : '1份',
+      prefillKcal: item.kcal.toDouble(),
+    );
+    if (res == null || !mounted) return;
+    showAppToast(
+      context,
+      res.updatedExisting ? '已更新校准基准「${res.saved.name}」' : '已加入食物热量校准库',
+    );
+  }
+
+  Future<void> _calibrateWholeMeal() async {
+    final res = await showCalibrateFoodSheet(
+      context: context,
+      db: widget.db,
+      prefillName: _entry.summary,
+      prefillPortion: '单人份',
+      prefillKcal: _entry.kcal.toDouble(),
+      prefillProtein: _entry.proteinG,
+      prefillCarbs: _entry.carbsG,
+      prefillFat: _entry.fatG,
+    );
+    if (res == null || !mounted) return;
+    showAppToast(
+      context,
+      res.updatedExisting ? '已更新校准基准「${res.saved.name}」' : '已加入食物热量校准库',
+    );
+  }
+
   Future<void> _editOrAddMealItem({int? index}) async {
     final existing = index != null ? _editMealItems[index] : null;
     final result = await showModalBottomSheet<MealItem>(
@@ -328,7 +364,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     });
     try {
       final aiConfig = await widget.db.getAiConfig();
-      final snap = await widget.db.buildDynamicContextSnapshot(localTodayIso());
+      final snap = await widget.db.buildDynamicContextSnapshot(
+        localTodayIso(),
+        queryHint: '${_entry.summary} ${_rawCtrl.text}',
+      );
       final imgs = await widget.media.loadAsDataUrls(_editMediaUrls);
       for (final f in _newPickedFiles) {
         final du = await widget.media.fileToDataUrl(f);
@@ -446,17 +485,17 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     _editing = false;
                     _resetEditStateFromEntry();
                   }),
-          child: const Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
+          child: Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
         ),
         centerTitle: true,
-        title: const Text(
+        title: Text(
           '编辑记录',
           style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
         ),
         actions: [
           TextButton(
             onPressed: _busy ? null : _saveEdits,
-            child: const Text(
+            child: Text(
               '保存',
               style: TextStyle(
                 fontSize: 15.5,
@@ -466,7 +505,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             ),
           ),
         ],
-        bottom: const PreferredSize(
+        bottom: PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, color: kHairline),
         ),
@@ -481,21 +520,21 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       leading: IconButton(
         tooltip: '返回',
         onPressed: () => Navigator.of(context).pop(),
-        icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: kInk),
+        icon: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: kInk),
       ),
       title: Text(
         _titleForKind(_entry.kind),
-        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
+        style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
       ),
       actions: [
         IconButton(
           tooltip: '再记一次',
           onPressed: _busy ? null : _duplicateToToday,
-          icon: const Icon(Icons.copy_outlined, size: 19, color: kSub),
+          icon: Icon(Icons.copy_outlined, size: 19, color: kSub),
         ),
         TextButton(
           onPressed: () => setState(() => _editing = true),
-          child: const Text(
+          child: Text(
             '编辑',
             style: TextStyle(
               fontSize: 15.5,
@@ -505,7 +544,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
         ),
       ],
-      bottom: const PreferredSize(
+      bottom: PreferredSize(
         preferredSize: Size.fromHeight(1),
         child: Divider(height: 1, color: kHairline),
       ),
@@ -579,7 +618,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   const SizedBox(width: 7),
                   Text(
                     '${_entry.occurredDate} · $timeStr',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       color: kMuted,
                       fontFeatures: kTabularFigures,
@@ -587,19 +626,19 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   ),
                   const Spacer(),
                   if (_entry.status == EntryStatuses.draft)
-                    _pill('草稿', const Color(0xFFFEF3C7), const Color(0xFF92400E))
+                    _pill('草稿', kDraftBg, kDraftFg)
                   else if (_entry.isHalved)
                     _pill('÷2 折算', kSurface, kSub),
                   if (_entry.isHighSodium) ...[
                     const SizedBox(width: 6),
-                    _pill('高钠', const Color(0xFFFFF1F2), kDanger),
+                    _pill('高钠', kHighSodiumBg, kDanger),
                   ],
                 ],
               ),
               const SizedBox(height: 10),
               Text(
                 _entry.summary,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 19,
                   fontWeight: FontWeight.w600,
                   height: 1.3,
@@ -626,7 +665,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     const SizedBox(width: 6),
                     Text(
                       metricUnit,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w500,
                         color: kSub,
@@ -678,7 +717,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (totalMacros > 0) ...[
-                  const Text(
+                  Text(
                     '三大营养素与占比',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
                   ),
@@ -720,17 +759,40 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 if (_entry.mealItems.isNotEmpty) ...[
                   if (totalMacros > 0) ...[
                     const SizedBox(height: 14),
-                    const Divider(height: 1, color: kHairline),
+                    Divider(height: 1, color: kHairline),
                     const SizedBox(height: 12),
                   ],
-                  const Text(
-                    '食物明细',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+                  Row(
+                    children: [
+                      Text(
+                        '食物明细',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+                      ),
+                      const Spacer(),
+                      InkWell(
+                        onTap: () => _calibrateWholeMeal(),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.bookmark_add_outlined, size: 14, color: kSub),
+                              const SizedBox(width: 4),
+                              Text(
+                                '存整餐为校准',
+                                style: TextStyle(fontSize: 12, color: kSub),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 8),
                   for (final item in _entry.mealItems)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         children: [
                           Expanded(
@@ -738,21 +800,53 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                               item.amount != null && item.amount!.isNotEmpty
                                   ? '${item.name} · ${item.amount}'
                                   : item.name,
-                              style: const TextStyle(fontSize: 14, color: kInk),
+                              style: TextStyle(fontSize: 14, color: kInk),
                             ),
                           ),
                           Text(
                             '${item.kcal} kcal',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                               color: kSub,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            onPressed: () => _calibrateMealItem(item),
+                            tooltip: '存为校准',
+                            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+                            padding: EdgeInsets.zero,
+                            icon: Icon(Icons.bookmark_add_outlined, size: 16.5, color: kMuted),
+                          ),
                         ],
                       ),
                     ),
+                ] else if (_entry.kcal > 0) ...[
+                  if (totalMacros > 0) ...[
+                    const SizedBox(height: 12),
+                    Divider(height: 1, color: kHairline),
+                    const SizedBox(height: 8),
+                  ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: InkWell(
+                      onTap: () => _calibrateWholeMeal(),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.bookmark_add_outlined, size: 15, color: kSub),
+                            const SizedBox(width: 4),
+                            Text('存整餐为校准', style: TextStyle(fontSize: 12, color: kSub)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -812,7 +906,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               children: [
                 Text(
                   '关联图片 (${_entry.mediaUrls.length})',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -846,7 +940,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'AI 点评与洞察',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
                 ),
@@ -875,7 +969,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     child: Row(
                       children: [
-                        const Text(
+                        Text(
                           '原始录入留档',
                           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: kSub),
                         ),
@@ -883,7 +977,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                         AnimatedRotation(
                           turns: _rawExpanded ? 0.5 : 0.0,
                           duration: const Duration(milliseconds: 180),
-                          child: const Icon(
+                          child: Icon(
                             Icons.keyboard_arrow_down_rounded,
                             size: 18,
                             color: kMuted,
@@ -894,12 +988,18 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   ),
                 ),
                 if (_rawExpanded) ...[
-                  const Divider(height: 1, indent: 16, color: kHairline),
+                  Divider(height: 1, indent: 16, color: kHairline),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
                     child: Text(
                       _entry.rawText.trim(),
-                      style: const TextStyle(fontSize: 14, height: 1.5, color: kSub),
+                      style: TextStyle(
+                        fontFamily: kProseFontFamily,
+                        fontFamilyFallback: kProseFontFallback,
+                        fontSize: 14,
+                        height: 1.55,
+                        color: kSub,
+                      ),
                     ),
                   ),
                 ],
@@ -934,10 +1034,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           child: Column(
             children: [
               ListTile(
-                title: const Text('记录日期', style: TextStyle(fontSize: 15, color: kInk)),
+                title: Text('记录日期', style: TextStyle(fontSize: 15, color: kInk)),
                 trailing: Text(
                   _editDate,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                     color: kCobaltAccent,
@@ -962,12 +1062,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   }
                 },
               ),
-              const Divider(height: 1, indent: 16, color: kHairline),
+              Divider(height: 1, indent: 16, color: kHairline),
               ListTile(
-                title: const Text('记录时间', style: TextStyle(fontSize: 15, color: kInk)),
+                title: Text('记录时间', style: TextStyle(fontSize: 15, color: kInk)),
                 trailing: Text(
                   _editTime,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                     color: kCobaltAccent,
@@ -1011,11 +1111,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     EntryKinds.workout => '活动消耗',
                     _ => '餐食热量',
                   },
-                  style: const TextStyle(fontSize: 15, color: kInk),
+                  style: TextStyle(fontSize: 15, color: kInk),
                 ),
                 trailing: Text(
                   primaryText,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: kInk,
@@ -1025,33 +1125,33 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 onTap: _pickPrimaryMetric,
               ),
               if (_entry.kind == EntryKinds.meal) ...[
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 _macroEditTile(
                   label: '蛋白质',
                   value: _editProtein,
                   maxWhole: 250,
                   onChanged: (v) => setState(() => _editProtein = v),
                 ),
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 _macroEditTile(
                   label: '碳水化合物',
                   value: _editCarbs,
                   maxWhole: 400,
                   onChanged: (v) => setState(() => _editCarbs = v),
                 ),
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 _macroEditTile(
                   label: '脂肪',
                   value: _editFat,
                   maxWhole: 200,
                   onChanged: (v) => setState(() => _editFat = v),
                 ),
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text('偏咸 / 高钠餐食', style: TextStyle(fontSize: 15, color: kInk)),
                       ),
                       CupertinoSwitch(
@@ -1063,9 +1163,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   ),
                 ),
               ] else if (_entry.kind == EntryKinds.workout) ...[
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 ListTile(
-                  title: const Text('运动距离', style: TextStyle(fontSize: 15, color: kInk)),
+                  title: Text('运动距离', style: TextStyle(fontSize: 15, color: kInk)),
                   trailing: Text(
                     _editDistanceKm != null && _editDistanceKm! > 0
                         ? '${_editDistanceKm!.toStringAsFixed(1)} km'
@@ -1092,9 +1192,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     }
                   },
                 ),
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 ListTile(
-                  title: const Text('运动时长', style: TextStyle(fontSize: 15, color: kInk)),
+                  title: Text('运动时长', style: TextStyle(fontSize: 15, color: kInk)),
                   trailing: Text(
                     _editDurationMin != null && _editDurationMin! > 0
                         ? '$_editDurationMin 分钟'
@@ -1122,9 +1222,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     }
                   },
                 ),
-                const Divider(height: 1, indent: 16, color: kHairline),
+                Divider(height: 1, indent: 16, color: kHairline),
                 ListTile(
-                  title: const Text('平均心率', style: TextStyle(fontSize: 15, color: kInk)),
+                  title: Text('平均心率', style: TextStyle(fontSize: 15, color: kInk)),
                   trailing: Text(
                     _editAvgHr != null && _editAvgHr! > 0 ? '$_editAvgHr BPM' : '未记录',
                     style: TextStyle(
@@ -1171,7 +1271,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   children: [
                     Text(
                       '食物明细 (${_editMealItems.length})',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
                     ),
                     const Spacer(),
                     TextButton.icon(
@@ -1187,7 +1287,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   ],
                 ),
                 if (_editMealItems.isEmpty)
-                  const Padding(
+                  Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
                     child: Text(
                       '暂无单品明细，可点击右上角「添加明细」拆分食物热量',
@@ -1196,7 +1296,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   )
                 else ...[
                   for (var i = 0; i < _editMealItems.length; i++) ...[
-                    if (i > 0) const Divider(height: 1, color: kHairline),
+                    if (i > 0) Divider(height: 1, color: kHairline),
                     InkWell(
                       onTap: () => _editOrAddMealItem(index: i),
                       child: Padding(
@@ -1209,12 +1309,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                                         _editMealItems[i].amount!.isNotEmpty
                                     ? '${_editMealItems[i].name} · ${_editMealItems[i].amount}'
                                     : _editMealItems[i].name,
-                                style: const TextStyle(fontSize: 14, color: kInk),
+                                style: TextStyle(fontSize: 14, color: kInk),
                               ),
                             ),
                             Text(
                               '${_editMealItems[i].kcal} kcal',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w600,
                                 color: kSub,
@@ -1225,7 +1325,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                             InkWell(
                               onTap: () => setState(() => _editMealItems.removeAt(i)),
                               borderRadius: BorderRadius.circular(999),
-                              child: const Padding(
+                              child: Padding(
                                 padding: EdgeInsets.all(4),
                                 child: Icon(Icons.close_rounded, size: 16, color: kMuted),
                               ),
@@ -1276,7 +1376,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 children: [
                   Text(
                     '关联图片 ($totalPhotoCount/9)',
-                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
                   ),
                   const Spacer(),
                   if (totalPhotoCount < 9) ...[
@@ -1304,7 +1404,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 ],
               ),
               if (totalPhotoCount == 0)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.only(top: 6),
                   child: Text('暂无图片，可拍照或从相册补传', style: TextStyle(fontSize: 12.5, color: kMuted)),
                 )
@@ -1358,11 +1458,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('标题摘要', style: TextStyle(fontSize: 12, color: kMuted)),
+              Text('标题摘要', style: TextStyle(fontSize: 12, color: kMuted)),
               const SizedBox(height: 6),
               TextField(
                 controller: _summaryCtrl,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: kInk),
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: kInk),
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
@@ -1375,12 +1475,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('原始录入留档', style: TextStyle(fontSize: 12, color: kMuted)),
+              Text('原始录入留档', style: TextStyle(fontSize: 12, color: kMuted)),
               const SizedBox(height: 6),
               TextField(
                 controller: _rawCtrl,
                 maxLines: 3,
-                style: const TextStyle(fontSize: 15, height: 1.45, color: kInk),
+                style: TextStyle(fontSize: 15, height: 1.45, color: kInk),
                 decoration: InputDecoration(
                   isDense: true,
                   filled: true,
@@ -1393,18 +1493,18 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('AI 重新估算（可选）', style: TextStyle(fontSize: 12, color: kMuted)),
+              Text('AI 重新估算（可选）', style: TextStyle(fontSize: 12, color: kMuted)),
               const SizedBox(height: 6),
               Row(
                 children: [
                   Expanded(
                     child: TextField(
                       controller: _hintCtrl,
-                      style: const TextStyle(fontSize: 13.5, color: kInk),
+                      style: TextStyle(fontSize: 13.5, color: kInk),
                       decoration: InputDecoration(
                         isDense: true,
                         hintText: '补充说明，如：米饭只吃一半',
-                        hintStyle: const TextStyle(fontSize: 12.5, color: kMuted),
+                        hintStyle: TextStyle(fontSize: 12.5, color: kMuted),
                         filled: true,
                         fillColor: kSurface,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -1420,12 +1520,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                     onPressed: _recalcBusy ? null : _recalculateWithAi,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: kInk,
-                      side: const BorderSide(color: kHairline),
+                      side: BorderSide(color: kHairline),
                       minimumSize: const Size(78, 40),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     child: _recalcBusy
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 14,
                             height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2, color: kInk),
@@ -1466,7 +1566,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   shape: BoxShape.circle,
                   border: Border.all(color: kCanvas, width: 1.5),
                 ),
-                child: const Icon(Icons.close_rounded, size: 12, color: Colors.white),
+                child: Icon(Icons.close_rounded, size: 12, color: kOnInk),
               ),
             ),
           ),
@@ -1482,10 +1582,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     required ValueChanged<double> onChanged,
   }) {
     return ListTile(
-      title: Text(label, style: const TextStyle(fontSize: 15, color: kInk)),
+      title: Text(label, style: TextStyle(fontSize: 15, color: kInk)),
       trailing: Text(
         '${value.toStringAsFixed(1)} g',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w600,
           color: kInk,
@@ -1529,13 +1629,13 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             children: [
               Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
               const SizedBox(width: 5),
-              Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+              Text(label, style: TextStyle(fontSize: 12, color: kMuted)),
             ],
           ),
           const SizedBox(height: 4),
           Text(
             '${grams.toStringAsFixed(1)} g',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
               color: kInk,
@@ -1545,7 +1645,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           const SizedBox(height: 1),
           Text(
             '占 $pct%',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11,
               color: kMuted,
               fontFeatures: kTabularFigures,
@@ -1561,11 +1661,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label, style: const TextStyle(fontSize: 11.5, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 11.5, color: kMuted)),
         const SizedBox(height: 2),
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14.5,
             fontWeight: FontWeight.w600,
             color: kInk,
@@ -1645,13 +1745,13 @@ class _MealItemEditSheetState extends State<_MealItemEditSheet> {
           const SizedBox(height: 14),
           Text(
             widget.existing == null ? '添加食物明细' : '编辑食物明细',
-            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
           ),
           const SizedBox(height: 14),
           TextField(
             controller: _nameCtrl,
             autofocus: true,
-            style: const TextStyle(fontSize: 15, color: kInk),
+            style: TextStyle(fontSize: 15, color: kInk),
             decoration: InputDecoration(
               labelText: '食物名称',
               hintText: '例如：烤鸡腿 / 米饭',
@@ -1669,7 +1769,7 @@ class _MealItemEditSheetState extends State<_MealItemEditSheet> {
               Expanded(
                 child: TextField(
                   controller: _amountCtrl,
-                  style: const TextStyle(fontSize: 15, color: kInk),
+                  style: TextStyle(fontSize: 15, color: kInk),
                   decoration: InputDecoration(
                     labelText: '分量（可选）',
                     hintText: '例如：1个 / 150g',
@@ -1687,7 +1787,7 @@ class _MealItemEditSheetState extends State<_MealItemEditSheet> {
                 child: TextField(
                   controller: _kcalCtrl,
                   keyboardType: TextInputType.number,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: kInk,

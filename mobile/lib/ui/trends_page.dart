@@ -67,6 +67,17 @@ class _TrendsPageState extends State<TrendsPage> {
         : (_selectedWeightIdx ?? (weightPoints.length - 1))
             .clamp(0, weightPoints.length - 1);
     final activeWeight = weightIdx == null ? null : weightPoints[weightIdx];
+    final prevWeight = (weightIdx != null && weightIdx > 0)
+        ? weightPoints[weightIdx - 1]
+        : null;
+    final weightDelta = (activeWeight != null && prevWeight != null)
+        ? double.parse((activeWeight.weightJin - prevWeight.weightJin).toStringAsFixed(1))
+        : null;
+    final weightDeltaStr = weightDelta == null
+        ? ''
+        : ' (${weightDelta == 0 ? '±0.0' : '${weightDelta < 0 ? '↓' : '↑'}${weightDelta.abs().toStringAsFixed(1)}'})';
+    final bonusPct = (effectiveProfile.exerciseBonusRatio * 100).round();
+    final todayShort = today.date.length >= 10 ? today.date.substring(5) : today.date;
 
     final activeDay = calorieDays.isEmpty
         ? null
@@ -85,13 +96,45 @@ class _TrendsPageState extends State<TrendsPage> {
     final bool goalReached = diffFromTarget != null && diffFromTarget <= 0;
     final weekly = widget.trends.weeklySummary;
 
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+    return Column(
       children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+          decoration: BoxDecoration(
+            color: kCanvas,
+            border: Border(bottom: BorderSide(color: kHairline)),
+          ),
+          child: Row(
+            children: [
+              Text(
+                '趋势',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: kInk,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                todayShort,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: kMuted,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 40),
+            children: [
         // 1. 今日能量账本
         Container(
           padding: const EdgeInsets.fromLTRB(18, 16, 18, 20),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: kCanvas,
             border: Border(bottom: BorderSide(color: kHairline)),
           ),
@@ -101,13 +144,13 @@ class _TrendsPageState extends State<TrendsPage> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
+                  Text(
                     '今日能量账本',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
                   ),
                   Text(
                     today.date,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: kMuted,
                       fontFeatures: kTabularFigures,
@@ -156,7 +199,16 @@ class _TrendsPageState extends State<TrendsPage> {
                   ],
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              Text(
+                '今日预算 ${formatCommaInt(today.budgetKcal)} kcal（基础 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} + 运动 $bonusPct% 加成）',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: kMuted,
+                  fontFeatures: kTabularFigures,
+                ),
+              ),
+              const SizedBox(height: 16),
 
               _macroBar(
                 label: '蛋白质',
@@ -185,12 +237,12 @@ class _TrendsPageState extends State<TrendsPage> {
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFFFFBEB),
+                    color: kAmberSoftBg,
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Text(
+                  child: Text(
                     '今日含高钠餐食，明早称重若微涨多为储水，注意多喝温水。',
-                    style: TextStyle(fontSize: 12.5, color: Color(0xFF92400E)),
+                    style: TextStyle(fontSize: 12.5, color: kDraftFg),
                   ),
                 ),
               ],
@@ -201,7 +253,7 @@ class _TrendsPageState extends State<TrendsPage> {
         // 2. 体重趋势 (7-Day Moving Average Hero + Range Selector + Pace/ETA)
         Container(
           padding: const EdgeInsets.fromLTRB(18, 20, 18, 20),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: kCanvas,
             border: Border(bottom: BorderSide(color: kHairline)),
           ),
@@ -213,7 +265,7 @@ class _TrendsPageState extends State<TrendsPage> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -221,11 +273,8 @@ class _TrendsPageState extends State<TrendsPage> {
                           '体重趋势',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
                         ),
-                        SizedBox(height: 3),
-                        Text(
-                          '粗线为 7 日均线 · 圆点为晨重',
-                          style: TextStyle(fontSize: 13, color: kMuted),
-                        ),
+                        const SizedBox(height: 5),
+                        _buildChartLegend(),
                       ],
                     ),
                   ),
@@ -257,7 +306,7 @@ class _TrendsPageState extends State<TrendsPage> {
                       const SizedBox(height: 4),
                       Text(
                         '目标 ${widget.targetWeightJin.toStringAsFixed(1)} 斤',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: kMuted,
                           fontFeatures: kTabularFigures,
@@ -284,7 +333,7 @@ class _TrendsPageState extends State<TrendsPage> {
                     color: kSurface,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const Text(
+                  child: Text(
                     '暂无确认的体重记录，点底部「+ 记一笔」记录晨重',
                     style: TextStyle(fontSize: 13, color: kMuted),
                   ),
@@ -301,16 +350,17 @@ class _TrendsPageState extends State<TrendsPage> {
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                           decoration: BoxDecoration(
-                            color: kInk,
-                            borderRadius: BorderRadius.circular(6),
+                            color: kTooltipBg,
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(color: kTooltipBorder),
                           ),
                           child: Text(
-                            '${activeWeight.date.substring(5)} · 晨重 ${activeWeight.weightJin.toStringAsFixed(1)}'
+                            '${activeWeight.date.substring(5)} · 晨重 ${activeWeight.weightJin.toStringAsFixed(1)}$weightDeltaStr'
                             '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${activeWeight.movingAvg7Jin!.toStringAsFixed(2)}' : ''}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              color: Colors.white,
+                              color: kInk,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
@@ -325,7 +375,7 @@ class _TrendsPageState extends State<TrendsPage> {
                             ),
                             child: Text(
                               tag,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w500,
                                 color: kSub,
@@ -355,12 +405,13 @@ class _TrendsPageState extends State<TrendsPage> {
                     },
                     child: SizedBox(
                       width: double.infinity,
-                      height: 148,
+                      height: 164,
                       child: CustomPaint(
                         painter: _WeightChartPainter(
                           points: weightPoints,
                           targetWeightJin: widget.targetWeightJin,
                           selectedIdx: weightIdx!,
+                          isDark: isDeltaDarkMode,
                         ),
                       ),
                     ),
@@ -372,7 +423,7 @@ class _TrendsPageState extends State<TrendsPage> {
                   children: [
                     Text(
                       weightPoints.first.date.substring(5),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: kMuted,
                         fontFeatures: kTabularFigures,
@@ -381,7 +432,7 @@ class _TrendsPageState extends State<TrendsPage> {
                     if (weightPoints.length >= 3)
                       Text(
                         weightPoints[weightPoints.length ~/ 2].date.substring(5),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: kMuted,
                           fontFeatures: kTabularFigures,
@@ -389,7 +440,7 @@ class _TrendsPageState extends State<TrendsPage> {
                       ),
                     Text(
                       weightPoints.last.date.substring(5),
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: kMuted,
                         fontFeatures: kTabularFigures,
@@ -404,7 +455,7 @@ class _TrendsPageState extends State<TrendsPage> {
 
         // 3. 近 14 日热量节奏
         Container(
-          padding: const EdgeInsets.fromLTRB(18, 20, 18, 16),
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 24),
           color: kCanvas,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -416,14 +467,14 @@ class _TrendsPageState extends State<TrendsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
+                        Text(
                           '近 14 日热量节奏',
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           '深柱摄入 · 蓝柱运动 · 虚线 ${widget.dailyBudgetKcal} · 折算 ${(effectiveProfile.exerciseBonusRatio * 100).round()}%',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12.5,
                             color: kMuted,
                             fontFeatures: kTabularFigures,
@@ -437,7 +488,7 @@ class _TrendsPageState extends State<TrendsPage> {
                       padding: const EdgeInsets.only(top: 2),
                       child: Text.rich(
                         TextSpan(
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             color: kSub,
                             fontFeatures: kTabularFigures,
@@ -446,12 +497,12 @@ class _TrendsPageState extends State<TrendsPage> {
                             TextSpan(text: '${activeDay.date.substring(5)} · '),
                             TextSpan(
                               text: '${activeDay.intakeKcal}',
-                              style: const TextStyle(fontWeight: FontWeight.w700, color: kInk),
+                              style: TextStyle(fontWeight: FontWeight.w700, color: kInk),
                             ),
                             const TextSpan(text: ' / '),
                             TextSpan(
                               text: '${activeDay.workoutKcal}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontWeight: FontWeight.w700,
                                 color: kCobaltAccent,
                               ),
@@ -470,6 +521,62 @@ class _TrendsPageState extends State<TrendsPage> {
               ),
             ],
           ),
+        ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChartLegend() {
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6.5,
+              height: 6.5,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: kCanvas,
+                border: Border.all(color: kMuted, width: 1.4),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text('晨重', style: TextStyle(fontSize: 12, color: kMuted)),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 12,
+              height: 2.2,
+              decoration: BoxDecoration(
+                color: kInk,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text('7日均线', style: TextStyle(fontSize: 12, color: kMuted)),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 12,
+              height: 2,
+              child: CustomPaint(painter: _HorizontalDashPainter(color: kEmeraldAccent)),
+            ),
+            const SizedBox(width: 4),
+            Text('目标', style: TextStyle(fontSize: 12, color: kMuted)),
+          ],
         ),
       ],
     );
@@ -548,9 +655,9 @@ class _TrendsPageState extends State<TrendsPage> {
             borderRadius: BorderRadius.circular(6),
           ),
           child: Text(
-            '变化速率 $arrow${rate.abs().toStringAsFixed(2)} 斤/周',
+            '拟合速率 $arrow${rate.abs().toStringAsFixed(2)} 斤/周',
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: rateColor,
               fontFeatures: kTabularFigures,
@@ -561,7 +668,7 @@ class _TrendsPageState extends State<TrendsPage> {
           const SizedBox(width: 8),
           Text(
             '按当前节奏预计 $etaShort 达标',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: kSub,
               fontFeatures: kTabularFigures,
@@ -605,7 +712,7 @@ class _TrendsPageState extends State<TrendsPage> {
           Container(width: 1, height: 14, color: kHairline),
           Expanded(
             child: _summaryCell(
-              label: '7日均重',
+              label: '7日均重差',
               value: maText,
               valueColor: maColor,
             ),
@@ -625,7 +732,7 @@ class _TrendsPageState extends State<TrendsPage> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+          Text(label, style: TextStyle(fontSize: 12, color: kMuted)),
           const SizedBox(width: 5),
           Text(
             value,
@@ -649,7 +756,7 @@ class _TrendsPageState extends State<TrendsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 12, color: kMuted)),
         const SizedBox(height: 5),
         Text(
           value,
@@ -662,7 +769,7 @@ class _TrendsPageState extends State<TrendsPage> {
           ),
         ),
         const SizedBox(height: 3),
-        const Text(
+        Text(
           'kcal',
           style: TextStyle(fontSize: 12, color: kMuted, fontFeatures: kTabularFigures),
         ),
@@ -682,18 +789,18 @@ class _TrendsPageState extends State<TrendsPage> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kSub)),
+            Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kSub)),
             Text.rich(
               TextSpan(
                 style: const TextStyle(fontSize: 13, fontFeatures: kTabularFigures),
                 children: [
                   TextSpan(
                     text: grams.toStringAsFixed(1),
-                    style: const TextStyle(fontWeight: FontWeight.w600, color: kInk),
+                    style: TextStyle(fontWeight: FontWeight.w600, color: kInk),
                   ),
                   TextSpan(
                     text: ' / ${goalGrams.toInt()}g',
-                    style: const TextStyle(color: kMuted),
+                    style: TextStyle(color: kMuted),
                   ),
                 ],
               ),
@@ -750,7 +857,7 @@ class _TrendsPageState extends State<TrendsPage> {
             top: budgetTopOffset,
             child: CustomPaint(
               size: const Size(double.infinity, 1),
-              painter: _HorizontalDashPainter(color: const Color(0xFFD1D5DB)),
+              painter: _HorizontalDashPainter(color: kChartMuted),
             ),
           ),
           Row(
@@ -790,7 +897,7 @@ class _TrendsPageState extends State<TrendsPage> {
                                 width: 11,
                                 height: 14,
                                 decoration: BoxDecoration(
-                                  color: kBackdrop,
+                                  color: kChartMuted.withValues(alpha: 0.55),
                                   borderRadius: BorderRadius.circular(2.5),
                                 ),
                               )
@@ -876,28 +983,53 @@ class _WeightChartPainter extends CustomPainter {
   final List<WeightPoint> points;
   final double targetWeightJin;
   final int selectedIdx;
+  final bool isDark;
 
   _WeightChartPainter({
     required this.points,
     required this.targetWeightJin,
     required this.selectedIdx,
+    this.isDark = false,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    const padL = 36.0;
+    const padL = 38.0;
     const padR = 12.0;
-    const padT = 10.0;
-    const padB = 10.0;
+    const padT = 14.0;
+    const padB = 18.0;
 
     final vals = <double>[
       targetWeightJin,
       ...points.map((p) => p.weightJin),
       ...points.where((p) => p.movingAvg7Jin != null).map((p) => p.movingAvg7Jin!),
     ];
-    final minVal = (vals.reduce(min) - 0.6).floorToDouble();
-    final maxVal = (vals.reduce(max) + 0.6).ceilToDouble();
-    final span = max(1.0, maxVal - minVal);
+    final rawMin = vals.reduce(min);
+    final rawMax = vals.reduce(max);
+    final rawRange = max(1.0, rawMax - rawMin);
+
+    // Choose a clean equidistant step producing 4-5 evenly spaced Y-axis ticks.
+    double step = 1.0;
+    for (final candidate in const [0.5, 1.0, 2.0, 2.5, 5.0, 10.0]) {
+      final lo = (rawMin / candidate).floor() * candidate;
+      final hi = (rawMax / candidate).ceil() * candidate;
+      final count = ((hi - lo) / candidate).round();
+      if (count >= 2 && count <= 4) {
+        step = candidate;
+        break;
+      }
+      if (rawRange / candidate <= 4) {
+        step = candidate;
+        break;
+      }
+    }
+    final minVal = (rawMin / step).floor() * step;
+    final maxVal = max(minVal + step * 2, (rawMax / step).ceil() * step);
+    final span = max(step, maxVal - minVal);
+    final ticks = <double>[];
+    for (var v = minVal; v <= maxVal + 1e-6; v += step) {
+      ticks.add(v);
+    }
 
     double xOf(int idx) => points.length == 1
         ? (padL + size.width - padR) / 2
@@ -909,13 +1041,14 @@ class _WeightChartPainter extends CustomPainter {
       ..color = kHairline
       ..strokeWidth = 1;
     final tp = TextPainter(textDirection: TextDirection.ltr);
+    final isHalfStep = (step - step.round()).abs() > 0.01;
 
-    for (final v in [minVal, (minVal + maxVal) / 2, maxVal]) {
+    for (final v in ticks) {
       final y = yOf(v);
       canvas.drawLine(Offset(padL, y), Offset(size.width - padR, y), gridPaint);
       tp.text = TextSpan(
-        text: v.toStringAsFixed(0),
-        style: const TextStyle(
+        text: isHalfStep ? v.toStringAsFixed(1) : v.toStringAsFixed(0),
+        style: TextStyle(
           fontFamily: kAppFontFamily,
           fontFamilyFallback: kAppFontFallback,
           fontSize: 11,
@@ -937,6 +1070,33 @@ class _WeightChartPainter extends CustomPainter {
         ..strokeWidth = 1.2,
     );
 
+    // Inline target label with subtle canvas halo so it stays crisp over grid lines
+    final targetLabel = TextPainter(
+      textDirection: TextDirection.ltr,
+      text: TextSpan(
+        text: '目标 ${targetWeightJin.toStringAsFixed(1)} 斤',
+        style: TextStyle(
+          fontFamily: kAppFontFamily,
+          fontFamilyFallback: kAppFontFallback,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w500,
+          color: kEmeraldAccent,
+          fontFeatures: kTabularFigures,
+        ),
+      ),
+    )..layout();
+    final labelX = size.width - padR - targetLabel.width - 2;
+    final placeAbove = targetY > padT + targetLabel.height + 4;
+    final labelY = placeAbove ? targetY - targetLabel.height - 3 : targetY + 3;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(labelX - 4, labelY - 1, targetLabel.width + 8, targetLabel.height + 2),
+        const Radius.circular(4),
+      ),
+      Paint()..color = kCanvas.withValues(alpha: 0.92),
+    );
+    targetLabel.paint(canvas, Offset(labelX, labelY));
+
     if (points.length >= 2) {
       final rawPath = Path()..moveTo(xOf(0), yOf(points[0].weightJin));
       for (var i = 1; i < points.length; i++) {
@@ -945,8 +1105,8 @@ class _WeightChartPainter extends CustomPainter {
       canvas.drawPath(
         rawPath,
         Paint()
-          ..color = const Color(0xFFD1D5DB)
-          ..strokeWidth = 1.3
+          ..color = kChartMuted
+          ..strokeWidth = 1.2
           ..style = PaintingStyle.stroke,
       );
     }
@@ -965,7 +1125,7 @@ class _WeightChartPainter extends CustomPainter {
         maPath,
         Paint()
           ..color = kInk
-          ..strokeWidth = 2.4
+          ..strokeWidth = 2.3
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round
           ..style = PaintingStyle.stroke,
@@ -975,29 +1135,17 @@ class _WeightChartPainter extends CustomPainter {
     for (var i = 0; i < points.length; i++) {
       final pt = Offset(xOf(i), yOf(points[i].weightJin));
       if (i == selectedIdx) {
-        canvas.drawCircle(pt, 7, Paint()..color = kInk.withValues(alpha: 0.10));
+        canvas.drawCircle(pt, 7, Paint()..color = kInk.withValues(alpha: 0.12));
       }
-      canvas.drawCircle(pt, i == selectedIdx ? 3.8 : 3.2, Paint()..color = kCanvas);
+      final r = i == selectedIdx ? 3.5 : 2.6;
+      canvas.drawCircle(pt, r, Paint()..color = kCanvas);
       canvas.drawCircle(
         pt,
-        i == selectedIdx ? 3.8 : 3.2,
+        r,
         Paint()
           ..color = i == selectedIdx ? kInk : kMuted
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
-      );
-    }
-
-    if (maOffsets.isNotEmpty) {
-      final lastMa = maOffsets.last;
-      canvas.drawCircle(lastMa, 4.0, Paint()..color = kInk);
-      canvas.drawCircle(
-        lastMa,
-        4.0,
-        Paint()
-          ..color = kCanvas
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5,
+          ..strokeWidth = i == selectedIdx ? 1.8 : 1.3,
       );
     }
   }
@@ -1020,5 +1168,6 @@ class _WeightChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _WeightChartPainter oldDelegate) =>
       oldDelegate.points != points ||
       oldDelegate.targetWeightJin != targetWeightJin ||
-      oldDelegate.selectedIdx != selectedIdx;
+      oldDelegate.selectedIdx != selectedIdx ||
+      oldDelegate.isDark != isDark;
 }

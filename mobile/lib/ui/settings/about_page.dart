@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '1.0.3';
-const String kAppBuildNumber = '4';
+const String kAppVersion = '1.1.0';
+const String kAppBuildNumber = '5';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,32 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '1.1.0',
+    date: '2026-12-21',
+    summary: '浅色/深色双主题、天气轻印记与每日一诗、二十四节气、个人食物热量校准库及商业级 UI 精修。',
+    sections: [
+      ChangelogSection(
+        title: '新功能',
+        items: [
+          '浅色 / 深色双主题与跟随系统：设置页新增「外观主题」选择器，支持浅色、深色、跟随系统实时切换与本地持久化，并修复暗色下日历选中态、趋势提示胶囊、空日柱状图与吸顶筛选栏细节。',
+          '天气轻印记（免定位权限）：接入 Open-Meteo 免费天气与城市搜索 API，按 3 小时节流静默更新今日天气，支持 Hero 与月历展示、手动微调/清除（防自动覆盖）、注入 AI 上下文及随离线备份合并。',
+          '每日一诗与二十四节气（纯离线）：内置 60 句精选诗库与天文黄经二十四节气算法；节气日优先展示专属诗句与微印记（如「12° 阴 · 冬至」），非节气日按天气池确定性抽取，支持一键复制。',
+          '个人食物热量校准库：SQLite 新增 calibrated_foods 表，支持饮食详情页单品/整餐一键「存为校准」及设置中心独立管理页（搜/增/改/删撤销）；AI 拆解、重算与复盘按关键词优先注入最多 30 项基准，并支持离线备份合并。',
+          '轻量「下一餐建议」：收口 AI 复盘页输入框上方单行快捷胶囊（「下一餐吃什么」「今日营养缺口」），自动携带餐段、营养缺口、身体状态与天气/节气，隐藏底层 Prompt。',
+        ],
+      ),
+      ChangelogSection(
+        title: 'UI 精修与架构',
+        items: [
+          '取消全局共用顶栏：时间线、趋势、AI 复盘各自呈现独立单一页头，消除双顶栏与双日期选择器；底栏「记一笔」在非时间线 Tab 弱化焦点。',
+          '时间线与趋势图优化：去除体重标题重复数字与餐食无图占位框，改为严格上下两层右对齐网格与 ≤2 行摘要；趋势页补齐动态预算公式、区分「7日均重差」与「拟合速率」，折线图修复等距 Y 轴刻度、内联目标线标注、图形化图例与轻底提示条。',
+          'AI 复盘与设置极简化：周复盘/下一餐隐藏长段底层指令，顶栏「上下文已同步」可点击展开实时摘要；设置页去饱和为统一单色细线图标；正文字体与等宽数字字体栈分流。',
+          '纯本地优先架构：移除服务端与局域网同步及饮水打卡，强化数据备份状态追踪与 14 天未备份提醒。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '1.0.3',
     date: '2026-12-20',
@@ -139,7 +165,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                   children: [
                     const DeltaLogoBadge(size: 52),
                     const SizedBox(height: 12),
-                    const Row(
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
@@ -166,7 +192,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(color: kHairline),
                       ),
-                      child: const Text(
+                      child: Text(
                         'v$kAppVersion (Build $kAppBuildNumber)',
                         style: TextStyle(
                           fontSize: 12,
@@ -177,7 +203,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
+                    Text(
                       '离线优先 · 个人减脂与生活时间线',
                       style: TextStyle(fontSize: 12.5, color: kMuted),
                     ),
@@ -192,7 +218,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
               for (var i = 0; i < kChangelogReleases.length; i++) ...[
                 _releaseTile(kChangelogReleases[i], isLatest: i == 0),
                 if (i < kChangelogReleases.length - 1)
-                  const Divider(height: 1, indent: 20, color: kHairline),
+                  Divider(height: 1, indent: 20, color: kHairline),
               ],
             ],
           ),
@@ -214,7 +240,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
               children: [
                 Text(
                   'v${release.version}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15.5,
                     fontWeight: FontWeight.w600,
                     color: kInk,
@@ -229,7 +255,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                       color: kCobaltAccent.withValues(alpha: 0.12),
                       borderRadius: BorderRadius.circular(5),
                     ),
-                    child: const Text(
+                    child: Text(
                       '最新',
                       style: TextStyle(
                         fontSize: 10.5,
@@ -242,7 +268,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                 const Spacer(),
                 Text(
                   release.date,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: kMuted,
                     fontFeatures: kTabularFigures,
@@ -252,7 +278,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                 AnimatedRotation(
                   turns: expanded ? 0.5 : 0.0,
                   duration: const Duration(milliseconds: 180),
-                  child: const Icon(
+                  child: Icon(
                     Icons.keyboard_arrow_down_rounded,
                     size: 19,
                     color: kMuted,
@@ -271,7 +297,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                 if (release.summary != null && release.summary!.isNotEmpty) ...[
                   Text(
                     release.summary!,
-                    style: const TextStyle(fontSize: 13, height: 1.45, color: kSub),
+                    style: TextStyle(fontSize: 13, height: 1.45, color: kSub),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -279,7 +305,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                   if (sIdx > 0) const SizedBox(height: 10),
                   Text(
                     release.sections[sIdx].title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
                       color: kInk,
@@ -292,7 +318,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Padding(
+                          Padding(
                             padding: EdgeInsets.only(top: 7, right: 8),
                             child: SizedBox(
                               width: 4,
@@ -308,7 +334,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
                           Expanded(
                             child: Text(
                               item,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13,
                                 height: 1.48,
                                 color: kSub,

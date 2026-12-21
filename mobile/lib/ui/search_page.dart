@@ -113,7 +113,7 @@ class _SearchPageState extends State<SearchPage> {
         leading: IconButton(
           onPressed: () => Navigator.of(context).pop(),
           tooltip: '返回',
-          icon: const Icon(Icons.chevron_left_rounded, size: 26, color: kInk),
+          icon: Icon(Icons.chevron_left_rounded, size: 26, color: kInk),
         ),
         title: Padding(
           padding: const EdgeInsets.only(right: 16),
@@ -123,15 +123,15 @@ class _SearchPageState extends State<SearchPage> {
             onChanged: _onQueryChanged,
             onSubmitted: (_) => _runSearch(),
             textInputAction: TextInputAction.search,
-            style: const TextStyle(fontSize: 15.5, color: kInk),
+            style: TextStyle(fontSize: 15.5, color: kInk),
             decoration: InputDecoration(
               hintText: '搜索食物、运动、日期或备注…',
-              hintStyle: const TextStyle(fontSize: 14.5, color: kMuted),
+              hintStyle: TextStyle(fontSize: 14.5, color: kMuted),
               filled: true,
               fillColor: kSurface,
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              prefixIcon: const Icon(Icons.search_rounded, size: 19, color: kMuted),
+              prefixIcon: Icon(Icons.search_rounded, size: 19, color: kMuted),
               suffixIcon: ValueListenableBuilder<TextEditingValue>(
                 valueListenable: _queryCtrl,
                 builder: (_, val, _) => val.text.trim().isNotEmpty
@@ -140,7 +140,7 @@ class _SearchPageState extends State<SearchPage> {
                           _queryCtrl.clear();
                           _runSearch();
                         },
-                        icon: const Icon(Icons.close_rounded, size: 17, color: kMuted),
+                        icon: Icon(Icons.close_rounded, size: 17, color: kMuted),
                       )
                     : const SizedBox.shrink(),
               ),
@@ -151,7 +151,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
           ),
         ),
-        bottom: const PreferredSize(
+        bottom: PreferredSize(
           preferredSize: Size.fromHeight(1),
           child: Divider(height: 1, color: kHairline),
         ),
@@ -197,7 +197,7 @@ class _SearchPageState extends State<SearchPage> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: _kind == item.$1 ? FontWeight.w600 : FontWeight.w500,
-                                    color: _kind == item.$1 ? Colors.white : kSub,
+                                    color: _kind == item.$1 ? kOnInk : kSub,
                                   ),
                                 ),
                               ),
@@ -211,7 +211,7 @@ class _SearchPageState extends State<SearchPage> {
                 const SizedBox(width: 8),
                 Text(
                   '${_results.length} 条',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: kMuted,
                     fontFeatures: kTabularFigures,
@@ -220,7 +220,7 @@ class _SearchPageState extends State<SearchPage> {
               ],
             ),
           ),
-          const Divider(height: 1, color: kHairline),
+          Divider(height: 1, color: kHairline),
 
           ValueListenableBuilder<TextEditingValue>(
             valueListenable: _queryCtrl,
@@ -249,7 +249,7 @@ class _SearchPageState extends State<SearchPage> {
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(color: kHairline),
                           ),
-                          child: Text(kw, style: const TextStyle(fontSize: 12, color: kSub)),
+                          child: Text(kw, style: TextStyle(fontSize: 12, color: kSub)),
                         ),
                       ),
                   ],
@@ -260,17 +260,17 @@ class _SearchPageState extends State<SearchPage> {
 
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
+                ? Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
                 : _results.isEmpty
                     ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.search_off_rounded, size: 36, color: kMuted),
+                            Icon(Icons.search_off_rounded, size: 36, color: kMuted),
                             const SizedBox(height: 10),
                             Text(
                               query.isEmpty ? '暂无记录' : '未找到与「$query」相关的记录',
-                              style: const TextStyle(fontSize: 14.5, color: kSub),
+                              style: TextStyle(fontSize: 14.5, color: kSub),
                             ),
                           ],
                         ),
@@ -315,7 +315,7 @@ class _SearchPageState extends State<SearchPage> {
                                               const SizedBox(width: 6),
                                               Text(
                                                 '${entry.occurredDate} $timeStr',
-                                                style: const TextStyle(
+                                                style: TextStyle(
                                                   fontSize: 12,
                                                   color: kMuted,
                                                   fontFeatures: kTabularFigures,
@@ -339,7 +339,7 @@ class _SearchPageState extends State<SearchPage> {
                                             entry.summary,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontSize: 15,
                                               fontWeight: FontWeight.w600,
                                               color: kInk,
@@ -351,7 +351,7 @@ class _SearchPageState extends State<SearchPage> {
                                               snippet,
                                               maxLines: 2,
                                               overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 13,
                                                 height: 1.4,
                                                 color: kSub,
@@ -365,7 +365,7 @@ class _SearchPageState extends State<SearchPage> {
                                                 Navigator.of(context).pop();
                                                 widget.onJumpToTimeline!(entry);
                                               },
-                                              child: const Row(
+                                              child: Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
                                                   Icon(

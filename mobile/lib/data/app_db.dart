@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/delta_models.dart';
+import 'solar_terms.dart';
 
 class AppDb {
   final Database db;
@@ -15,9 +16,12 @@ class AppDb {
     final db = await dbFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onCreate: (database, version) async {
           await _createSchema(database);
+        },
+        onUpgrade: (database, oldVersion, newVersion) async {
+          await _ensureSchema(database);
         },
         onOpen: (database) async {
           await _ensureSchema(database);
@@ -69,6 +73,32 @@ class AppDb {
       CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS daily_weather (
+        date TEXT PRIMARY KEY,
+        wmo_code INTEGER NULL,
+        condition TEXT NOT NULL,
+        label TEXT NOT NULL,
+        temp_min REAL NULL,
+        temp_max REAL NULL,
+        temp_current REAL NULL,
+        is_manual INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS calibrated_foods (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        portion TEXT NOT NULL,
+        kcal REAL NOT NULL,
+        protein REAL NOT NULL DEFAULT 0,
+        carbs REAL NOT NULL DEFAULT 0,
+        fat REAL NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
       );
     ''');
   }
@@ -551,6 +581,193 @@ class AppDb {
   Future<void> saveLastBackupAt(String stamp) =>
       _setSetting('last_backup_at', stamp.trim());
 
+  Future<String> getThemeModeSetting() async {
+    final raw = ((await _getSetting('theme_mode')) ?? '').trim().toLowerCase();
+    if (raw == 'light' || raw == 'dark' || raw == 'system') return raw;
+    return 'system';
+  }
+
+  Future<void> saveThemeModeSetting(String mode) {
+    final clean = (mode == 'light' || mode == 'dark') ? mode : 'system';
+    return _setSetting('theme_mode', clean);
+  }
+
+  Future<WeatherSettings> getWeatherSettings() async {
+    final raw = await _getSetting('weather_settings');
+    if (raw == null || raw.trim().isEmpty) return const WeatherSettings();
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) {
+        return WeatherSettings.fromJson(Map<String, dynamic>.from(decoded));
+      }
+    } catch (_) {}
+    return const WeatherSettings();
+  }
+
+  Future<void> saveWeatherSettings(WeatherSettings settings) =>
+      _setSetting('weather_settings', jsonEncode(settings.toJson()));
+
+  Future<bool> getDailyPoemEnabled() async {
+    final raw = await _getSetting('daily_poem_enabled');
+    if (raw == null || raw.trim().isEmpty) return true;
+    return raw.trim().toLowerCase() != 'false' && raw.trim() != '0';
+  }
+
+  Future<void> saveDailyPoemEnabled(bool enabled) =>
+      _setSetting('daily_poem_enabled', enabled ? 'true' : 'false');
+
+  Future<Map<String, DailyWeather>> getAllDailyWeather() async {
+    final rows = await db.rawQuery('''
+      SELECT date, wmo_code, condition, label, temp_min, temp_max,
+             temp_current, is_manual, updated_at
+      FROM daily_weather
+      ORDER BY date DESC
+    ''');
+    final out = <String, DailyWeather>{};
+    for (final row in rows) {
+      final w = DailyWeather.fromJson(row);
+      if (w.date.isNotEmpty) out[w.date] = w;
+    }
+    return out;
+  }
+
+  Future<DailyWeather?> getDailyWeather(String date) async {
+    final clean = date.trim();
+    if (clean.isEmpty) return null;
+    final rows = await db.rawQuery('''
+      SELECT date, wmo_code, condition, label, temp_min, temp_max,
+             temp_current, is_manual, updated_at
+      FROM daily_weather
+      WHERE date = ?
+      LIMIT 1
+    ''', [clean]);
+    if (rows.isEmpty) return null;
+    return DailyWeather.fromJson(rows.first);
+  }
+
+  Future<List<DailyWeather>> getRecentDailyWeather(String endDate, {int days = 7}) async {
+    final end = DateTime.tryParse(endDate) ?? DateTime.now();
+    final start = _fmtDate(end.subtract(Duration(days: max(0, days - 1))));
+    final rows = await db.rawQuery('''
+      SELECT date, wmo_code, condition, label, temp_min, temp_max,
+             temp_current, is_manual, updated_at
+      FROM daily_weather
+      WHERE date >= ? AND date <= ?
+      ORDER BY date DESC
+    ''', [start, endDate]);
+    return rows.map((row) => DailyWeather.fromJson(row)).toList();
+  }
+
+  Future<void> upsertDailyWeather(
+    DailyWeather weather, {
+    bool respectManual = false,
+  }) async {
+    final cleanDate = weather.date.trim();
+    if (cleanDate.isEmpty) return;
+    if (respectManual) {
+      final existing = await getDailyWeather(cleanDate);
+      if (existing != null && existing.isManual) return;
+    }
+    await db.insert(
+      'daily_weather',
+      {
+        'date': cleanDate,
+        'wmo_code': weather.wmoCode,
+        'condition': weather.condition,
+        'label': weather.label,
+        'temp_min': weather.tempMin,
+        'temp_max': weather.tempMax,
+        'temp_current': weather.tempCurrent,
+        'is_manual': weather.isManual ? 1 : 0,
+        'updated_at': weather.updatedAt.isNotEmpty
+            ? weather.updatedAt
+            : DateTime.now().toIso8601String(),
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteDailyWeather(String date) async {
+    final clean = date.trim();
+    if (clean.isEmpty) return;
+    await db.delete('daily_weather', where: 'date = ?', whereArgs: [clean]);
+  }
+
+  Future<List<CalibratedFood>> listCalibratedFoods() async {
+    final rows = await db.rawQuery('''
+      SELECT id, name, portion, kcal, protein, carbs, fat, note, updated_at
+      FROM calibrated_foods
+      ORDER BY updated_at DESC
+    ''');
+    return rows.map((r) => CalibratedFood.fromJson(r)).toList();
+  }
+
+  Future<int> countCalibratedFoods() async {
+    final rows = await db.rawQuery('SELECT COUNT(*) AS cnt FROM calibrated_foods');
+    if (rows.isEmpty) return 0;
+    return (rows.first['cnt'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<({CalibratedFood saved, bool updatedExisting})> upsertCalibratedFood(
+    CalibratedFood food, {
+    bool mergeByNamePortion = true,
+  }) async {
+    final cleanName = food.name.trim();
+    final cleanPortion = food.portion.trim().isEmpty ? '1份' : food.portion.trim();
+    final nowIso = food.updatedAt.isNotEmpty
+        ? food.updatedAt
+        : DateTime.now().toIso8601String();
+    var targetId = food.id.trim().isNotEmpty ? food.id.trim() : _newUuid();
+    var updatedExisting = false;
+
+    if (mergeByNamePortion) {
+      final all = await listCalibratedFoods();
+      final normKey = '${cleanName.toLowerCase()}|${cleanPortion.toLowerCase()}';
+      for (final existing in all) {
+        if (existing.id == targetId || existing.normalizedKey == normKey) {
+          targetId = existing.id;
+          updatedExisting = true;
+          break;
+        }
+      }
+    }
+
+    final saved = CalibratedFood(
+      id: targetId,
+      name: cleanName,
+      portion: cleanPortion,
+      kcal: food.kcal,
+      protein: food.protein,
+      carbs: food.carbs,
+      fat: food.fat,
+      note: food.note.trim(),
+      updatedAt: nowIso,
+    );
+
+    await db.insert(
+      'calibrated_foods',
+      {
+        'id': saved.id,
+        'name': saved.name,
+        'portion': saved.portion,
+        'kcal': saved.kcal,
+        'protein': saved.protein,
+        'carbs': saved.carbs,
+        'fat': saved.fat,
+        'note': saved.note,
+        'updated_at': saved.updatedAt,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return (saved: saved, updatedExisting: updatedExisting);
+  }
+
+  Future<void> deleteCalibratedFood(String id) async {
+    final clean = id.trim();
+    if (clean.isEmpty) return;
+    await db.delete('calibrated_foods', where: 'id = ?', whereArgs: [clean]);
+  }
+
   Future<Map<String, List<String>>> getAllBodyTags() async {
     final raw = await _getSetting('body_tags');
     if (raw == null || raw.trim().isEmpty) return {};
@@ -958,7 +1175,10 @@ class AppDb {
     );
   }
 
-  Future<String> buildDynamicContextSnapshot(String todayDate) async {
+  Future<String> buildDynamicContextSnapshot(
+    String todayDate, {
+    String queryHint = '',
+  }) async {
     final profile = await getProfile();
     final trends = await getTrends(todayDate, days: 14);
     final recentEntries = await getEntries(limit: 12);
@@ -1011,6 +1231,35 @@ class AppDb {
       sb.writeln('[近期身体状态标签] $tagSummary');
     }
 
+    final recentWeather = await getRecentDailyWeather(todayDate, days: 7);
+    if (recentWeather.isNotEmpty) {
+      final weatherSummary = recentWeather
+          .map((w) => '${w.date}: ${w.displayText}')
+          .join('; ');
+      sb.writeln('[近期天气] $weatherSummary');
+    }
+
+    final todayTerm = getSolarTermForIsoDate(todayDate);
+    if (todayTerm != null) {
+      sb.writeln('[今日节气] ${todayTerm.name}');
+    }
+
+    final allFoods = await listCalibratedFoods();
+    if (allFoods.isNotEmpty) {
+      final selected = selectCalibratedFoodsForPrompt(
+        allFoods,
+        queryHint: queryHint,
+        limit: 30,
+      );
+      sb.writeln('【用户个人食物热量校准基准】');
+      for (final f in selected) {
+        sb.writeln(f.formatForPrompt());
+      }
+      sb.writeln(
+        '规则：当用户输入或图片中出现与上述相同或高度相近的食物时，必须优先以该基准按份量比例换算（例如半盒按 0.5 倍算），不要自行大幅偏离。',
+      );
+    }
+
     if (yesterdayHighSodium || yesterdayWorkout.isNotEmpty) {
       sb.writeln(
         '[昨日恢复提醒] 高钠餐饮=${yesterdayHighSodium ? '是' : '否'}; '
@@ -1048,6 +1297,8 @@ class AppDb {
     final messages = await getMessages(limit: 100000);
     final bodyTags = await getAllBodyTags();
     final bodyTagOptions = await getBodyTagOptions();
+    final dailyWeather = await getAllDailyWeather();
+    final calibratedFoods = await listCalibratedFoods();
     final aiConfig = includeAiConfig ? await getAiConfig() : null;
     final now = DateTime.now();
     final exportedAt = '${_fmtDate(now)}T${now.hour.toString().padLeft(2, '0')}:'
@@ -1061,6 +1312,8 @@ class AppDb {
       messages: messages,
       bodyTags: bodyTags,
       bodyTagOptions: bodyTagOptions,
+      dailyWeather: dailyWeather,
+      calibratedFoods: calibratedFoods,
       aiConfig: aiConfig,
     );
   }
@@ -1172,6 +1425,78 @@ class AppDb {
         if (replaceExisting) {
           await txn.delete('entries');
           await txn.delete('messages');
+          await txn.delete('daily_weather');
+          await txn.delete('calibrated_foods');
+        }
+
+        if (snapshot.calibratedFoods.isNotEmpty) {
+          final existingFoodsById = <String, CalibratedFood>{};
+          final existingFoodsByKey = <String, CalibratedFood>{};
+          if (!replaceExisting) {
+            final rows = await txn.rawQuery(
+              'SELECT id, name, portion, kcal, protein, carbs, fat, note, updated_at FROM calibrated_foods',
+            );
+            for (final r in rows) {
+              final f = CalibratedFood.fromJson(r);
+              if (f.id.isNotEmpty) existingFoodsById[f.id] = f;
+              if (f.name.isNotEmpty) existingFoodsByKey[f.normalizedKey] = f;
+            }
+          }
+          for (final incoming in snapshot.calibratedFoods) {
+            if (incoming.name.trim().isEmpty) continue;
+            final targetId = incoming.id.trim().isNotEmpty ? incoming.id.trim() : _newUuid();
+            final matched = existingFoodsById[targetId] ??
+                existingFoodsByKey[incoming.normalizedKey];
+            if (!replaceExisting &&
+                matched != null &&
+                matched.updatedAt.compareTo(incoming.updatedAt) >= 0) {
+              continue;
+            }
+            final finalId = matched?.id ?? targetId;
+            await txn.insert(
+              'calibrated_foods',
+              {
+                'id': finalId,
+                'name': incoming.name.trim(),
+                'portion': incoming.portion.trim().isEmpty ? '1份' : incoming.portion.trim(),
+                'kcal': incoming.kcal,
+                'protein': incoming.protein,
+                'carbs': incoming.carbs,
+                'fat': incoming.fat,
+                'note': incoming.note.trim(),
+                'updated_at': incoming.updatedAt.isNotEmpty
+                    ? incoming.updatedAt
+                    : DateTime.now().toIso8601String(),
+              },
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+        }
+
+        if (snapshot.dailyWeather.isNotEmpty) {
+          for (final w in snapshot.dailyWeather.values) {
+            final cleanDate = w.date.trim();
+            if (cleanDate.isEmpty) continue;
+            await txn.insert(
+              'daily_weather',
+              {
+                'date': cleanDate,
+                'wmo_code': w.wmoCode,
+                'condition': w.condition,
+                'label': w.label,
+                'temp_min': w.tempMin,
+                'temp_max': w.tempMax,
+                'temp_current': w.tempCurrent,
+                'is_manual': w.isManual ? 1 : 0,
+                'updated_at': w.updatedAt.isNotEmpty
+                    ? w.updatedAt
+                    : DateTime.now().toIso8601String(),
+              },
+              conflictAlgorithm: replaceExisting
+                  ? ConflictAlgorithm.replace
+                  : ConflictAlgorithm.ignore,
+            );
+          }
         }
 
       final existingEntryKeys = <String, int>{};

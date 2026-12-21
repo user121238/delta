@@ -509,5 +509,93 @@ void main() {
     expect(res.importedEntries, 1);
     expect(await db.countActiveEntries(), 1);
     expect(await db.getLastBackupAt(), isEmpty);
+    expect(await db.getAllDailyWeather(), isEmpty);
+  });
+
+  test('daily_weather respects manual override, injects AI context, and roundtrips via backup', () async {
+    await db.upsertDailyWeather(
+      const DailyWeather(
+        date: '2026-12-21',
+        wmoCode: 3,
+        condition: WeatherConditions.cold,
+        label: '阴',
+        tempMin: 11,
+        tempMax: 18,
+        tempCurrent: 12,
+        isManual: true,
+        updatedAt: '2026-12-21T08:00:00',
+      ),
+    );
+    // Attempt auto overwrite respecting manual flag -> must keep manual record
+    await db.upsertDailyWeather(
+      const DailyWeather(
+        date: '2026-12-21',
+        wmoCode: 0,
+        condition: WeatherConditions.sunny,
+        label: '晴',
+        tempCurrent: 22,
+        isManual: false,
+        updatedAt: '2026-12-21T12:00:00',
+      ),
+      respectManual: true,
+    );
+    final kept = await db.getDailyWeather('2026-12-21');
+    expect(kept, isNotNull);
+    expect(kept!.label, '阴');
+    expect(kept.isManual, isTrue);
+
+    // AI dynamic context includes recent weather
+    final snapshot = await db.buildDynamicContextSnapshot('2026-12-21');
+    expect(snapshot, contains('[近期天气] 2026-12-21: 12° 阴'));
+
+    // Local-only weather settings & daily poem switch persist independently
+    await db.saveWeatherSettings(const WeatherSettings(
+      enabled: true,
+      cityName: '深圳',
+      latitude: 22.5431,
+      longitude: 114.0579,
+    ));
+    await db.saveDailyPoemEnabled(false);
+
+    // Export ZIP and import into a clean DB (merge preserves existing, replace overwrites)
+    final zipBytes = await BackupService.exportZipBytes(db, media);
+    await db.deleteDailyWeather('2026-12-21');
+    await db.upsertDailyWeather(
+      const DailyWeather(
+        date: '2026-12-20',
+        wmoCode: 61,
+        condition: WeatherConditions.rain,
+        label: '小雨',
+        tempCurrent: 15,
+        isManual: false,
+        updatedAt: '2026-12-20T09:00:00',
+      ),
+    );
+    final mergeRes = await BackupService.importBackupBytes(
+      bytes: zipBytes,
+      fileName: 'weather_backup.zip',
+      db: db,
+      media: media,
+      replaceExisting: false,
+    );
+    expect(mergeRes.mode, 'merge');
+    final afterMerge = await db.getAllDailyWeather();
+    expect(afterMerge.containsKey('2026-12-20'), isTrue);
+    expect(afterMerge['2026-12-21']?.displayText, '12° 阴');
+    expect(afterMerge['2026-12-21']?.isManual, isTrue);
+
+    // Replace restores exact backup weather rows while keeping local settings
+    final replaceRes = await BackupService.importBackupBytes(
+      bytes: zipBytes,
+      fileName: 'weather_backup.zip',
+      db: db,
+      media: media,
+      replaceExisting: true,
+    );
+    expect(replaceRes.mode, 'replace');
+    final afterReplace = await db.getAllDailyWeather();
+    expect(afterReplace.keys, ['2026-12-21']);
+    expect((await db.getWeatherSettings()).cityName, '深圳');
+    expect(await db.getDailyPoemEnabled(), isFalse);
   });
 }

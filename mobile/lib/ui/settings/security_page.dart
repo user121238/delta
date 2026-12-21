@@ -91,7 +91,7 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
         builder: (ctx) => AlertDialog(
           title: const Text('关闭本机 PIN 隐私锁？',
               style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
-          content: const Text('关闭后进入应用将不再验证密码。', style: TextStyle(fontSize: 13, color: kSub)),
+          content: Text('关闭后进入应用将不再验证密码。', style: TextStyle(fontSize: 13, color: kSub)),
           actions: [
             TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
             FilledButton(
@@ -137,7 +137,7 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 16, 14),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -157,12 +157,12 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
                 ),
               ),
               if (_hasPin) ...[
-                const Divider(height: 1, color: kHairline),
+                Divider(height: 1, color: kHairline),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -181,17 +181,17 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
                     ],
                   ),
                 ),
-                const Divider(height: 1, color: kHairline),
+                Divider(height: 1, color: kHairline),
                 settingsNavRow(
                   title: '修改 PIN 密码',
-                  trailing: const Icon(Icons.chevron_right_rounded, size: 18, color: kMuted),
+                  trailing: Icon(Icons.chevron_right_rounded, size: 18, color: kMuted),
                   onTap: _busy ? null : () => _promptSetPin(title: '修改 PIN 密码'),
                 ),
                 if (widget.onLockNow != null) ...[
-                  const Divider(height: 1, color: kHairline),
+                  Divider(height: 1, color: kHairline),
                   settingsNavRow(
                     title: '立即锁定应用',
-                    trailing: const Icon(Icons.lock_outline_rounded, size: 18, color: kSub),
+                    trailing: Icon(Icons.lock_outline_rounded, size: 18, color: kSub),
                     onTap: _busy
                         ? null
                         : () {
@@ -258,10 +258,10 @@ class _PinInputSheetState extends State<_PinInputSheet> {
           const SizedBox(height: 14),
           Text(
             widget.title,
-            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
           ),
           const SizedBox(height: 4),
-          const Text('输入 4~6 位数字密码', style: TextStyle(fontSize: 12, color: kSub)),
+          Text('输入 4~6 位数字密码', style: TextStyle(fontSize: 12, color: kSub)),
           const SizedBox(height: 12),
           TextField(
             controller: _ctrl,
@@ -274,7 +274,7 @@ class _PinInputSheetState extends State<_PinInputSheet> {
               if (_error != null) setState(() => _error = null);
             },
             onSubmitted: (_) => _submit(),
-            style: const TextStyle(fontSize: 16, color: kInk, fontFeatures: kTabularFigures),
+            style: TextStyle(fontSize: 16, color: kInk, fontFeatures: kTabularFigures),
             decoration: InputDecoration(
               hintText: '输入 4~6 位数字密码',
               counterText: '',

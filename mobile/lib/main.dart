@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'data/app_db.dart';
 import 'data/media_store.dart';
 import 'models/delta_models.dart';
+import 'services/weather_service.dart';
 import 'ui/chat_page.dart';
 import 'ui/search_page.dart';
 import 'ui/settings_page.dart';
@@ -18,73 +20,187 @@ void main() {
   runApp(const DeltaApp());
 }
 
-class DeltaApp extends StatelessWidget {
+class DeltaApp extends StatefulWidget {
   const DeltaApp({super.key});
 
   @override
+  State<DeltaApp> createState() => _DeltaAppState();
+}
+
+ThemeMode parseThemeMode(String raw) => switch (raw) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+
+String themeModeToSetting(ThemeMode mode) => switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+
+class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
+  ThemeMode _themeMode = ThemeMode.system;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _syncEffectiveBrightness();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (_themeMode == ThemeMode.system) {
+      _applyAndRebuild();
+    }
+  }
+
+  bool _resolveIsDark() {
+    if (_themeMode == ThemeMode.dark) return true;
+    if (_themeMode == ThemeMode.light) return false;
+    final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    return brightness == Brightness.dark;
+  }
+
+  void _syncEffectiveBrightness() {
+    final dark = _resolveIsDark();
+    setDeltaDarkMode(dark);
+    SystemChrome.setSystemUIOverlayStyle(
+      SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: kCanvas,
+        systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      ),
+    );
+  }
+
+  void _applyAndRebuild() {
+    setState(_syncEffectiveBrightness);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) rebuildWidgetTree(context);
+    });
+  }
+
+  void _setThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    _applyAndRebuild();
+  }
+
+  ThemeData _buildTheme(Brightness brightness) {
+    final prev = isDeltaDarkMode;
+    final dark = brightness == Brightness.dark;
+    setDeltaDarkMode(dark);
+    final scheme = dark
+        ? ColorScheme.dark(
+            primary: kInk,
+            onPrimary: kOnInk,
+            secondary: kInk,
+            onSecondary: kOnInk,
+            surface: kCanvas,
+            onSurface: kInk,
+            primaryContainer: kSurface,
+            onPrimaryContainer: kInk,
+            secondaryContainer: kSurface,
+            onSecondaryContainer: kInk,
+            outline: kHairline,
+          )
+        : ColorScheme.light(
+            primary: kInk,
+            onPrimary: kOnInk,
+            secondary: kInk,
+            onSecondary: kOnInk,
+            surface: kCanvas,
+            onSurface: kInk,
+            primaryContainer: kSurface,
+            onPrimaryContainer: kInk,
+            secondaryContainer: kSurface,
+            onSecondaryContainer: kInk,
+            outline: kHairline,
+          );
+    final data = ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      fontFamily: kAppFontFamily,
+      fontFamilyFallback: kAppFontFallback,
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: brightness,
+        textTheme: CupertinoTextThemeData(
+          textStyle: TextStyle(
+            fontFamily: kAppFontFamily,
+            fontFamilyFallback: kAppFontFallback,
+            color: kInk,
+          ),
+          pickerTextStyle: TextStyle(
+            fontFamily: kAppFontFamily,
+            fontFamilyFallback: kAppFontFallback,
+            fontSize: 20,
+            color: kInk,
+          ),
+        ),
+      ),
+      scaffoldBackgroundColor: kCanvas,
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        },
+      ),
+      colorScheme: scheme,
+      chipTheme: ChipThemeData(
+        backgroundColor: kCanvas,
+        selectedColor: kInk,
+        labelStyle: TextStyle(fontSize: 13.5, color: kInk),
+        secondaryLabelStyle: TextStyle(fontSize: 13.5, color: kOnInk),
+        side: BorderSide(color: kHairline),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      ),
+      dialogTheme: DialogThemeData(backgroundColor: kCanvas),
+      datePickerTheme: DatePickerThemeData(backgroundColor: kCanvas),
+      timePickerTheme: TimePickerThemeData(backgroundColor: kCanvas),
+    );
+    setDeltaDarkMode(prev);
+    return data;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final lightTheme = _buildTheme(Brightness.light);
+    final darkTheme = _buildTheme(Brightness.dark);
+    _syncEffectiveBrightness();
     return MaterialApp(
       title: 'Delta · 轻迹',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        useMaterial3: true,
-        fontFamily: kAppFontFamily,
-        fontFamilyFallback: kAppFontFallback,
-        cupertinoOverrideTheme: const CupertinoThemeData(
-          textTheme: CupertinoTextThemeData(
-            textStyle: TextStyle(
-              fontFamily: kAppFontFamily,
-              fontFamilyFallback: kAppFontFallback,
-              color: kInk,
-            ),
-            pickerTextStyle: TextStyle(
-              fontFamily: kAppFontFamily,
-              fontFamilyFallback: kAppFontFallback,
-              fontSize: 20,
-              color: kInk,
-            ),
-          ),
-        ),
-        scaffoldBackgroundColor: kCanvas,
-        pageTransitionsTheme: const PageTransitionsTheme(
-          builders: {
-            TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-            TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-          },
-        ),
-        colorScheme: const ColorScheme.light(
-          primary: kInk,
-          onPrimary: Colors.white,
-          secondary: kInk,
-          onSecondary: Colors.white,
-          surface: kCanvas,
-          onSurface: kInk,
-          primaryContainer: kSurface,
-          onPrimaryContainer: kInk,
-          secondaryContainer: kSurface,
-          onSecondaryContainer: kInk,
-          outline: kHairline,
-        ),
-        chipTheme: ChipThemeData(
-          backgroundColor: kCanvas,
-          selectedColor: kInk,
-          labelStyle: const TextStyle(fontSize: 13.5, color: kInk),
-          secondaryLabelStyle: const TextStyle(fontSize: 13.5, color: Colors.white),
-          side: const BorderSide(color: kHairline),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        ),
-        dialogTheme: const DialogThemeData(backgroundColor: kCanvas),
-        datePickerTheme: const DatePickerThemeData(backgroundColor: kCanvas),
-        timePickerTheme: const TimePickerThemeData(backgroundColor: kCanvas),
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: _themeMode,
+      home: DeltaHomeShell(
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
       ),
-      home: const DeltaHomeShell(),
     );
   }
 }
 
 class DeltaHomeShell extends StatefulWidget {
-  const DeltaHomeShell({super.key});
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
+
+  const DeltaHomeShell({
+    super.key,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
+  });
 
   @override
   State<DeltaHomeShell> createState() => _DeltaHomeShellState();
@@ -111,6 +227,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   UserProfile _profile = const UserProfile();
   Map<String, List<String>> _bodyTags = const {};
   List<String> _bodyTagOptions = kBodyStateTags;
+  Map<String, DailyWeather> _dailyWeather = const {};
+  WeatherSettings _weatherSettings = const WeatherSettings();
+  bool _dailyPoemEnabled = true;
 
   String _filterKind = 'all';
   String _timelineDate = localTodayIso();
@@ -160,6 +279,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         }
         if (!_pinLocked) {
           _reloadAll();
+          _refreshWeatherSilently();
         }
       }
     }
@@ -171,6 +291,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final media = MediaStore(docDir);
     final pinHash = await db.getLocalPinHash();
     final autoLock = await db.getAutoLockOnBackground();
+    final savedTheme = parseThemeMode(await db.getThemeModeSetting());
+    widget.onThemeModeChanged?.call(savedTheme);
 
     _db = db;
     _media = media;
@@ -180,9 +302,21 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
 
     if (!_pinLocked) {
       await _reloadAll();
+      unawaited(_refreshWeatherSilently());
     }
     if (mounted) {
       setState(() => _initializing = false);
+    }
+  }
+
+  Future<void> _refreshWeatherSilently() async {
+    final db = _db;
+    if (db == null) return;
+    final updated = await WeatherService.maybeRefreshTodayWeather(db);
+    if (updated == null || !mounted) return;
+    final allWeather = await db.getAllDailyWeather();
+    if (mounted) {
+      setState(() => _dailyWeather = allWeather);
     }
   }
 
@@ -200,6 +334,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       db.getAllBodyTags(),
       db.getBodyTagOptions(),
       db.getAutoLockOnBackground(),
+      db.getAllDailyWeather(),
+      db.getWeatherSettings(),
+      db.getDailyPoemEnabled(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -211,6 +348,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _bodyTags = results[5] as Map<String, List<String>>;
       _bodyTagOptions = results[6] as List<String>;
       _autoLockOnBg = results[7] as bool;
+      _dailyWeather = results[8] as Map<String, DailyWeather>;
+      _weatherSettings = results[9] as WeatherSettings;
+      _dailyPoemEnabled = results[10] as bool;
       _reloadSeq++;
     });
   }
@@ -326,7 +466,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     if (_initializing) {
-      return const Scaffold(
+      return Scaffold(
         backgroundColor: kCanvas,
         body: Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2)),
       );
@@ -338,8 +478,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
 
     final today = localTodayIso();
     final pendingAiCount = _trends?.today.pendingAiCount ?? 0;
-    final showMainHeader = _tabIndex != 3;
-    final headerMonthText = '${_calendarMonth.year}年${_calendarMonth.month}月';
 
     return PopScope(
       canPop: !(_tabIndex == 0 && _monthCalendarOpen),
@@ -354,129 +492,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
           bottom: false,
           child: Column(
             children: [
-              if (showMainHeader)
-                Container(
-                  color: kCanvas,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
-                  child: Row(
-                    children: [
-                      const DeltaLogoBadge(size: 24),
-                      const SizedBox(width: 8),
-                      const Text(
-                        'Delta',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -0.3,
-                          color: kInk,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      const Text(
-                        '轻迹',
-                        style: TextStyle(fontSize: 13, color: kMuted),
-                      ),
-
-                      // Center: Clickable Month Switcher
-                      Expanded(
-                        child: Center(
-                          child: InkWell(
-                            onTap: () => _toggleMonthCalendar(),
-                            borderRadius: BorderRadius.circular(8),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    headerMonthText,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w500,
-                                      color: kInk,
-                                      fontFeatures: kTabularFigures,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 3),
-                                  AnimatedRotation(
-                                    turns: _monthCalendarOpen ? 0.5 : 0.0,
-                                    duration: const Duration(milliseconds: 200),
-                                    child: const Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      size: 16,
-                                      color: kMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // Right: Back to Today / Pending AI + Search button
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (_tabIndex == 0 && _timelineDate != today)
-                            InkWell(
-                              onTap: () => _selectTimelineDate(today),
-                              borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                                decoration: BoxDecoration(
-                                  color: kSurface,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(color: kHairline),
-                                ),
-                                child: const Text(
-                                  '今天',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w500,
-                                    color: kInk,
-                                  ),
-                                ),
-                              ),
-                            )
-                          else if (pendingAiCount > 0)
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: kAmberAccent,
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  '$pendingAiCount',
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                    color: kAmberAccent,
-                                    fontFeatures: kTabularFigures,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            onPressed: _openGlobalSearch,
-                            tooltip: '搜索记录',
-                            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                            padding: EdgeInsets.zero,
-                            icon: const Icon(Icons.search_rounded, size: 21, color: kInk),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-
               Expanded(
                 child: IndexedStack(
                   index: _tabIndex,
@@ -489,6 +504,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                       bodyTags: _bodyTags,
                       bodyTagOptions: _bodyTagOptions,
                       onToggleBodyTag: _toggleBodyTag,
+                      dailyWeather: _dailyWeather,
+                      weatherEnabled: _weatherSettings.enabled,
+                      dailyPoemEnabled: _dailyPoemEnabled,
                       filterKind: _filterKind,
                       onFilterKindChanged: (k) => setState(() => _filterKind = k),
                       selectedDate: _timelineDate,
@@ -500,6 +518,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                       highlightedEntryId: _highlightedEntryId,
                       jumpSequence: _jumpSequence,
                       openComposerSignal: _openComposerSeq,
+                      pendingAiCount: pendingAiCount,
+                      onOpenSearch: _openGlobalSearch,
                       onRefresh: _reloadAll,
                       onToast: _showToast,
                     ),
@@ -535,6 +555,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                       entries: _entries,
                       messages: _messages,
                       todaySummary: _trends?.today,
+                      profile: _profile,
+                      bodyTags: _bodyTags,
+                      dailyWeather: _dailyWeather,
                       onRefresh: _reloadAll,
                       onJumpToEntry: _jumpToEntry,
                     ),
@@ -542,6 +565,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                       db: _db!,
                       media: _media!,
                       latestWeightJin: _trends?.today.weightJin,
+                      themeMode: widget.themeMode,
+                      onThemeModeChanged: widget.onThemeModeChanged,
                       onChanged: () => _reloadAll(),
                       onLockNow: () => setState(() => _pinLocked = true),
                       refreshSignal: _reloadSeq,
@@ -554,7 +579,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         ),
 
         bottomNavigationBar: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: kCanvas,
             border: Border(top: BorderSide(color: kHairline)),
           ),
@@ -590,16 +615,16 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                               color: kInk,
                               borderRadius: BorderRadius.circular(9),
                             ),
-                            child: const Icon(Icons.add_rounded, size: 18, color: Colors.white),
+                            child: Icon(Icons.add_rounded, size: 18, color: kOnInk),
                           ),
                           const SizedBox(height: 4),
-                          const Text(
+                          Text(
                             '记一笔',
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.0,
-                              fontWeight: FontWeight.w600,
-                              color: kInk,
+                              fontWeight: _tabIndex == 0 ? FontWeight.w600 : FontWeight.w500,
+                              color: _tabIndex == 0 ? kInk : kMuted,
                             ),
                           ),
                         ],
@@ -682,7 +707,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
+              Row(
                 children: [
                   DeltaLogoBadge(size: 24),
                   SizedBox(width: 8),
@@ -691,7 +716,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                 ],
               ),
               const SizedBox(height: 6),
-              const Text('请输入本机隐私锁 PIN 解锁个人账本',
+              Text('请输入本机隐私锁 PIN 解锁个人账本',
                   style: TextStyle(fontSize: 13, color: kSub)),
               const SizedBox(height: 16),
               TextField(
@@ -701,7 +726,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                 style: const TextStyle(fontSize: 16, fontFeatures: kTabularFigures),
                 decoration: InputDecoration(
                   hintText: '输入 PIN 码',
-                  hintStyle: const TextStyle(fontSize: 15, color: kMuted),
+                  hintStyle: TextStyle(fontSize: 15, color: kMuted),
                   filled: true,
                   fillColor: kSurface,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -713,7 +738,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
               ),
               if (_pinError != null) ...[
                 const SizedBox(height: 8),
-                Text(_pinError!, style: const TextStyle(fontSize: 13, color: kDanger)),
+                Text(_pinError!, style: TextStyle(fontSize: 13, color: kDanger)),
               ],
               const SizedBox(height: 14),
               SizedBox(
@@ -727,6 +752,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     if (db.verifyPin(_pinInputCtrl.text, hash)) {
                       _pinInputCtrl.clear();
                       await _reloadAll();
+                      unawaited(_refreshWeatherSilently());
                       if (mounted) {
                         setState(() {
                           _pinError = null;

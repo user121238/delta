@@ -44,6 +44,57 @@ class AiParseResult {
 class AiClient {
   AiClient._();
 
+  static const String nextMealPromptMarker = '[NEXT_MEAL_RECOMMEND]';
+  static const String nutritionGapPromptMarker = '[NUTRITION_GAP_CHECK]';
+
+  static String mealSlotForHour(int hour) {
+    if (hour >= 5 && hour < 11) return '早餐';
+    if (hour >= 11 && hour < 14) return '午餐';
+    if (hour >= 14 && hour < 17) return '下午加餐';
+    if (hour >= 17 && hour < 21) return '晚餐';
+    return '宵夜';
+  }
+
+  static String buildNextMealPrompt({
+    required int hour,
+    required DailySummary? summary,
+    required UserProfile profile,
+    required List<String> todayTags,
+    required DailyWeather? todayWeather,
+    String? solarTermName,
+  }) {
+    final slot = mealSlotForHour(hour);
+    final remKcal = summary?.remainingKcal ?? profile.dailyCalorieBudget;
+    final remP = (profile.effectiveProteinGoalG - (summary?.proteinG ?? 0)).round();
+    final remC = (profile.effectiveCarbsGoalG - (summary?.carbsG ?? 0)).round();
+    final remF = (profile.effectiveFatGoalG - (summary?.fatG ?? 0)).round();
+    final parts = <String>[
+      '$nextMealPromptMarker 请根据我当前的实时状态推荐「$slot」方案：',
+      '- 今日剩余热量额度：$remKcal kcal（运动折算 ${(profile.exerciseBonusRatio * 100).round()}%）',
+      '- 营养缺口：蛋白 ${remP}g / 碳水 ${remC}g / 脂肪 ${remF}g',
+      if (profile.preferences.trim().isNotEmpty) '- 个人偏好：${profile.preferences.trim()}',
+      if (todayTags.isNotEmpty) '- 今日身体状态：${todayTags.join('、')}${todayTags.contains('高钠') ? '（注意清淡控钠）' : ''}',
+      if (todayWeather != null)
+        '- 今日天气：${todayWeather.displayText}${todayWeather.condition == WeatherConditions.cold ? '（降温偏冷，优先推荐热汤暖食）' : ''}',
+      if (solarTermName != null && solarTermName.isNotEmpty) '- 今日节气：$solarTermName',
+      '请给出 2~3 个具体、好买好做的方案，每项标明估算热量和蛋白质克数，直接给结论、零废话。不要新建 entries 记录。',
+    ];
+    return parts.join('\n');
+  }
+
+  static String buildNutritionGapPrompt({
+    required DailySummary? summary,
+    required UserProfile profile,
+  }) {
+    final remKcal = summary?.remainingKcal ?? profile.dailyCalorieBudget;
+    final pDone = (summary?.proteinG ?? 0).round();
+    final cDone = (summary?.carbsG ?? 0).round();
+    final fDone = (summary?.fatG ?? 0).round();
+    return '$nutritionGapPromptMarker 请结合我今日已摄入与目标：剩余 $remKcal kcal，'
+        '蛋白 $pDone/${profile.effectiveProteinGoalG}g，碳水 $cDone/${profile.effectiveCarbsGoalG}g，'
+        '脂肪 $fDone/${profile.effectiveFatGoalG}g，简炼指出今天最该补/该控什么，不要新建 entries 记录。';
+  }
+
   static final http.Client _httpClient = http.Client();
 
   static Future<({int latencyMs, String detail})> testConnection({

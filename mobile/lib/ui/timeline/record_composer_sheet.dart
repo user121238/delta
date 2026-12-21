@@ -298,7 +298,10 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
       final pickedSnapshot = List<File>.from(_pickedImages);
       AiParseResult parsed;
       try {
-        final snapshot = await widget.db.buildDynamicContextSnapshot(localTodayIso());
+        final snapshot = await widget.db.buildDynamicContextSnapshot(
+          localTodayIso(),
+          queryHint: raw,
+        );
         parsed = await AiClient.parseTimelineLog(
           config: aiConfig,
           snapshot: snapshot,
@@ -374,7 +377,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
               // Header with Segmented Switch + Date + Cancel
               Container(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: kHairline)),
                 ),
                 child: Row(
@@ -415,25 +418,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                     ),
                     const Spacer(),
                     InkWell(
-                      onTap: _busy
-                          ? null
-                          : () async {
-                              final now = DateTime.now();
-                              final firstDate = DateTime(2020);
-                              final rawInitial = DateTime.tryParse(_composerDate) ?? now;
-                              final safeInitial = rawInitial.isAfter(now)
-                                  ? now
-                                  : (rawInitial.isBefore(firstDate) ? firstDate : rawInitial);
-                              final picked = await showDatePicker(
-                                context: context,
-                                initialDate: safeInitial,
-                                firstDate: firstDate,
-                                lastDate: now,
-                              );
-                              if (picked != null && mounted) {
-                                setState(() => _composerDate = fmtIsoDate(picked));
-                              }
-                            },
+                      onTap: _busy ? null : _openComposerDatePicker,
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -442,9 +427,9 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          _composerDate == localTodayIso() ? '今天' : _composerDate.substring(5),
-                          style: const TextStyle(
-                            fontSize: 11.5,
+                          _formatComposerDateLabel(_composerDate),
+                          style: TextStyle(
+                            fontSize: 12,
                             fontWeight: FontWeight.w500,
                             color: kInk,
                             fontFeatures: kTabularFigures,
@@ -459,7 +444,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                         minimumSize: const Size(0, 32),
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
-                      child: const Text('取消', style: TextStyle(fontSize: 14, color: kMuted)),
+                      child: Text('取消', style: TextStyle(fontSize: 14, color: kMuted)),
                     ),
                   ],
                 ),
@@ -469,74 +454,88 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
               if (_templates.isNotEmpty)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+                  padding: const EdgeInsets.fromLTRB(20, 10, 0, 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         '常记一键复记',
-                        style: TextStyle(fontSize: 11.5, color: kMuted),
+                        style: TextStyle(fontSize: 12, color: kMuted),
                       ),
                       const SizedBox(height: 6),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final tpl in _templates)
-                              Padding(
-                                padding: const EdgeInsets.only(right: 6),
-                                child: InkWell(
-                                  onTap: _busy ? null : () => _applyTemplate(tpl),
-                                  borderRadius: BorderRadius.circular(999),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                    decoration: BoxDecoration(
-                                      color: kSurface,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(color: kHairline),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(
-                                          width: 5,
-                                          height: 5,
-                                          decoration: BoxDecoration(
-                                            color: tpl.sample.kind == EntryKinds.workout
-                                                ? kCobaltAccent
-                                                : kAmberAccent,
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 5),
-                                        ConstrainedBox(
-                                          constraints: const BoxConstraints(maxWidth: 130),
-                                          child: Text(
-                                            tpl.sample.summary,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              fontWeight: FontWeight.w500,
-                                              color: kInk,
+                      ShaderMask(
+                        shaderCallback: (bounds) => const LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            Colors.white,
+                            Colors.white,
+                            Colors.transparent,
+                          ],
+                          stops: [0.0, 0.90, 1.0],
+                        ).createShader(bounds),
+                        blendMode: BlendMode.dstIn,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(right: 28),
+                          child: Row(
+                            children: [
+                              for (final tpl in _templates)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: InkWell(
+                                    onTap: _busy ? null : () => _applyTemplate(tpl),
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: kSurface,
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(color: kHairline),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 5,
+                                            height: 5,
+                                            decoration: BoxDecoration(
+                                              color: tpl.sample.kind == EntryKinds.workout
+                                                  ? kCobaltAccent
+                                                  : kAmberAccent,
+                                              shape: BoxShape.circle,
                                             ),
                                           ),
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '${tpl.sample.kind == EntryKinds.workout ? tpl.sample.activeKcal : tpl.sample.kcal}',
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: kMuted,
-                                            fontFeatures: kTabularFigures,
+                                          const SizedBox(width: 5),
+                                          ConstrainedBox(
+                                            constraints: const BoxConstraints(maxWidth: 130),
+                                            child: Text(
+                                              tpl.sample.summary,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w500,
+                                                color: kInk,
+                                              ),
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '${tpl.sample.kind == EntryKinds.workout ? tpl.sample.activeKcal : tpl.sample.kcal}',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              color: kMuted,
+                                              fontFeatures: kTabularFigures,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -549,6 +548,103 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         ),
       ),
     );
+  }
+
+  String _formatComposerDateLabel(String isoDate) {
+    final short = isoDate.length >= 10 ? isoDate.substring(5) : isoDate;
+    if (isoDate == localTodayIso()) return '今天 $short';
+    if (isoDate == localOffsetIso(-1)) return '昨天 $short';
+    return short;
+  }
+
+  Future<void> _openComposerDatePicker() async {
+    final today = localTodayIso();
+    final yesterday = localOffsetIso(-1);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '记录日期',
+                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+              ),
+              const SizedBox(height: 8),
+              for (final opt in [
+                (today, '今天（${today.substring(5)}）'),
+                (yesterday, '昨天（${yesterday.substring(5)}）'),
+                ('__custom__', '选择更早日期…'),
+              ])
+                InkWell(
+                  onTap: () => Navigator.pop(ctx, opt.$1),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 13),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            opt.$2,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: _composerDate == opt.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: kInk,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ),
+                        if (_composerDate == opt.$1)
+                          Icon(Icons.check_rounded, size: 18, color: kCobaltAccent),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice != '__custom__') {
+      setState(() => _composerDate = choice);
+      return;
+    }
+    final now = DateTime.now();
+    final firstDate = DateTime(2020);
+    final rawInitial = DateTime.tryParse(_composerDate) ?? now;
+    final safeInitial = rawInitial.isAfter(now)
+        ? now
+        : (rawInitial.isBefore(firstDate) ? firstDate : rawInitial);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: safeInitial,
+      firstDate: firstDate,
+      lastDate: now,
+    );
+    if (picked != null && mounted) {
+      setState(() => _composerDate = fmtIsoDate(picked));
+    }
   }
 
   Widget _buildImageStrip({required bool showIndexBadge}) {
@@ -578,7 +674,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                       border: Border.all(color: kHairline),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(Icons.add_rounded, size: 22, color: kMuted),
+                    child: Icon(Icons.add_rounded, size: 22, color: kMuted),
                   ),
                 );
               }
@@ -617,16 +713,16 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                           width: 18,
                           height: 18,
                           alignment: Alignment.center,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: kInk,
                             shape: BoxShape.circle,
                           ),
                           child: Text(
                             '${idx + 1}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                              color: kOnInk,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
@@ -646,7 +742,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                             shape: BoxShape.circle,
                             border: Border.all(color: kHairline),
                           ),
-                          child: const Icon(Icons.close_rounded, size: 12, color: kSub),
+                          child: Icon(Icons.close_rounded, size: 12, color: kSub),
                         ),
                       ),
                     ),
@@ -660,7 +756,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           const SizedBox(height: 6),
           Text(
             '已选 ${_pickedImages.length} 张 · 提交将按序编号【图0】~【图${_pickedImages.length - 1}】防串图（最多 9 张）',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               color: kMuted,
               fontFeatures: kTabularFigures,
@@ -679,7 +775,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           onPressed: _busy ? null : () => _pickFrom(camera: true),
           style: OutlinedButton.styleFrom(
             foregroundColor: kSub,
-            side: const BorderSide(color: kHairline),
+            side: BorderSide(color: kHairline),
             minimumSize: const Size(0, 40),
             padding: const EdgeInsets.symmetric(horizontal: 12),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -692,7 +788,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           onPressed: _busy ? null : () => _pickFrom(camera: false),
           style: OutlinedButton.styleFrom(
             foregroundColor: kSub,
-            side: const BorderSide(color: kHairline),
+            side: BorderSide(color: kHairline),
             minimumSize: const Size(0, 40),
             padding: const EdgeInsets.symmetric(horizontal: 12),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
@@ -713,10 +809,10 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           TextField(
             controller: _aiTextCtrl,
             maxLines: 3,
-            style: const TextStyle(fontSize: 16, height: 1.5, color: kInk),
+            style: TextStyle(fontSize: 16, height: 1.5, color: kInk),
             decoration: InputDecoration(
               hintText: '像聊天一样记一笔，例如：中午食堂吃了烤鸡腿、炒青菜和半碗米饭，约 580 kcal…',
-              hintStyle: const TextStyle(fontSize: 15, color: kMuted),
+              hintStyle: TextStyle(fontSize: 15, color: kMuted),
               filled: true,
               fillColor: kSurface,
               contentPadding: const EdgeInsets.all(14),
@@ -729,11 +825,11 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           _buildImageStrip(showIndexBadge: true),
           if (_statusText != null && _busy) ...[
             const SizedBox(height: 8),
-            Text(_statusText!, style: const TextStyle(fontSize: 12, color: kSub)),
+            Text(_statusText!, style: TextStyle(fontSize: 12, color: kSub)),
           ],
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: const TextStyle(fontSize: 12, color: kDanger)),
+            Text(_error!, style: TextStyle(fontSize: 12, color: kDanger)),
           ],
           const SizedBox(height: 14),
           Row(
@@ -749,10 +845,10 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
                 child: _busy
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: kOnInk),
                       )
                     : const Text(
                         '拆解并记录',
@@ -801,7 +897,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: _manualKind == k.$1 ? Colors.white : kSub,
+                            color: _manualKind == k.$1 ? kOnInk : kSub,
                           ),
                         ),
                       ),
@@ -946,7 +1042,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           _buildImageStrip(showIndexBadge: false),
           if (_error != null) ...[
             const SizedBox(height: 8),
-            Text(_error!, style: const TextStyle(fontSize: 12, color: kDanger)),
+            Text(_error!, style: TextStyle(fontSize: 12, color: kDanger)),
           ],
           const SizedBox(height: 14),
           Row(
@@ -1007,7 +1103,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 12, color: kMuted)),
         const SizedBox(height: 5),
         InkWell(
           onTap: onTap,
@@ -1035,7 +1131,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                     ),
                   ),
                 ),
-                const Icon(Icons.unfold_more_rounded, size: 15, color: kMuted),
+                Icon(Icons.unfold_more_rounded, size: 15, color: kMuted),
               ],
             ),
           ),
@@ -1052,15 +1148,15 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 12, color: kMuted)),
         const SizedBox(height: 5),
         TextField(
           controller: ctrl,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400, color: kInk),
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w400, color: kInk),
           decoration: InputDecoration(
             isDense: true,
             hintText: hint,
-            hintStyle: const TextStyle(fontSize: 14.5, color: kMuted),
+            hintStyle: TextStyle(fontSize: 14.5, color: kMuted),
             filled: true,
             fillColor: kSurface,
             contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

@@ -157,14 +157,14 @@ class BurnBarIndicator extends StatelessWidget {
       child: Container(
         width: 28,
         height: 3,
-        color: isSelected ? Colors.white.withValues(alpha: 0.22) : kHairline,
+        color: isSelected ? kOnSelected.withValues(alpha: 0.24) : kHairline,
         alignment: Alignment.centerLeft,
         child: FractionallySizedBox(
           widthFactor: factor,
           heightFactor: 1.0,
           child: Container(
             decoration: BoxDecoration(
-              color: isSelected ? const Color(0xFF38BDF8) : kCobaltAccent,
+              color: isSelected ? kSelectedSubAccent : kCobaltAccent,
               borderRadius: BorderRadius.circular(999),
             ),
           ),

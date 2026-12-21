@@ -1,25 +1,25 @@
 import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 
-Widget settingsIosIconTile(IconData icon, Color bgColor) {
+Widget settingsIosIconTile(IconData icon, [Color? bgColor]) {
   return Container(
     width: 28,
     height: 28,
     decoration: BoxDecoration(
-      color: bgColor,
-      borderRadius: BorderRadius.circular(7),
+      color: kSettingsIconBg,
+      borderRadius: BorderRadius.circular(8),
     ),
-    child: Icon(icon, size: 16, color: Colors.white),
+    child: Icon(icon, size: 16, color: kSettingsIconFg),
   );
 }
 
 Widget settingsGroupHeader(String title) {
   return Padding(
-    padding: const EdgeInsets.fromLTRB(32, 18, 20, 7),
+    padding: const EdgeInsets.fromLTRB(32, 14, 20, 6),
     child: Text(
       title,
-      style: const TextStyle(
-        fontSize: 12.5,
+      style: TextStyle(
+        fontSize: 12,
         fontWeight: FontWeight.w500,
         color: kSub,
         letterSpacing: 0.2,
@@ -56,7 +56,7 @@ Widget settingsSingleLineCell(
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 12, color: kMuted)),
         const SizedBox(height: 6),
         TextField(
           controller: ctrl,
@@ -71,7 +71,7 @@ Widget settingsSingleLineCell(
           ),
           decoration: InputDecoration.collapsed(
             hintText: hint ?? '',
-            hintStyle: const TextStyle(fontSize: 14.5, color: kMuted),
+            hintStyle: TextStyle(fontSize: 14.5, color: kMuted),
           ),
         ),
       ],
@@ -96,7 +96,7 @@ Widget settingsNavRow({
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, color: kInk),
+              style: TextStyle(fontSize: 15, color: kInk),
             ),
           ),
           const SizedBox(width: 8),
@@ -122,7 +122,7 @@ Widget settingsReadOnlyKvRow({
         children: [
           SizedBox(
             width: 108,
-            child: Text(label, style: const TextStyle(fontSize: 14.5, color: kSub)),
+            child: Text(label, style: TextStyle(fontSize: 14.5, color: kSub)),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -141,7 +141,7 @@ Widget settingsReadOnlyKvRow({
           ),
           if (onTap != null) ...[
             const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded, size: 18, color: kMuted),
+            Icon(Icons.chevron_right_rounded, size: 18, color: kMuted),
           ],
         ],
       ),
@@ -169,12 +169,12 @@ PreferredSizeWidget settingsSubPageAppBar(
     titleSpacing: 0,
     leading: IconButton(
       onPressed: () => Navigator.of(context).pop(),
-      icon: const Icon(Icons.chevron_left_rounded, size: 26, color: kInk),
+      icon: Icon(Icons.chevron_left_rounded, size: 26, color: kInk),
       tooltip: '返回',
     ),
     title: Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 17,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.2,
@@ -182,7 +182,7 @@ PreferredSizeWidget settingsSubPageAppBar(
       ),
     ),
     actions: actions,
-    bottom: const PreferredSize(
+    bottom: PreferredSize(
       preferredSize: Size.fromHeight(1),
       child: Divider(height: 1, color: kHairline),
     ),
@@ -203,12 +203,12 @@ PreferredSizeWidget settingsEditSubPageAppBar(
     leadingWidth: 68,
     leading: TextButton(
       onPressed: busy ? null : () => Navigator.of(context).pop(),
-      child: const Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
+      child: Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
     ),
     centerTitle: true,
     title: Text(
       title,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 16.5,
         fontWeight: FontWeight.w600,
         letterSpacing: -0.2,
@@ -219,12 +219,12 @@ PreferredSizeWidget settingsEditSubPageAppBar(
       TextButton(
         onPressed: busy ? null : onSave,
         child: busy
-            ? const SizedBox(
+            ? SizedBox(
                 width: 15,
                 height: 15,
                 child: CircularProgressIndicator(strokeWidth: 2, color: kCobaltAccent),
               )
-            : const Text(
+            : Text(
                 '保存',
                 style: TextStyle(
                   fontSize: 15.5,
@@ -234,7 +234,7 @@ PreferredSizeWidget settingsEditSubPageAppBar(
               ),
       ),
     ],
-    bottom: const PreferredSize(
+    bottom: PreferredSize(
       preferredSize: Size.fromHeight(1),
       child: Divider(height: 1, color: kHairline),
     ),

@@ -212,7 +212,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             const SizedBox(width: 12),
             Text(
               label,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w500,
                 color: kInk,
@@ -221,7 +221,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             const Spacer(),
             Text(
               valueText,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w600,
                 color: kSub,
@@ -229,7 +229,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
               ),
             ),
             const SizedBox(width: 4),
-            const Icon(Icons.chevron_right_rounded, size: 19, color: kMuted),
+            Icon(Icons.chevron_right_rounded, size: 19, color: kMuted),
           ],
         ),
       ),
@@ -253,7 +253,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             children: [
               settingsIosIconTile(Icons.directions_bike_rounded, kEmeraldAccent),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Text(
                   '运动消耗折算额度',
                   style: TextStyle(
@@ -265,7 +265,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
               ),
               Text(
                 _exerciseRatioLabel(_profile.exerciseBonusRatio),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: kCobaltAccent,
@@ -351,7 +351,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
         children: [
           settingsIosIconTile(Icons.person_outline_rounded, kSub),
           const SizedBox(width: 12),
-          const Text(
+          Text(
             '性别',
             style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: kInk),
           ),
@@ -432,7 +432,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 valueText: '${_profile.heightCm.round()} cm',
                 onTap: _pickHeight,
               ),
-              const Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: kHairline),
               _pickerItemRow(
                 icon: Icons.monitor_weight_outlined,
                 iconBg: kIndigoAccent,
@@ -440,7 +440,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 valueText: '${_profile.targetWeightJin.toStringAsFixed(1)} 斤',
                 onTap: _pickTargetWeight,
               ),
-              const Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: kHairline),
               _pickerItemRow(
                 icon: Icons.local_fire_department_outlined,
                 iconBg: kAmberAccent,
@@ -448,7 +448,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 valueText: '${formatCommaInt(_profile.dailyCalorieBudget)} kcal',
                 onTap: _pickDailyBudget,
               ),
-              const Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: kHairline),
               _exerciseRatioRow(),
             ],
           ),
@@ -457,7 +457,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
           settingsGroupedContainer(
             children: [
               _genderRow(),
-              const Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: kHairline),
               _pickerItemRow(
                 icon: Icons.cake_outlined,
                 iconBg: kSub,
@@ -465,7 +465,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 valueText: '${_profile.age} 岁',
                 onTap: _pickAge,
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
                 child: Row(
@@ -476,7 +476,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                         children: [
                           Text(
                             '参考 BMR $estBmr · 久坐 TDEE $estTdee kcal',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
                               color: kInk,
@@ -484,7 +484,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                             ),
                           ),
                           const SizedBox(height: 2),
-                          const Text(
+                          Text(
                             '基于 Mifflin-St Jeor 公式推算，已自动注入 AI 复盘',
                             style: TextStyle(fontSize: 11.5, color: kMuted),
                           ),
@@ -506,7 +506,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                                   '已采纳稳健减脂预算 ${formatCommaInt(suggested)} kcal',
                                 );
                               },
-                        child: const Text('采纳建议', style: TextStyle(fontSize: 12.5, color: kCobaltAccent)),
+                        child: Text('采纳建议', style: TextStyle(fontSize: 12.5, color: kCobaltAccent)),
                       ),
                   ],
                 ),
@@ -520,7 +520,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
               children: [
                 Text(
                   hasCustomMacros ? '三大营养素目标（自定义）' : '三大营养素目标（随预算自动推导）',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                     color: kSub,
@@ -530,7 +530,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 if (hasCustomMacros)
                   GestureDetector(
                     onTap: _busy ? null : _resetAutoMacros,
-                    child: const Text(
+                    child: Text(
                       '恢复自动',
                       style: TextStyle(
                         fontSize: 12.5,
@@ -558,7 +558,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                           apply: (cur, v) => cur.copyWith(proteinGoalG: v),
                         ),
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               settingsReadOnlyKvRow(
                 label: '碳水目标',
                 value: '${_profile.effectiveCarbsGoalG} g',
@@ -572,7 +572,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                           apply: (cur, v) => cur.copyWith(carbsGoalG: v),
                         ),
               ),
-              const Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: kHairline),
               settingsReadOnlyKvRow(
                 label: '脂肪目标',
                 value: '${_profile.effectiveFatGoalG} g',
@@ -603,7 +603,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               '自动注入每次复盘对话与餐饮拆解',
                               style: TextStyle(fontSize: 12, color: kMuted),
                             ),
@@ -622,7 +622,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 16),
                         child: Icon(Icons.chevron_right_rounded, size: 19, color: kMuted),
                       ),

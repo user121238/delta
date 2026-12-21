@@ -37,7 +37,12 @@ class TimelineEntryRow extends StatelessWidget {
     };
 
     final (metricStr, metricColor) = formatEntryMetric(entry);
+    final displaySummary = _displayEntrySummary(entry);
     final detailLine = formatEntryDetailLine(entry);
+    final trimmedComment = entry.aiComment.replaceAll('\n', ' ').trim();
+    final hasRightVisual = entry.mediaUrls.isNotEmpty || entry.kind == EntryKinds.workout;
+    final hasStatusTags = isDraft || isPending || entry.isHalved || entry.isHighSodium;
+    final hasBothLines = detailLine.isNotEmpty && trimmedComment.isNotEmpty;
 
     return Container(
       decoration: isHighlighted
@@ -66,7 +71,7 @@ class TimelineEntryRow extends StatelessWidget {
                     alignment: Alignment.topRight,
                     child: Text(
                       timeStr,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: kMuted,
@@ -89,7 +94,7 @@ class TimelineEntryRow extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: dotColor,
                         shape: BoxShape.circle,
-                        boxShadow: const [
+                        boxShadow: [
                           BoxShadow(color: kCanvas, spreadRadius: 3),
                         ],
                       ),
@@ -114,93 +119,107 @@ class TimelineEntryRow extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: isLast
                         ? null
-                        : const Border(bottom: BorderSide(color: kHairline, width: 0.9)),
+                        : Border(bottom: BorderSide(color: kHairline, width: 0.9)),
                   ),
-                  child: Row(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
+                      // Row 1 (full width): Title left + Metric right — guarantees flush vertical alignment
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              displaySummary,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: kInk,
+                              ),
+                            ),
+                          ),
+                          if (metricStr.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              metricStr,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: metricColor,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (hasStatusTags ||
+                          detailLine.isNotEmpty ||
+                          trimmedComment.isNotEmpty ||
+                          hasRightVisual) ...[
+                        const SizedBox(height: 5),
+                        // Row 2: Compact body (<= 2 lines) + optional real media/route thumb
+                        Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.baseline,
-                              textBaseline: TextBaseline.alphabetic,
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    entry.summary,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      color: kInk,
-                                    ),
-                                  ),
-                                ),
-                                if (metricStr.isNotEmpty) ...[
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    metricStr,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: metricColor,
-                                      fontFeatures: kTabularFigures,
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                            if (isDraft || isPending || entry.isHalved || entry.isHighSodium) ...[
-                              const SizedBox(height: 5),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  if (isDraft)
-                                    _inlineTag('AI 草稿 · 点此确认', const Color(0xFFFEF3C7),
-                                        const Color(0xFF92400E)),
-                                  if (isPending)
-                                    _inlineTag('待联网解析', const Color(0xFFFEF3C7),
-                                        const Color(0xFF92400E)),
-                                  if (entry.isHalved) _inlineTag('÷2 折算', kSurface, kSub),
-                                  if (entry.isHighSodium)
-                                    _inlineTag('高钠', const Color(0xFFFFF1F2), kDanger),
+                                  if (hasStatusTags) ...[
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        if (isDraft)
+                                          _inlineTag('AI 草稿 · 点此确认', kDraftBg, kDraftFg),
+                                        if (isPending)
+                                          _inlineTag('待联网解析', kDraftBg, kDraftFg),
+                                        if (entry.isHalved) _inlineTag('÷2 折算', kSurface, kSub),
+                                        if (entry.isHighSodium)
+                                          _inlineTag('高钠', kHighSodiumBg, kDanger),
+                                      ],
+                                    ),
+                                    if (detailLine.isNotEmpty || trimmedComment.isNotEmpty)
+                                      const SizedBox(height: 5),
+                                  ],
+                                  if (detailLine.isNotEmpty)
+                                    Text(
+                                      detailLine,
+                                      maxLines: hasBothLines ? 1 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: kProseFontFamily,
+                                        fontFamilyFallback: kProseFontFallback,
+                                        fontSize: 13.5,
+                                        height: 1.45,
+                                        color: kSub,
+                                      ),
+                                    ),
+                                  if (trimmedComment.isNotEmpty) ...[
+                                    if (detailLine.isNotEmpty) const SizedBox(height: 3),
+                                    Text(
+                                      trimmedComment,
+                                      maxLines: hasBothLines ? 1 : 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: kProseFontFamily,
+                                        fontFamilyFallback: kProseFontFallback,
+                                        fontSize: 12.5,
+                                        height: 1.45,
+                                        color: kMuted,
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
-                            ],
-                            if (detailLine.isNotEmpty) ...[
-                              const SizedBox(height: 5),
-                              Text(
-                                detailLine,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  height: 1.5,
-                                  color: kSub,
-                                ),
-                              ),
-                            ],
-                            if (entry.aiComment.trim().isNotEmpty) ...[
-                              const SizedBox(height: 5),
-                              Text(
-                                entry.aiComment.replaceAll('\n', ' ').trim(),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  height: 1.45,
-                                  color: kMuted,
-                                ),
-                              ),
-                            ],
+                            ),
+                            if (hasRightVisual) _buildRightThumb(),
                           ],
                         ),
-                      ),
-                      _buildRightThumb(),
+                      ],
                     ],
                   ),
                 ),
@@ -239,10 +258,10 @@ class TimelineEntryRow extends StatelessWidget {
                   ),
                   child: Text(
                     '+${entry.mediaUrls.length - 1}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      color: kOnInk,
                       fontFeatures: kTabularFigures,
                     ),
                   ),
@@ -269,30 +288,26 @@ class TimelineEntryRow extends StatelessWidget {
       );
     }
 
-    if (entry.kind == EntryKinds.meal) {
-      return Container(
-        margin: const EdgeInsets.only(left: 12),
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          color: kSurface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kHairline),
-        ),
-        child: const Center(
-          child: Icon(Icons.restaurant_rounded, size: 19, color: kAmberAccent),
-        ),
-      );
-    }
-
     return const SizedBox.shrink();
+  }
+
+  String _displayEntrySummary(EntryItem item) {
+    final raw = item.summary.trim();
+    if (item.kind != EntryKinds.weight || item.jin == null) return raw;
+    final cleaned = raw
+        .replaceAll(RegExp(r'\s*\d+(?:\.\d+)?\s*(?:斤|kg|KG)\s*$'), '')
+        .replaceAll(RegExp(r'\s*[·•\-]\s*$'), '')
+        .trim();
+    if (cleaned.isEmpty) return '空腹晨重';
+    if (cleaned == '晨重') return '空腹晨重';
+    return cleaned;
   }
 
   Widget _inlineTag(String label, Color bg, Color fg) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-      child: Text(label, style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg)),
+      child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: fg)),
     );
   }
 }
@@ -338,7 +353,7 @@ Future<void> showNodeQuickMenu({
                     entry.summary,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w600,
                       color: kInk,
@@ -347,7 +362,7 @@ Future<void> showNodeQuickMenu({
                   const SizedBox(height: 2),
                   Text(
                     '${entry.occurredDate} · $timeStr',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: kMuted,
                       fontFeatures: kTabularFigures,
@@ -356,18 +371,18 @@ Future<void> showNodeQuickMenu({
                 ],
               ),
             ),
-            const Divider(height: 1, color: kHairline),
+            Divider(height: 1, color: kHairline),
             ListTile(
-              leading: const Icon(Icons.edit_outlined, size: 20, color: kInk),
-              title: const Text('编辑', style: TextStyle(fontSize: 15, color: kInk)),
+              leading: Icon(Icons.edit_outlined, size: 20, color: kInk),
+              title: Text('编辑', style: TextStyle(fontSize: 15, color: kInk)),
               onTap: () {
                 Navigator.pop(ctx);
                 onEdit();
               },
             ),
             ListTile(
-              leading: const Icon(Icons.copy_outlined, size: 20, color: kInk),
-              title: const Text('再记一次（复制到今天）', style: TextStyle(fontSize: 15, color: kInk)),
+              leading: Icon(Icons.copy_outlined, size: 20, color: kInk),
+              title: Text('再记一次（复制到今天）', style: TextStyle(fontSize: 15, color: kInk)),
               onTap: () async {
                 Navigator.pop(ctx);
                 await onDuplicateToToday();
@@ -375,10 +390,10 @@ Future<void> showNodeQuickMenu({
             ),
             if (entry.kind == EntryKinds.meal)
               ListTile(
-                leading: const Icon(Icons.exposure_neg_2_rounded, size: 20, color: kInk),
+                leading: Icon(Icons.exposure_neg_2_rounded, size: 20, color: kInk),
                 title: Text(
                   entry.isHalved ? '恢复整份（取消 ÷2）' : '÷2 双人份折半',
-                  style: const TextStyle(fontSize: 15, color: kInk),
+                  style: TextStyle(fontSize: 15, color: kInk),
                 ),
                 onTap: () async {
                   Navigator.pop(ctx);
@@ -386,8 +401,8 @@ Future<void> showNodeQuickMenu({
                 },
               ),
             ListTile(
-              leading: const Icon(Icons.delete_outline_rounded, size: 20, color: kDanger),
-              title: const Text('移入回收站', style: TextStyle(fontSize: 15, color: kDanger)),
+              leading: Icon(Icons.delete_outline_rounded, size: 20, color: kDanger),
+              title: Text('移入回收站', style: TextStyle(fontSize: 15, color: kDanger)),
               onTap: () {
                 Navigator.pop(ctx);
                 onDelete();

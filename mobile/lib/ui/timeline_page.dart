@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/app_db.dart';
+import '../data/daily_poems.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
@@ -10,6 +11,7 @@ import 'timeline/month_calendar_overlay.dart';
 import 'timeline/record_composer_sheet.dart';
 import 'timeline/timeline_entry_row.dart';
 import 'timeline/timeline_models.dart';
+import 'timeline/weather_sheet.dart';
 import 'timeline/week_calendar_strip.dart';
 import 'widgets/shared_widgets.dart';
 
@@ -21,6 +23,9 @@ class TimelinePage extends StatefulWidget {
   final Map<String, List<String>> bodyTags;
   final List<String> bodyTagOptions;
   final Future<void> Function(String date, String tag)? onToggleBodyTag;
+  final Map<String, DailyWeather> dailyWeather;
+  final bool weatherEnabled;
+  final bool dailyPoemEnabled;
   final String filterKind;
   final ValueChanged<String> onFilterKindChanged;
   final String selectedDate;
@@ -32,6 +37,8 @@ class TimelinePage extends StatefulWidget {
   final int? highlightedEntryId;
   final int jumpSequence;
   final int openComposerSignal;
+  final int pendingAiCount;
+  final VoidCallback? onOpenSearch;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
 
@@ -44,6 +51,9 @@ class TimelinePage extends StatefulWidget {
     this.bodyTags = const {},
     this.bodyTagOptions = kBodyStateTags,
     this.onToggleBodyTag,
+    this.dailyWeather = const {},
+    this.weatherEnabled = false,
+    this.dailyPoemEnabled = true,
     required this.filterKind,
     required this.onFilterKindChanged,
     required this.selectedDate,
@@ -55,6 +65,8 @@ class TimelinePage extends StatefulWidget {
     required this.highlightedEntryId,
     required this.jumpSequence,
     required this.openComposerSignal,
+    this.pendingAiCount = 0,
+    this.onOpenSearch,
     required this.onRefresh,
     required this.onToast,
   });
@@ -355,7 +367,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
     var okCount = 0;
     try {
-      final snapshot = await widget.db.buildDynamicContextSnapshot(localTodayIso());
+      final snapshot = await widget.db.buildDynamicContextSnapshot(
+        localTodayIso(),
+        queryHint: pendingList.map((e) => e.rawText).join(' '),
+      );
       for (final item in pendingList) {
         final dataUrls = await widget.media.loadAsDataUrls(item.mediaUrls);
         final parsed = await AiClient.parseTimelineLog(
@@ -452,6 +467,35 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     }
   }
 
+  Future<void> _handleTapWeather(String dateKey) async {
+    final existing = widget.dailyWeather[dateKey];
+    if (existing == null) return;
+    final res = await showWeatherEditSheet(
+      context: context,
+      dateKey: dateKey,
+      existing: existing,
+    );
+    if (res == null || !mounted) return;
+    try {
+      if (res.cleared) {
+        await widget.db.deleteDailyWeather(dateKey);
+        await widget.onRefresh();
+        widget.onToast('已清除当日天气');
+      } else if (res.weather != null) {
+        await widget.db.upsertDailyWeather(res.weather!);
+        await widget.onRefresh();
+        widget.onToast('已更新天气：${res.weather!.displayText}');
+      }
+    } catch (e) {
+      if (mounted) widget.onToast('天气保存失败: $e');
+    }
+  }
+
+  Future<void> _copyPoem(DailyPoem poem) async {
+    await Clipboard.setData(ClipboardData(text: poem.copyText));
+    if (mounted) widget.onToast('已复制诗句');
+  }
+
   Future<void> _openRecordSheet() async {
     final composerDate =
         widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
@@ -496,7 +540,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
           SnackBar(
             content: Text(
               '已将「${entry.summary}」移入回收站',
-              style: const TextStyle(fontSize: 13, color: Colors.white),
+              style: TextStyle(fontSize: 13, color: kOnInk),
             ),
             backgroundColor: kInk,
             behavior: SnackBarBehavior.floating,
@@ -505,7 +549,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             duration: const Duration(seconds: 3),
             action: SnackBarAction(
               label: '撤销',
-              textColor: const Color(0xFF38BDF8),
+              textColor: kSelectedSubAccent,
               onPressed: () async {
                 await widget.db.restoreEntry(entry.id);
                 await widget.onRefresh();
@@ -558,10 +602,133 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
     final activeDateKey = widget.selectedDate == 'all' ? today : widget.selectedDate;
     final activeRollup = _rollups[activeDateKey] ?? const DayRollup();
+    final headerMonthText = '${widget.calendarMonth.year}年${widget.calendarMonth.month}月';
 
-    return Stack(
+    return Column(
       children: [
-        NestedScrollView(
+        Container(
+          color: kCanvas,
+          padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
+          child: Row(
+            children: [
+              const DeltaLogoBadge(size: 24),
+              const SizedBox(width: 8),
+              Text(
+                'Delta',
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.3,
+                  color: kInk,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Text(
+                '轻迹',
+                style: TextStyle(fontSize: 13, color: kMuted),
+              ),
+              Expanded(
+                child: Center(
+                  child: InkWell(
+                    onTap: () => widget.onToggleMonthCalendar(null),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            headerMonthText,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w500,
+                              color: kInk,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                          const SizedBox(width: 3),
+                          AnimatedRotation(
+                            turns: widget.monthCalendarOpen ? 0.5 : 0.0,
+                            duration: const Duration(milliseconds: 200),
+                            child: Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 16,
+                              color: kMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (widget.selectedDate != today)
+                    InkWell(
+                      onTap: () => widget.onSelectDate(today),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: kSurface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: kHairline),
+                        ),
+                        child: Text(
+                          '今天',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: kInk,
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (widget.pendingAiCount > 0)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: kAmberAccent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${widget.pendingAiCount}',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: kAmberAccent,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ],
+                    ),
+                  if (widget.onOpenSearch != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      onPressed: widget.onOpenSearch,
+                      tooltip: '搜索记录',
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      padding: EdgeInsets.zero,
+                      icon: Icon(Icons.search_rounded, size: 21, color: kInk),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: Stack(
+            children: [
+              NestedScrollView(
           headerSliverBuilder: (hdrCtx, innerBoxIsScrolled) => [
             SliverToBoxAdapter(
               child: Column(
@@ -610,6 +777,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                 dayTags: _localBodyTags[dateKey] ?? const <String>[],
                                 tagOptions: widget.bodyTagOptions,
                                 onToggleTag: (tag) => _handleToggleBodyTag(dateKey, tag),
+                                weather: widget.weatherEnabled || widget.dailyWeather[dateKey] != null
+                                    ? widget.dailyWeather[dateKey]
+                                    : null,
+                                onTapWeather: widget.dailyWeather[dateKey] != null
+                                    ? () => _handleTapWeather(dateKey)
+                                    : null,
                               ),
                             ),
                           ],
@@ -620,13 +793,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                   if (_progressText != null)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: kSurface,
                         border: Border(bottom: BorderSide(color: kHairline)),
                       ),
                       child: Row(
                         children: [
-                          const SizedBox(
+                          SizedBox(
                             width: 14,
                             height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2, color: kInk),
@@ -634,7 +807,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(_progressText!,
-                                style: const TextStyle(fontSize: 12, color: kSub)),
+                                style: TextStyle(fontSize: 12, color: kSub)),
                           ),
                         ],
                       ),
@@ -642,18 +815,18 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                   else if (pendingAiEntries.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFFFBEB),
-                        border: Border(bottom: BorderSide(color: Color(0xFFFDE68A))),
+                      decoration: BoxDecoration(
+                        color: kAmberSoftBg,
+                        border: Border(bottom: BorderSide(color: kDraftBorder)),
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.cloud_off_rounded, size: 15, color: kAmberAccent),
+                          Icon(Icons.cloud_off_rounded, size: 15, color: kAmberAccent),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '有 ${pendingAiEntries.length} 条离线暂存记录待 AI 解析',
-                              style: const TextStyle(fontSize: 12, color: Color(0xFF92400E)),
+                              style: TextStyle(fontSize: 12, color: kDraftFg),
                             ),
                           ),
                           TextButton(
@@ -662,7 +835,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                               minimumSize: const Size(0, 32),
                               padding: const EdgeInsets.symmetric(horizontal: 10),
                             ),
-                            child: const Text('联网重试',
+                            child: Text('联网重试',
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kInk)),
                           ),
                         ],
@@ -671,7 +844,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                   if (visibleDraftIds.isNotEmpty)
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: kSurface,
                         border: Border(bottom: BorderSide(color: kHairline)),
                       ),
@@ -680,13 +853,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                           Container(
                             width: 7,
                             height: 7,
-                            decoration: const BoxDecoration(color: kAmberAccent, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: kAmberAccent, shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '有 ${visibleDraftIds.length} 条 AI 识别草稿待确认',
-                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: kInk),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: kInk),
                             ),
                           ),
                           InkWell(
@@ -711,10 +884,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                               ),
                               child: Text(
                                 '全部确认 (${visibleDraftIds.length})',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: Colors.white,
+                                  color: kOnInk,
                                 ),
                               ),
                             ),
@@ -733,6 +906,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                   controller: _filterTabCtrl,
                   labels: _kindLabels,
                   count: curKindEntries.length,
+                  isDark: isDeltaDarkMode,
                   onTapTab: (idx) => widget.onFilterKindChanged(_kindOrder[idx]),
                 ),
               ),
@@ -777,6 +951,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                         _monthIndex(widget.calendarMonth.year, widget.calendarMonth.month),
                     monthFromIndex: _monthFromIndex,
                     rollups: _rollups,
+                    dailyWeather: widget.dailyWeather,
                     selectedDate: widget.selectedDate,
                     activeDateKey: activeDateKey,
                     activeRollup: activeRollup,
@@ -798,6 +973,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             ),
           ),
       ],
+    ),
+        ),
+      ],
     );
   }
 
@@ -815,9 +993,20 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             sliver: SliverToBoxAdapter(
               child: entries.isEmpty
                   ? _buildEmptyTimeline()
-                  : widget.selectedDate == 'all'
-                      ? _buildGroupedAllDaysStream(entries, kind)
-                      : _buildDayStream(entries, kind),
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        widget.selectedDate == 'all'
+                            ? _buildGroupedAllDaysStream(entries, kind)
+                            : _buildDayStream(entries, kind),
+                        if (widget.dailyPoemEnabled)
+                          _buildPoemColophon(
+                            widget.selectedDate == 'all'
+                                ? localTodayIso()
+                                : widget.selectedDate,
+                          ),
+                      ],
+                    ),
             ),
           ),
         ],
@@ -825,27 +1014,106 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     );
   }
 
+  Widget _buildPoemColophon(String dateKey) {
+    final weather = widget.dailyWeather[dateKey];
+    final poem = pickDailyPoem(dateKey, weatherCondition: weather?.condition);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 32, 12, 12),
+      child: GestureDetector(
+        onTap: () => _copyPoem(poem),
+        onLongPress: () => _copyPoem(poem),
+        behavior: HitTestBehavior.opaque,
+        child: Column(
+          children: [
+            Container(width: 24, height: 1, color: kHairline),
+            const SizedBox(height: 14),
+            Text(
+              poem.text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.6,
+                letterSpacing: 0.8,
+                color: kSub,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '— ${poem.author}',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11.5,
+                letterSpacing: 0.4,
+                color: kMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildEmptyTimeline() {
+    final dateKey = widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
+    final poem = widget.dailyPoemEnabled
+        ? pickDailyPoem(dateKey, weatherCondition: widget.dailyWeather[dateKey]?.condition)
+        : null;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 42),
       child: Column(
         children: [
-          const Text(
-            '当日暂无此类记录',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: kSub),
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            '点击底部「+ 记一笔」快速录入或让 AI 拆解',
-            style: TextStyle(fontSize: 13, color: kMuted),
-          ),
+          if (poem != null) ...[
+            GestureDetector(
+              onTap: () => _copyPoem(poem),
+              onLongPress: () => _copyPoem(poem),
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Column(
+                  children: [
+                    Text(
+                      poem.text,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        height: 1.6,
+                        letterSpacing: 0.8,
+                        color: kSub,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      '— ${poem.author}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11.5, color: kMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              '点击底部 + 记一笔',
+              style: TextStyle(fontSize: 12.5, color: kMuted.withValues(alpha: 0.85)),
+            ),
+          ] else ...[
+            Text(
+              '当日暂无此类记录',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: kSub),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '点击底部「+ 记一笔」快速录入或让 AI 拆解',
+              style: TextStyle(fontSize: 13, color: kMuted),
+            ),
+          ],
           if (widget.selectedDate != 'all' && widget.entries.isNotEmpty) ...[
             const SizedBox(height: 14),
             OutlinedButton(
               onPressed: () => widget.onSelectDate('all'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: kInk,
-                side: const BorderSide(color: kHairline),
+                side: BorderSide(color: kHairline),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
               ),
               child: const Text('查看全部历史日期', style: TextStyle(fontSize: 12)),
@@ -872,11 +1140,11 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               children: [
                 Text(
                   formatDayHeading(g.key),
-                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kInk),
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kInk),
                 ),
                 Text(
                   '${g.value.length} 条',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: kMuted,
                     fontFeatures: kTabularFigures,
@@ -938,12 +1206,14 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   final TabController controller;
   final List<String> labels;
   final int count;
+  final bool isDark;
   final ValueChanged<int> onTapTab;
 
   _StickyFilterHeaderDelegate({
     required this.controller,
     required this.labels,
     required this.count,
+    required this.isDark,
     required this.onTapTab,
   });
 
@@ -958,7 +1228,7 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
     return Container(
       height: 46,
       padding: const EdgeInsets.only(left: 10, right: 20),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: kCanvas,
         border: Border(bottom: BorderSide(color: kHairline)),
       ),
@@ -987,7 +1257,7 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
           ),
           Text(
             '$count 条',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: kMuted,
               fontFeatures: kTabularFigures,
@@ -1000,5 +1270,7 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(covariant _StickyFilterHeaderDelegate oldDelegate) =>
-      oldDelegate.count != count || oldDelegate.controller != controller;
+      oldDelegate.count != count ||
+      oldDelegate.controller != controller ||
+      oldDelegate.isDark != isDark;
 }

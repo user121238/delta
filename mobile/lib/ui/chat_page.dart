@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../data/app_db.dart';
 import '../data/media_store.dart';
+import '../data/solar_terms.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
 import 'entry_detail_page.dart';
 import 'widgets/shared_widgets.dart';
+
+const String kWeeklyReviewPrompt =
+    '请基于我近 7 天的摄入热量、蛋白质达标情况、运动消耗、体重 7 日均线变化和身体状态标签，给我做一次精炼务实的本周减脂复盘，并给出下周 2~3 条具体可执行的微调建议。';
 
 class ChatPage extends StatefulWidget {
   final AppDb db;
@@ -14,6 +18,9 @@ class ChatPage extends StatefulWidget {
   final List<EntryItem> entries;
   final List<ChatMessageItem> messages;
   final DailySummary? todaySummary;
+  final UserProfile? profile;
+  final Map<String, List<String>> bodyTags;
+  final Map<String, DailyWeather> dailyWeather;
   final Future<void> Function() onRefresh;
   final void Function(EntryItem entry)? onJumpToEntry;
 
@@ -24,6 +31,9 @@ class ChatPage extends StatefulWidget {
     required this.entries,
     required this.messages,
     this.todaySummary,
+    this.profile,
+    this.bodyTags = const {},
+    this.dailyWeather = const {},
     required this.onRefresh,
     this.onJumpToEntry,
   });
@@ -110,9 +120,173 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _triggerWeeklyReview() async {
     if (_busy) return;
     await _send(
-      overrideText:
-          '请基于我近 7 天的摄入热量、蛋白质达标情况、运动消耗、体重 7 日均线变化和身体状态标签，给我做一次精炼务实的本周减脂复盘，并给出下周 2~3 条具体可执行的微调建议。',
+      overrideText: kWeeklyReviewPrompt,
       overrideImages: const [],
+    );
+  }
+
+  String _formatUserBubbleText(ChatMessageItem msg) {
+    final raw = msg.content.trim();
+    if (raw == kWeeklyReviewPrompt ||
+        (raw.startsWith('请基于我近 7 天') && raw.contains('本周减脂复盘'))) {
+      final end = DateTime.tryParse(
+            msg.createdAt.length >= 10 ? msg.createdAt.substring(0, 10) : localTodayIso(),
+          ) ??
+          DateTime.now();
+      final start = end.subtract(const Duration(days: 6));
+      return '✨ 生成本周减脂复盘（${start.month}/${start.day}–${end.month}/${end.day}）';
+    }
+    if (raw.startsWith(AiClient.nextMealPromptMarker)) {
+      return '✨ 按当前剩余额度推荐下一餐';
+    }
+    if (raw.startsWith(AiClient.nutritionGapPromptMarker)) {
+      return '✨ 分析今日营养缺口';
+    }
+    return msg.content;
+  }
+
+  Future<void> _triggerNextMealSuggest() async {
+    if (_busy) return;
+    final today = localTodayIso();
+    final prompt = AiClient.buildNextMealPrompt(
+      hour: DateTime.now().hour,
+      summary: widget.todaySummary,
+      profile: widget.profile ?? const UserProfile(),
+      todayTags: widget.bodyTags[today] ?? const <String>[],
+      todayWeather: widget.dailyWeather[today],
+      solarTermName: getSolarTermForIsoDate(today)?.name,
+    );
+    await _send(overrideText: prompt, overrideImages: const []);
+  }
+
+  Future<void> _triggerNutritionGapCheck() async {
+    if (_busy) return;
+    final prompt = AiClient.buildNutritionGapPrompt(
+      summary: widget.todaySummary,
+      profile: widget.profile ?? const UserProfile(),
+    );
+    await _send(overrideText: prompt, overrideImages: const []);
+  }
+
+  Future<void> _openContextSheet() async {
+    final summary = widget.todaySummary;
+    final profile = widget.profile;
+    final today = localTodayIso();
+    final todayTags = widget.bodyTags[today] ?? const <String>[];
+    final todayWeather = widget.dailyWeather[today];
+    final todayTerm = getSolarTermForIsoDate(today);
+    final foodCount = await widget.db.countCalibratedFoods();
+    final injectedFoodCount = foodCount > 30 ? 30 : foodCount;
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: kEmeraldAccent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '已注入的实时上下文',
+                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '每次提问时自动附带以下本地账本摘要，仅发往你配置的 AI 端点',
+                style: TextStyle(fontSize: 12, color: kMuted),
+              ),
+              const SizedBox(height: 14),
+              _ctxInfoRow(
+                '今日能量账本',
+                summary != null
+                    ? '摄入 ${summary.intakeKcal} / 消耗 ${summary.workoutKcal} / 剩余 ${summary.remainingKcal} kcal'
+                    : '暂无数据',
+              ),
+              _ctxInfoRow(
+                '动态预算与加成',
+                profile != null
+                    ? '基础 ${profile.dailyCalorieBudget} kcal · 运动折算 ${(profile.exerciseBonusRatio * 100).round()}%'
+                    : '默认 1900 kcal · 折算 50%',
+              ),
+              _ctxInfoRow(
+                '体重与 7 日均线',
+                summary?.movingAvg7Jin != null
+                    ? '均线 ${summary!.movingAvg7Jin!.toStringAsFixed(1)} 斤（目标 ${profile?.targetWeightJin.toStringAsFixed(1) ?? '--'} 斤）'
+                    : '暂无均线数据',
+              ),
+              _ctxInfoRow(
+                '今日身体状态',
+                todayTags.isNotEmpty ? todayTags.join('、') : '未打卡',
+              ),
+              _ctxInfoRow(
+                '今日天气印记',
+                todayWeather != null ? todayWeather.displayText : '未记录',
+              ),
+              if (todayTerm != null)
+                _ctxInfoRow('今日节气', todayTerm.name),
+              _ctxInfoRow(
+                '食物校准库',
+                foodCount > 0 ? '已注入 $injectedFoodCount 项（共 $foodCount 项）' : '未添加',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _ctxInfoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 104,
+            child: Text(label, style: TextStyle(fontSize: 13, color: kMuted)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: kInk,
+                fontFeatures: kTabularFigures,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -139,7 +313,10 @@ class _ChatPageState extends State<ChatPage> {
 
       final today = localTodayIso();
       final history = await widget.db.getMessages(limit: 12);
-      final snapshot = await widget.db.buildDynamicContextSnapshot(today);
+      final snapshot = await widget.db.buildDynamicContextSnapshot(
+        today,
+        queryHint: text,
+      );
       final dataUrls = <String>[];
       for (final f in imagesToSend) {
         final du = await widget.media.fileToDataUrl(f);
@@ -216,7 +393,7 @@ class _ChatPageState extends State<ChatPage> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清空 AI 对话历史？', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-        content: const Text('清空后不会删除时间线已记录的卡片。', style: TextStyle(fontSize: 13, color: kSub)),
+        content: Text('清空后不会删除时间线已记录的卡片。', style: TextStyle(fontSize: 13, color: kSub)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           FilledButton(
@@ -259,7 +436,7 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('筛选 AI 复盘对话日期',
+              Text('筛选 AI 复盘对话日期',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kInk)),
               const SizedBox(height: 12),
               DateFilterBar(
@@ -276,7 +453,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
               if (widget.messages.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                const Divider(height: 1, color: kHairline),
+                Divider(height: 1, color: kHairline),
                 const SizedBox(height: 8),
                 Align(
                   alignment: Alignment.centerRight,
@@ -332,31 +509,46 @@ class _ChatPageState extends State<ChatPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'AI 复盘顾问',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.2,
+                        color: kInk,
+                      ),
                     ),
                     const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: const BoxDecoration(
-                            color: kEmeraldAccent,
-                            shape: BoxShape.circle,
-                          ),
+                    InkWell(
+                      onTap: _openContextSheet,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 1),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: kEmeraldAccent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                '上下文已同步 · 今日账本$maText',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, color: kMuted),
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(Icons.chevron_right_rounded, size: 13, color: kMuted),
+                          ],
                         ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '上下文已同步 · 今日账本$maText',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12, color: kMuted),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -372,7 +564,7 @@ class _ChatPageState extends State<ChatPage> {
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: kHairline),
                   ),
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(Icons.auto_awesome_outlined, size: 13, color: kInk),
@@ -404,7 +596,7 @@ class _ChatPageState extends State<ChatPage> {
                     children: [
                       Text(
                         _datePillText(),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                           color: kSub,
@@ -412,7 +604,7 @@ class _ChatPageState extends State<ChatPage> {
                         ),
                       ),
                       const SizedBox(width: 3),
-                      const Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: kMuted),
+                      Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: kMuted),
                     ],
                   ),
                 ),
@@ -420,7 +612,7 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ),
         ),
-        const Divider(height: 1, color: kHairline),
+        Divider(height: 1, color: kHairline),
 
         Expanded(
           child: Container(
@@ -437,14 +629,14 @@ class _ChatPageState extends State<ChatPage> {
                       children: [
                         Text(
                           '${_datePillText()} 暂无对话记录',
-                          style: const TextStyle(fontSize: 13, color: kSub),
+                          style: TextStyle(fontSize: 13, color: kSub),
                         ),
                         const SizedBox(height: 10),
                         OutlinedButton(
                           onPressed: () => setState(() => _selectedDay = 'all'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: kInk,
-                            side: const BorderSide(color: kHairline),
+                            side: BorderSide(color: kHairline),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(999),
                             ),
@@ -468,7 +660,7 @@ class _ChatPageState extends State<ChatPage> {
 
         Container(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: kCanvas,
             border: Border(top: BorderSide(color: kHairline)),
           ),
@@ -503,11 +695,11 @@ class _ChatPageState extends State<ChatPage> {
                             onTap: () => setState(() => _images.removeAt(idx)),
                             child: Container(
                               padding: const EdgeInsets.all(2),
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 color: kInk,
                                 shape: BoxShape.circle,
                               ),
-                              child: const Icon(Icons.close, size: 11, color: Colors.white),
+                              child: Icon(Icons.close, size: 11, color: kOnInk),
                             ),
                           ),
                         ),
@@ -520,7 +712,7 @@ class _ChatPageState extends State<ChatPage> {
                   padding: const EdgeInsets.only(bottom: 6),
                   child: Row(
                     children: [
-                      const SizedBox(
+                      SizedBox(
                         width: 12,
                         height: 12,
                         child: CircularProgressIndicator(strokeWidth: 1.8, color: kInk),
@@ -531,7 +723,7 @@ class _ChatPageState extends State<ChatPage> {
                           _progressText!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11.5, color: kMuted),
+                          style: TextStyle(fontSize: 11.5, color: kMuted),
                         ),
                       ),
                     ],
@@ -540,8 +732,40 @@ class _ChatPageState extends State<ChatPage> {
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(_error!, style: const TextStyle(fontSize: 11.5, color: kDanger)),
+                  child: Text(_error!, style: TextStyle(fontSize: 11.5, color: kDanger)),
                 ),
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _inputCtrl,
+                builder: (_, value, _) {
+                  final showQuickPills =
+                      !_busy && _images.isEmpty && value.text.trim().isEmpty;
+                  if (!showQuickPills) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            _quickActionPill(
+                              icon: Icons.restaurant_outlined,
+                              label: '下一餐吃什么',
+                              onTap: _triggerNextMealSuggest,
+                            ),
+                            const SizedBox(width: 8),
+                            _quickActionPill(
+                              icon: Icons.donut_large_outlined,
+                              label: '今日营养缺口',
+                              onTap: _triggerNutritionGapCheck,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
               Row(
                 children: [
                   InkWell(
@@ -555,7 +779,7 @@ class _ChatPageState extends State<ChatPage> {
                         border: Border.all(color: kHairline),
                         color: kCanvas,
                       ),
-                      child: const Icon(Icons.photo_library_outlined, size: 18, color: kSub),
+                      child: Icon(Icons.photo_library_outlined, size: 18, color: kSub),
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -564,10 +788,10 @@ class _ChatPageState extends State<ChatPage> {
                       controller: _inputCtrl,
                       minLines: 1,
                       maxLines: 4,
-                      style: const TextStyle(fontSize: 16, color: kInk),
+                      style: TextStyle(fontSize: 16, color: kInk),
                       decoration: InputDecoration(
-                        hintText: '问 AI 复盘或记一笔…',
-                        hintStyle: const TextStyle(fontSize: 15, color: kMuted),
+                        hintText: '问 AI 复盘、饮食建议或调整记录…',
+                        hintStyle: TextStyle(fontSize: 14.5, color: kMuted),
                         filled: true,
                         fillColor: kSurface,
                         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -585,21 +809,21 @@ class _ChatPageState extends State<ChatPage> {
                     child: Container(
                       width: 40,
                       height: 40,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: kInk,
                         shape: BoxShape.circle,
                       ),
                       child: Center(
                         child: _busy
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 16,
                                 height: 16,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: kOnInk,
                                 ),
                               )
-                            : const Icon(Icons.send_rounded, size: 17, color: Colors.white),
+                            : Icon(Icons.send_rounded, size: 17, color: kOnInk),
                       ),
                     ),
                   ),
@@ -609,6 +833,40 @@ class _ChatPageState extends State<ChatPage> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _quickActionPill({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: kSurface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: kHairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13.5, color: kSub),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+                color: kInk,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -623,7 +881,7 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '你可以随时这样问：',
             style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kInk),
           ),
@@ -647,7 +905,7 @@ class _ChatPageState extends State<ChatPage> {
                       borderRadius: BorderRadius.circular(999),
                       border: Border.all(color: kHairline),
                     ),
-                    child: Text(prompt, style: const TextStyle(fontSize: 12, color: kInk)),
+                    child: Text(prompt, style: TextStyle(fontSize: 12, color: kInk)),
                   ),
                 ),
             ],
@@ -681,7 +939,7 @@ class _ChatPageState extends State<ChatPage> {
             ),
             child: Text(
               '${formatDayHeading(day)}$suffix',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
                 color: kMuted,
@@ -733,7 +991,7 @@ class _ChatPageState extends State<ChatPage> {
             Container(
               constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.80),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: const BoxDecoration(
+              decoration: BoxDecoration(
                 color: kInk,
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(18),
@@ -762,8 +1020,14 @@ class _ChatPageState extends State<ChatPage> {
                     const SizedBox(height: 8),
                   ],
                   Text(
-                    msg.content,
-                    style: const TextStyle(fontSize: 15, height: 1.55, color: Colors.white),
+                    _formatUserBubbleText(msg),
+                    style: TextStyle(
+                      fontFamily: kProseFontFamily,
+                      fontFamilyFallback: kProseFontFallback,
+                      fontSize: 15,
+                      height: 1.55,
+                      color: kOnInk,
+                    ),
                   ),
                 ],
               ),
@@ -776,7 +1040,7 @@ class _ChatPageState extends State<ChatPage> {
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       color: kSurface,
                       borderRadius: BorderRadius.only(
                         topLeft: Radius.circular(4),
@@ -828,10 +1092,10 @@ class _ChatPageState extends State<ChatPage> {
                               ),
                               child: Text(
                                 '一键确认本轮草稿 (${linkedDraftIds.length})',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w600,
-                                  color: Colors.white,
+                                  color: kOnInk,
                                 ),
                               ),
                             ),
@@ -848,7 +1112,7 @@ class _ChatPageState extends State<ChatPage> {
               padding: const EdgeInsets.only(top: 4, left: 4, right: 4),
               child: Text(
                 timeStr,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   color: kMuted,
                   fontFeatures: kTabularFigures,
@@ -906,7 +1170,7 @@ class _ChatPageState extends State<ChatPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     color: kSurface.withValues(alpha: 0.75),
-                    border: const Border(bottom: BorderSide(color: kHairline)),
+                    border: Border(bottom: BorderSide(color: kHairline)),
                   ),
                   child: Row(
                     children: [
@@ -921,7 +1185,7 @@ class _ChatPageState extends State<ChatPage> {
                           item.summary,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: kInk,
@@ -931,14 +1195,14 @@ class _ChatPageState extends State<ChatPage> {
                       const SizedBox(width: 8),
                       Text(
                         '$dateShort $timeShort',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           color: kMuted,
                           fontFeatures: kTabularFigures,
                         ),
                       ),
                       const SizedBox(width: 2),
-                      const Icon(Icons.chevron_right_rounded, size: 15, color: kMuted),
+                      Icon(Icons.chevron_right_rounded, size: 15, color: kMuted),
                     ],
                   ),
                 ),
@@ -955,14 +1219,14 @@ class _ChatPageState extends State<ChatPage> {
                           detailText,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 13, height: 1.45, color: kSub),
+                          style: TextStyle(fontSize: 13, height: 1.45, color: kSub),
                         ),
                         const SizedBox(height: 8),
                       ],
                       Container(
                         padding: detailText.isNotEmpty ? const EdgeInsets.only(top: 8) : EdgeInsets.zero,
                         decoration: detailText.isNotEmpty
-                            ? const BoxDecoration(
+                            ? BoxDecoration(
                                 border: Border(top: BorderSide(color: kHairline)),
                               )
                             : null,
@@ -975,7 +1239,7 @@ class _ChatPageState extends State<ChatPage> {
                               child: item.kind == EntryKinds.meal
                                   ? Text.rich(
                                       TextSpan(
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 13,
                                           color: kSub,
                                           fontFeatures: kTabularFigures,
@@ -984,7 +1248,7 @@ class _ChatPageState extends State<ChatPage> {
                                           const TextSpan(text: '蛋白质 '),
                                           TextSpan(
                                             text: '${item.proteinG.toStringAsFixed(1)}g',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontWeight: FontWeight.w600,
                                               color: kInk,
                                             ),
@@ -992,7 +1256,7 @@ class _ChatPageState extends State<ChatPage> {
                                           const TextSpan(text: ' · 碳水 '),
                                           TextSpan(
                                             text: '${item.carbsG.toStringAsFixed(1)}g',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                               fontWeight: FontWeight.w600,
                                               color: kInk,
                                             ),
@@ -1006,7 +1270,7 @@ class _ChatPageState extends State<ChatPage> {
                                               ? '${item.distanceKm} km 运动消耗'
                                               : '活动消耗')
                                           : '已同步至个人档案',
-                                      style: const TextStyle(fontSize: 13, color: kSub),
+                                      style: TextStyle(fontSize: 13, color: kSub),
                                     ),
                             ),
                             if (metricNumber.isNotEmpty)
@@ -1016,7 +1280,7 @@ class _ChatPageState extends State<ChatPage> {
                                 children: [
                                   Text(
                                     metricNumber,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.w700,
                                       color: kInk,
@@ -1026,7 +1290,7 @@ class _ChatPageState extends State<ChatPage> {
                                   const SizedBox(width: 3),
                                   Text(
                                     metricUnit,
-                                    style: const TextStyle(fontSize: 12, color: kMuted),
+                                    style: TextStyle(fontSize: 12, color: kMuted),
                                   ),
                                 ],
                               ),
@@ -1042,7 +1306,7 @@ class _ChatPageState extends State<ChatPage> {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
                     color: kSurface.withValues(alpha: 0.45),
-                    border: const Border(top: BorderSide(color: kHairline)),
+                    border: Border(top: BorderSide(color: kHairline)),
                   ),
                   child: Row(
                     children: [
@@ -1065,7 +1329,7 @@ class _ChatPageState extends State<ChatPage> {
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
-                                color: item.isHalved ? Colors.white : kInk,
+                                color: item.isHalved ? kOnInk : kInk,
                                 fontFeatures: kTabularFigures,
                               ),
                             ),

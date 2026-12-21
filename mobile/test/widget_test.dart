@@ -88,7 +88,9 @@ void main() {
     expect(find.text('已达标'), findsOneWidget);
     expect(find.text('晚睡'), findsOneWidget);
     expect(find.text('酸痛'), findsOneWidget);
-    expect(find.textContaining('变化速率 ↓0.85 斤/周'), findsOneWidget);
+    expect(find.text('7日均重差'), findsOneWidget);
+    expect(find.textContaining('今日预算 2,102 kcal'), findsOneWidget);
+    expect(find.textContaining('拟合速率 ↓0.85 斤/周'), findsOneWidget);
 
     await tester.tap(find.text('90天'));
     await tester.pumpAndSettle();
@@ -286,13 +288,13 @@ void main() {
     hostSetState(() => monthCalendarOpen = true);
     await tester.pumpAndSettle();
     expect(monthCalendarOpen, isTrue);
-    expect(find.text('${todayDt.year}年${todayDt.month}月'), findsOneWidget);
+    expect(find.text('${todayDt.year}年${todayDt.month}月'), findsNWidgets(2));
 
     final prevMonth = DateTime(todayDt.year, todayDt.month - 1);
     await tester.tap(find.byIcon(Icons.chevron_left_rounded));
     await tester.pumpAndSettle();
     expect(calendarMonth, prevMonth);
-    expect(find.text('${prevMonth.year}年${prevMonth.month}月'), findsOneWidget);
+    expect(find.text('${prevMonth.year}年${prevMonth.month}月'), findsNWidgets(2));
 
     await tester.runAsync(() => db.db.close());
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
@@ -381,6 +383,7 @@ void main() {
 
     expect(find.text('个人目标与偏好'), findsOneWidget);
     expect(find.text('每日状态标签'), findsOneWidget);
+    expect(find.text('食物热量校准库'), findsOneWidget);
     expect(find.text('AI 模型设置'), findsOneWidget);
     expect(find.text('数据备份与恢复'), findsOneWidget);
     expect(find.text('尚未备份'), findsOneWidget);
@@ -400,7 +403,7 @@ void main() {
     expect(find.text('导出 .zip 离线备份'), findsOneWidget);
     expect(find.text('家庭服务器（局域网 / EasyTier）'), findsNothing);
     await tester.tap(find.byTooltip('返回'));
-    await _settleDb(tester, ms: 90);
+    await _settleDb(tester, ms: 200);
     expect(find.text('今天已备份'), findsOneWidget);
 
     // Push BodyTagsSubPage: add a new tag and edit it, verify DB persistence.
@@ -563,11 +566,16 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('天气印记'), findsOneWidget);
+    expect(find.text('每日一诗'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('关于 Delta'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('关于 Delta'));
     await tester.pumpAndSettle();
-    expect(find.text('v1.0.3 (Build 4)'), findsOneWidget);
+    expect(find.text('v1.1.0 (Build 5)'), findsOneWidget);
     expect(find.text('最新'), findsOneWidget);
-    expect(find.textContaining('全局搜索与时间线定位'), findsOneWidget);
+    expect(find.textContaining('浅色 / 深色双主题与跟随系统'), findsOneWidget);
     expect(find.textContaining('交互重构：读写分离与容器分层'), findsNothing);
 
     await tester.ensureVisible(find.text('v1.0.2'));
@@ -575,6 +583,34 @@ void main() {
     await tester.tap(find.text('v1.0.2'));
     await tester.pumpAndSettle();
     expect(find.textContaining('交互重构：读写分离与容器分层'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await _settleDb(tester, ms: 90);
+
+    // Switch theme mode via Settings bottom sheet and verify persistence.
+    await tester.ensureVisible(find.text('外观主题'));
+    await tester.pumpAndSettle();
+    expect(find.text('跟随系统'), findsOneWidget);
+    await tester.tap(find.text('外观主题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('深色模式'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('深色'), findsOneWidget);
+    expect(await tester.runAsync(() => db.getThemeModeSetting()), 'dark');
+
+    await tester.tap(find.text('外观主题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('浅色模式'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('浅色'), findsOneWidget);
+    expect(await tester.runAsync(() => db.getThemeModeSetting()), 'light');
+
+    // Toggle daily poem switch and verify local persistence.
+    await tester.ensureVisible(find.text('每日一诗'));
+    await tester.pumpAndSettle();
+    expect(await tester.runAsync(() => db.getDailyPoemEnabled()), isTrue);
+    await tester.tap(find.byType(Switch).first);
+    await _settleDb(tester, ms: 90);
+    expect(await tester.runAsync(() => db.getDailyPoemEnabled()), isFalse);
 
     await tester.runAsync(() => db.db.close());
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);

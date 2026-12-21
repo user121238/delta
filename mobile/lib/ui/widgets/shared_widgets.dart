@@ -4,32 +4,69 @@ import 'package:flutter/material.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import '../../data/media_store.dart';
 
-// Exact commercial prototype design tokens
-const Color kCanvas = Color(0xFFFFFFFF);
-const Color kInk = Color(0xFF111111);
-const Color kSub = Color(0xFF6B7280);
-const Color kMuted = Color(0xFF9CA3AF);
-const Color kHairline = Color(0xFFEBECEF);
-const Color kSurface = Color(0xFFF7F8FA);
-const Color kBackdrop = Color(0xFFF2F3F5);
+// Dynamic light/dark palette tokens.
+// `DeltaApp` calls `setDeltaDarkMode(...)` whenever effective brightness changes
+// and marks the element tree dirty so every page updates immediately with zero drift.
+bool _deltaIsDark = false;
+bool get isDeltaDarkMode => _deltaIsDark;
+
+void setDeltaDarkMode(bool isDark) {
+  _deltaIsDark = isDark;
+}
+
+void rebuildWidgetTree(BuildContext context) {
+  void visit(Element el) {
+    el.markNeedsBuild();
+    el.visitChildren(visit);
+  }
+  if (context is Element) {
+    visit(context);
+  }
+}
+
+Color get kCanvas => _deltaIsDark ? const Color(0xFF16171A) : const Color(0xFFFFFFFF);
+Color get kInk => _deltaIsDark ? const Color(0xFFF3F4F6) : const Color(0xFF111111);
+Color get kOnInk => _deltaIsDark ? const Color(0xFF0E0F12) : const Color(0xFFFFFFFF);
+Color get kSub => _deltaIsDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+Color get kMuted => _deltaIsDark ? const Color(0xFF6E7480) : const Color(0xFF9CA3AF);
+Color get kHairline => _deltaIsDark ? const Color(0xFF2A2D34) : const Color(0xFFEBECEF);
+Color get kSurface => _deltaIsDark ? const Color(0xFF202227) : const Color(0xFFF7F8FA);
+Color get kBackdrop => _deltaIsDark ? const Color(0xFF0C0D0F) : const Color(0xFFF2F3F5);
 
 // Backwards-compatible aliases
-const Color kPaper = kSurface;
-const Color kBorder = kHairline;
+Color get kPaper => kSurface;
+Color get kBorder => kHairline;
 
-// Semantic accents
-const Color kAmberAccent = Color(0xFFD97706);
-const Color kCobaltAccent = Color(0xFF2563EB);
-const Color kEmeraldAccent = Color(0xFF059669);
-const Color kIndigoAccent = Color(0xFF4F46E5);
-const Color kDanger = Color(0xFFDC2626);
+// Semantic accents (tuned for crisp legibility on both light & dark surfaces and white button labels)
+Color get kAmberAccent => _deltaIsDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706);
+Color get kCobaltAccent => _deltaIsDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB);
+Color get kEmeraldAccent => _deltaIsDark ? const Color(0xFF059669) : const Color(0xFF059669);
+Color get kIndigoAccent => _deltaIsDark ? const Color(0xFF6366F1) : const Color(0xFF4F46E5);
+Color get kDanger => _deltaIsDark ? const Color(0xFFEF4444) : const Color(0xFFDC2626);
+
+// Semantic soft badge & chart tokens
+Color get kAmberSoftBg => _deltaIsDark ? const Color(0xFF261F10) : const Color(0xFFFFFBEB);
+Color get kDraftBg => _deltaIsDark ? const Color(0xFF2E2411) : const Color(0xFFFEF3C7);
+Color get kDraftFg => _deltaIsDark ? const Color(0xFFFBBF24) : const Color(0xFF92400E);
+Color get kDraftBorder => _deltaIsDark ? const Color(0xFF5C4315) : const Color(0xFFFDE68A);
+Color get kHighSodiumBg => _deltaIsDark ? const Color(0xFF2E1419) : const Color(0xFFFFF1F2);
+Color get kChartMuted => _deltaIsDark ? const Color(0xFF3E424C) : const Color(0xFFD1D5DB);
+Color get kSelectedSubAccent => _deltaIsDark ? const Color(0xFF60A5FA) : const Color(0xFF38BDF8);
+Color get kSelectedBg => _deltaIsDark ? const Color(0xFF2A3140) : const Color(0xFF111111);
+Color get kOnSelected => _deltaIsDark ? const Color(0xFFF3F4F6) : const Color(0xFFFFFFFF);
+Color get kSelectedBorder => _deltaIsDark ? const Color(0xFF4B5563) : const Color(0xFF111111);
+Color get kSettingsIconBg => _deltaIsDark ? const Color(0xFF232730) : const Color(0xFFF3F4F6);
+Color get kSettingsIconFg => _deltaIsDark ? const Color(0xFFD1D5DB) : const Color(0xFF374151);
+Color get kTooltipBg => _deltaIsDark ? const Color(0xFF242830) : const Color(0xFFF3F4F6);
+Color get kTooltipBorder => _deltaIsDark ? const Color(0xFF383E4A) : const Color(0xFFE5E7EB);
 
 // App-wide typography routing:
-// 1. JetBrainsMonoDigits maps only U+0030-0039 -> all digits render in JetBrains Mono.
-// 2. Inter covers English/Latin & standard UI symbols.
-// 3. MiSans covers Chinese & CJK punctuation.
+// 1. JetBrainsMonoDigits maps only U+0030-0039 -> metrics, timestamps, calendars, charts.
+// 2. Prose font (Inter + MiSans) -> natural Chinese/English body text & AI review Markdown.
 const String kAppFontFamily = 'JetBrainsMonoDigits';
 const List<String> kAppFontFallback = ['Inter', 'MiSans'];
+const String kProseFontFamily = 'Inter';
+const List<String> kProseFontFallback = ['MiSans'];
 const String kMonoFontFamily = 'JetBrainsMono';
 
 const List<FontFeature> kTabularFigures = [FontFeature.tabularFigures()];
@@ -90,7 +127,7 @@ class DeltaLogoBadge extends StatelessWidget {
         child: SizedBox(
           width: size * 0.54,
           height: size * 0.54,
-          child: CustomPaint(painter: _DeltaTrianglePainter()),
+          child: CustomPaint(painter: _DeltaTrianglePainter(kOnInk)),
         ),
       ),
     );
@@ -98,10 +135,14 @@ class DeltaLogoBadge extends StatelessWidget {
 }
 
 class _DeltaTrianglePainter extends CustomPainter {
+  final Color color;
+
+  const _DeltaTrianglePainter(this.color);
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white
+      ..color = color
       ..strokeWidth = 1.9
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
@@ -116,7 +157,7 @@ class _DeltaTrianglePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _DeltaTrianglePainter oldDelegate) => oldDelegate.color != color;
 }
 
 /// Stylized workout trajectory mini-curve matching prototype SVG
@@ -137,15 +178,16 @@ class WorkoutRouteThumb extends StatelessWidget {
     return SizedBox(
       width: width,
       height: height,
-      child: CustomPaint(painter: _RouteSparkPainter(seed: seed)),
+      child: CustomPaint(painter: _RouteSparkPainter(seed: seed, isDark: isDeltaDarkMode)),
     );
   }
 }
 
 class _RouteSparkPainter extends CustomPainter {
   final int seed;
+  final bool isDark;
 
-  _RouteSparkPainter({required this.seed});
+  _RouteSparkPainter({required this.seed, this.isDark = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -183,7 +225,7 @@ class _RouteSparkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _RouteSparkPainter oldDelegate) =>
-      oldDelegate.seed != seed;
+      oldDelegate.seed != seed || oldDelegate.isDark != isDark;
 }
 
 class DateFilterBar extends StatelessWidget {
@@ -254,7 +296,7 @@ class DateFilterBar extends StatelessWidget {
             const SizedBox(width: 10),
             Text(
               '有记录 ${activeDates.length} 天',
-              style: const TextStyle(fontSize: 11.5, color: kMuted),
+              style: TextStyle(fontSize: 11.5, color: kMuted),
             ),
           ],
         ],
@@ -284,7 +326,7 @@ class DateFilterBar extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 13.5, color: active ? Colors.white : kSub),
+              Icon(icon, size: 13.5, color: active ? kOnInk : kSub),
               const SizedBox(width: 5),
             ],
             Text(
@@ -292,7 +334,7 @@ class DateFilterBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? Colors.white : kInk,
+                color: active ? kOnInk : kInk,
               ),
             ),
           ],
@@ -311,7 +353,13 @@ class MarkdownBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = baseStyle ??
-        const TextStyle(fontSize: 15, height: 1.55, color: kInk);
+        TextStyle(
+          fontFamily: kProseFontFamily,
+          fontFamilyFallback: kProseFontFallback,
+          fontSize: 15,
+          height: 1.6,
+          color: kInk,
+        );
     return MarkdownBody(
       data: content,
       selectable: true,
@@ -328,7 +376,7 @@ class MarkdownBubble extends StatelessWidget {
           fontSize: 12,
           backgroundColor: kBackdrop,
         ),
-        blockquoteDecoration: const BoxDecoration(
+        blockquoteDecoration: BoxDecoration(
           border: Border(left: BorderSide(color: kMuted, width: 3)),
         ),
       ),
@@ -399,11 +447,11 @@ class LocalMediaThumb extends StatelessWidget {
                   fit: BoxFit.cover,
                   cacheWidth: decodePx,
                   cacheHeight: decodePx,
-                  errorBuilder: (_, _, _) => const Center(
+                  errorBuilder: (_, _, _) => Center(
                     child: Icon(Icons.broken_image_outlined, size: 18, color: kMuted),
                   ),
                 )
-              : const Center(
+              : Center(
                   child: Icon(Icons.broken_image_outlined, size: 18, color: kMuted),
                 ),
         ),
@@ -710,7 +758,7 @@ class _IosIntWheelSheetState extends State<_IosIntWheelSheet> {
                   Center(
                     child: Text(
                       '$v ${widget.unit}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontFamily: kAppFontFamily,
                         fontFamilyFallback: kAppFontFallback,
                         fontSize: 20,
@@ -880,7 +928,7 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
                     itemBuilder: (_, idx) => Center(
                       child: Text(
                         '${widget.minWhole + idx}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontFamily: kAppFontFamily,
                           fontFamilyFallback: kAppFontFallback,
                           fontSize: 21,
@@ -892,7 +940,7 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
                     ),
                   ),
                 ),
-                const Text(
+                Text(
                   '.',
                   style: TextStyle(
                     fontFamily: kAppFontFamily,
@@ -916,7 +964,7 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
                         Center(
                           child: Text(
                             '$d',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontFamily: kAppFontFamily,
                               fontFamilyFallback: kAppFontFallback,
                               fontSize: 21,
@@ -933,7 +981,7 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
                   padding: const EdgeInsets.only(right: 28),
                   child: Text(
                     widget.unit,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontFamily: kAppFontFamily,
                       fontFamilyFallback: kAppFontFallback,
                       fontSize: 15,
@@ -982,7 +1030,7 @@ class _IosWheelKeyboardInput extends StatelessWidget {
                   textAlign: TextAlign.right,
                   keyboardType: TextInputType.numberWithOptions(decimal: decimal),
                   onSubmitted: (_) => onSubmitted(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontFamily: kAppFontFamily,
                     fontFamilyFallback: kAppFontFallback,
                     fontSize: 26,
@@ -990,7 +1038,7 @@ class _IosWheelKeyboardInput extends StatelessWidget {
                     color: kInk,
                     fontFeatures: kTabularFigures,
                   ),
-                  decoration: const InputDecoration.collapsed(
+                  decoration: InputDecoration.collapsed(
                     hintText: '输入数值',
                     hintStyle: TextStyle(fontSize: 18, color: kMuted),
                   ),
@@ -999,7 +1047,7 @@ class _IosWheelKeyboardInput extends StatelessWidget {
               const SizedBox(width: 10),
               Text(
                 unit,
-                style: const TextStyle(
+                style: TextStyle(
                   fontFamily: kAppFontFamily,
                   fontFamilyFallback: kAppFontFallback,
                   fontSize: 16,
@@ -1046,7 +1094,7 @@ class _IosWheelContainer extends StatelessWidget {
               Container(
                 height: 48,
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                decoration: const BoxDecoration(
+                decoration: BoxDecoration(
                   color: kSurface,
                   border: Border(bottom: BorderSide(color: kHairline)),
                 ),
@@ -1054,7 +1102,7 @@ class _IosWheelContainer extends StatelessWidget {
                   children: [
                     TextButton(
                       onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
+                      child: Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
                     ),
                     Expanded(
                       child: Center(
@@ -1062,7 +1110,7 @@ class _IosWheelContainer extends StatelessWidget {
                           title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 15.5,
                             fontWeight: FontWeight.w600,
                             color: kInk,
@@ -1083,7 +1131,7 @@ class _IosWheelContainer extends StatelessWidget {
                     ),
                     TextButton(
                       onPressed: onConfirm,
-                      child: const Text(
+                      child: Text(
                         '确定',
                         style: TextStyle(
                           fontSize: 15,
@@ -1129,7 +1177,7 @@ void showAppToast(
             Expanded(
               child: Text(
                 message,
-                style: const TextStyle(fontSize: 13.5, color: Colors.white),
+                style: TextStyle(fontSize: 13.5, color: isError ? Colors.white : kOnInk),
               ),
             ),
           ],

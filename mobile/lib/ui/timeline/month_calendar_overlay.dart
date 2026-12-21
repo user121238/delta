@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../data/solar_terms.dart';
+import '../../models/delta_models.dart';
 import '../widgets/shared_widgets.dart';
 import 'timeline_models.dart';
+import 'weather_sheet.dart';
 
 class MonthCalendarOverlay extends StatelessWidget {
   final PageController controller;
@@ -9,6 +12,7 @@ class MonthCalendarOverlay extends StatelessWidget {
   final int currentMonthIndex;
   final DateTime Function(int index) monthFromIndex;
   final Map<String, DayRollup> rollups;
+  final Map<String, DailyWeather> dailyWeather;
   final String selectedDate;
   final String activeDateKey;
   final DayRollup activeRollup;
@@ -26,6 +30,7 @@ class MonthCalendarOverlay extends StatelessWidget {
     required this.currentMonthIndex,
     required this.monthFromIndex,
     required this.rollups,
+    this.dailyWeather = const {},
     required this.selectedDate,
     required this.activeDateKey,
     required this.activeRollup,
@@ -50,7 +55,7 @@ class MonthCalendarOverlay extends StatelessWidget {
 
     final atMinMonth = currentMonthIndex <= 0;
     return Container(
-      decoration: const BoxDecoration(color: kCanvas),
+      decoration: BoxDecoration(color: kCanvas),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -74,7 +79,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                   child: Text(
                     '$year年$month月',
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: kInk,
@@ -116,7 +121,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
-                        color: selectedDate == 'all' ? Colors.white : kSub,
+                        color: selectedDate == 'all' ? kOnInk : kSub,
                       ),
                     ),
                   ),
@@ -131,7 +136,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                       color: kSurface,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: const Text(
+                    child: Text(
                       '收起',
                       style: TextStyle(
                         fontSize: 11,
@@ -151,7 +156,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                 for (final w in const ['一', '二', '三', '四', '五', '六', '日'])
                   Expanded(
                     child: Center(
-                      child: Text(w, style: const TextStyle(fontSize: 12, color: kMuted)),
+                      child: Text(w, style: TextStyle(fontSize: 12, color: kMuted)),
                     ),
                   ),
               ],
@@ -191,20 +196,51 @@ class MonthCalendarOverlay extends StatelessWidget {
                               children: [
                                 Row(
                                   children: [
-                                    Text(
-                                      activeDateKey.substring(5),
-                                      style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: kInk,
-                                        fontFeatures: kTabularFigures,
+                                      Text(
+                                        activeDateKey.substring(5),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600,
+                                          color: kInk,
+                                          fontFeatures: kTabularFigures,
+                                        ),
                                       ),
-                                    ),
+                                      if (dailyWeather[activeDateKey] != null ||
+                                          getSolarTermForIsoDate(activeDateKey) != null) ...[
+                                        const SizedBox(width: 8),
+                                        if (dailyWeather[activeDateKey] != null) ...[
+                                          Icon(
+                                            weatherIconFor(
+                                              dailyWeather[activeDateKey]!.condition,
+                                              dailyWeather[activeDateKey]!.label,
+                                            ),
+                                            size: 12.5,
+                                            color: kMuted,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            dailyWeather[activeDateKey]!.displayText,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: kMuted,
+                                              fontFeatures: kTabularFigures,
+                                            ),
+                                          ),
+                                        ],
+                                        if (getSolarTermForIsoDate(activeDateKey) != null) ...[
+                                          if (dailyWeather[activeDateKey] != null)
+                                            Text(' · ', style: TextStyle(fontSize: 12, color: kMuted)),
+                                          Text(
+                                            getSolarTermForIsoDate(activeDateKey)!.name,
+                                            style: TextStyle(fontSize: 12, color: kMuted),
+                                          ),
+                                        ],
+                                      ],
                                     if (activeRollup.weightJin != null) ...[
                                       const SizedBox(width: 8),
                                       Text(
                                         '${activeRollup.weightJin!.toStringAsFixed(1)} 斤',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w700,
                                           color: kInk,
@@ -235,12 +271,12 @@ class MonthCalendarOverlay extends StatelessWidget {
                                       : '当日记录 ${activeRollup.entryCount} 条 · 无运动记录',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13, color: kSub),
+                                  style: TextStyle(fontSize: 13, color: kSub),
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
                                   '摄入 ${activeRollup.intakeKcal} kcal · 消耗 ${activeRollup.burnKcal} kcal',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: kMuted,
                                     fontFeatures: kTabularFigures,
@@ -271,18 +307,18 @@ class MonthCalendarOverlay extends StatelessWidget {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      const Divider(height: 1, color: kHairline),
+                      Divider(height: 1, color: kHairline),
                       const SizedBox(height: 8),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text(
+                          Text(
                             '点击日期切换当日明细',
                             style: TextStyle(fontSize: 12, color: kMuted),
                           ),
                           InkWell(
                             onTap: onClose,
-                            child: const Text(
+                            child: Text(
                               '查看时间线 →',
                               style: TextStyle(
                                 fontSize: 13,
@@ -301,17 +337,53 @@ class MonthCalendarOverlay extends StatelessWidget {
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            activeDateKey.substring(5),
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
-                              color: kInk,
-                              fontFeatures: kTabularFigures,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                activeDateKey.substring(5),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: kInk,
+                                  fontFeatures: kTabularFigures,
+                                ),
+                              ),
+                              if (dailyWeather[activeDateKey] != null ||
+                                  getSolarTermForIsoDate(activeDateKey) != null) ...[
+                                const SizedBox(width: 8),
+                                if (dailyWeather[activeDateKey] != null) ...[
+                                  Icon(
+                                    weatherIconFor(
+                                      dailyWeather[activeDateKey]!.condition,
+                                      dailyWeather[activeDateKey]!.label,
+                                    ),
+                                    size: 12.5,
+                                    color: kMuted,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    dailyWeather[activeDateKey]!.displayText,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: kMuted,
+                                      fontFeatures: kTabularFigures,
+                                    ),
+                                  ),
+                                ],
+                                if (getSolarTermForIsoDate(activeDateKey) != null) ...[
+                                  if (dailyWeather[activeDateKey] != null)
+                                    Text(' · ', style: TextStyle(fontSize: 12, color: kMuted)),
+                                  Text(
+                                    getSolarTermForIsoDate(activeDateKey)!.name,
+                                    style: TextStyle(fontSize: 12, color: kMuted),
+                                  ),
+                                ],
+                              ],
+                            ],
                           ),
                           const SizedBox(height: 2),
-                          const Text(
+                          Text(
                             '当日暂无体重、饮食或运动记录',
                             style: TextStyle(fontSize: 13, color: kMuted),
                           ),
@@ -319,7 +391,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                       ),
                       TextButton(
                         onPressed: onClose,
-                        child: const Text('收起', style: TextStyle(fontSize: 13, color: kSub)),
+                        child: Text('收起', style: TextStyle(fontSize: 13, color: kSub)),
                       ),
                     ],
                   ),
@@ -362,14 +434,14 @@ class MonthCalendarOverlay extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 5, horizontal: 2),
               decoration: BoxDecoration(
                 color: isSelected
-                    ? kInk
+                    ? kSelectedBg
                     : isToday
                         ? kSurface
                         : kCanvas,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
                   color: isSelected
-                      ? kInk
+                      ? kSelectedBorder
                       : isToday
                           ? kInk.withValues(alpha: 0.30)
                           : Colors.transparent,
@@ -388,7 +460,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             height: 1.0,
-                            color: isSelected ? Colors.white : kInk,
+                            color: isSelected ? kOnSelected : kInk,
                             fontFeatures: kTabularFigures,
                           ),
                         ),
@@ -403,8 +475,8 @@ class MonthCalendarOverlay extends StatelessWidget {
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: hasWorkout
-                                  ? (isSelected ? const Color(0xFF38BDF8) : kCobaltAccent)
-                                  : (isSelected ? Colors.white54 : kMuted),
+                                  ? (isSelected ? kSelectedSubAccent : kCobaltAccent)
+                                  : (isSelected ? kOnSelected.withValues(alpha: 0.60) : kMuted),
                             ),
                           ),
                         ),
@@ -420,7 +492,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                       color: r.weightJin == null
                           ? Colors.transparent
                           : isSelected
-                              ? Colors.white.withValues(alpha: 0.95)
+                              ? kOnSelected.withValues(alpha: 0.92)
                               : kInk,
                     ),
                   ),
@@ -458,7 +530,7 @@ class MonthCalendarOverlay extends StatelessWidget {
       children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 11, color: kMuted)),
       ],
     );
   }
@@ -473,7 +545,7 @@ class MonthCalendarOverlay extends StatelessWidget {
           decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(999)),
         ),
         const SizedBox(width: 4),
-        Text(label, style: const TextStyle(fontSize: 11, color: kMuted)),
+        Text(label, style: TextStyle(fontSize: 11, color: kMuted)),
       ],
     );
   }

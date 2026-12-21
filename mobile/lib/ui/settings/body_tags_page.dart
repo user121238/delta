@@ -105,7 +105,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
         title: const Text('删除状态标签？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         content: Text(
           '移除「$tag」后不再出现在时间线快捷选项中；历史已打卡日期的标签仍会保留。',
-          style: const TextStyle(fontSize: 13, color: kSub),
+          style: TextStyle(fontSize: 13, color: kSub),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
@@ -168,7 +168,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
           IconButton(
             onPressed: _busy ? null : _addTag,
             tooltip: '新增标签',
-            icon: const Icon(Icons.add_rounded, size: 22, color: kInk),
+            icon: Icon(Icons.add_rounded, size: 22, color: kInk),
           ),
         ],
       ),
@@ -179,7 +179,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
             padding: const EdgeInsets.fromLTRB(32, 18, 20, 7),
             child: Row(
               children: [
-                const Text(
+                Text(
                   '快捷标签（点击编辑）',
                   style: TextStyle(
                     fontSize: 12.5,
@@ -192,7 +192,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
                 if (missingDefaults)
                   GestureDetector(
                     onTap: _busy ? null : _restoreDefaults,
-                    child: const Text(
+                    child: Text(
                       '恢复默认',
                       style: TextStyle(
                         fontSize: 12.5,
@@ -218,7 +218,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
                             _options[i],
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w500,
                               color: kInk,
@@ -230,20 +230,20 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
                           tooltip: '编辑',
                           constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                           padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.edit_outlined, size: 17, color: kSub),
+                          icon: Icon(Icons.edit_outlined, size: 17, color: kSub),
                         ),
                         IconButton(
                           onPressed: _busy ? null : () => _deleteTag(i),
                           tooltip: '删除',
                           constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
                           padding: EdgeInsets.zero,
-                          icon: const Icon(Icons.delete_outline_rounded, size: 18, color: kMuted),
+                          icon: Icon(Icons.delete_outline_rounded, size: 18, color: kMuted),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const Divider(height: 1, indent: 20, color: kHairline),
+                Divider(height: 1, indent: 20, color: kHairline),
               ],
               InkWell(
                 onTap: _busy ? null : _addTag,
@@ -253,7 +253,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
                     children: [
                       settingsIosIconTile(Icons.add_rounded, kCobaltAccent),
                       const SizedBox(width: 12),
-                      const Text(
+                      Text(
                         '新增状态标签',
                         style: TextStyle(
                           fontSize: 15,
@@ -267,7 +267,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
               ),
             ],
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text(
               '重命名标签会同步更新历史日期中已选的同名标签，并实时显示在时间线卡片底部。',
@@ -345,10 +345,10 @@ class _TagInputSheetState extends State<_TagInputSheet> {
           const SizedBox(height: 14),
           Text(
             widget.title,
-            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
           ),
           const SizedBox(height: 4),
-          const Text('建议 2~4 个字，最多 8 个字符', style: TextStyle(fontSize: 12, color: kSub)),
+          Text('建议 2~4 个字，最多 8 个字符', style: TextStyle(fontSize: 12, color: kSub)),
           const SizedBox(height: 12),
           TextField(
             controller: _ctrl,
@@ -358,7 +358,7 @@ class _TagInputSheetState extends State<_TagInputSheet> {
               if (_error != null) setState(() => _error = null);
             },
             onSubmitted: (_) => _submit(),
-            style: const TextStyle(fontSize: 15.5, color: kInk),
+            style: TextStyle(fontSize: 15.5, color: kInk),
             decoration: InputDecoration(
               hintText: '例如：经期 / 饮酒 / 便秘',
               counterText: '',

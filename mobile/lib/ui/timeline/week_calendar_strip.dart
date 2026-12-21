@@ -33,7 +33,7 @@ class WeekCalendarStrip extends StatelessWidget {
     const weekLabels = ['一', '二', '三', '四', '五', '六', '日'];
 
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: kCanvas,
         border: Border(bottom: BorderSide(color: kHairline)),
       ),
@@ -67,11 +67,14 @@ class WeekCalendarStrip extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
                           decoration: BoxDecoration(
                             color: isSelected
-                                ? kInk
+                                ? kSelectedBg
                                 : isToday
                                     ? kSurface
                                     : Colors.transparent,
                             borderRadius: BorderRadius.circular(12),
+                            border: isSelected
+                                ? Border.all(color: kSelectedBorder)
+                                : null,
                           ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -82,7 +85,7 @@ class WeekCalendarStrip extends StatelessWidget {
                                   fontSize: 11,
                                   height: 1.0,
                                   color: isSelected
-                                      ? Colors.white.withValues(alpha: 0.70)
+                                      ? kOnSelected.withValues(alpha: 0.72)
                                       : kMuted,
                                 ),
                               ),
@@ -92,7 +95,7 @@ class WeekCalendarStrip extends StatelessWidget {
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                   height: 1.05,
-                                  color: isSelected ? Colors.white : kInk,
+                                  color: isSelected ? kOnSelected : kInk,
                                   fontFeatures: kTabularFigures,
                                 ),
                               ),
@@ -106,7 +109,7 @@ class WeekCalendarStrip extends StatelessWidget {
                                   color: r.weightJin == null
                                       ? Colors.transparent
                                       : isSelected
-                                          ? Colors.white.withValues(alpha: 0.95)
+                                          ? kOnSelected.withValues(alpha: 0.92)
                                           : kSub,
                                 ),
                               ),
