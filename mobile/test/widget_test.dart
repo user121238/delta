@@ -96,7 +96,7 @@ void main() {
   });
 
   testWidgets(
-      'TimelinePage swipes, water/tags, detail push & edit, quick menu duplicate/delete/undo, and month grid',
+      'TimelinePage swipes, tags, detail push & edit, quick menu duplicate/delete/undo, and month grid',
       (tester) async {
     final tmpDir = Directory.systemTemp.createTempSync('delta_widget_test_');
     final db = await tester.runAsync(() => AppDb.openAt(
@@ -205,14 +205,8 @@ void main() {
       expect(selectedDate, today);
     }
 
-    // 0b. Water +250ml quick tracker persists in DB.
-    await tester.tap(find.text('+250ml'));
-    await _settleDb(tester, ms: 80);
-    expect(find.text('250ml'), findsOneWidget);
-    final savedWater = await tester.runAsync(() => db.getAllWaterIntake());
-    expect(savedWater?[today], 250);
-
-    // 0c. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
+    // 0b. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
+    expect(find.text('+250ml'), findsNothing);
     await tester.tap(find.text('晚睡'));
     await _settleDb(tester, ms: 80);
     final savedTags = await tester.runAsync(() => db.getAllBodyTags());
@@ -386,12 +380,51 @@ void main() {
     await _settleDb(tester, ms: 90);
 
     expect(find.text('个人目标与偏好'), findsOneWidget);
+    expect(find.text('每日状态标签'), findsOneWidget);
     expect(find.text('AI 模型设置'), findsOneWidget);
-    expect(find.text('数据同步与备份'), findsOneWidget);
+    expect(find.text('数据备份与恢复'), findsOneWidget);
+    expect(find.text('尚未备份'), findsOneWidget);
+    expect(find.text('数据同步与备份'), findsNothing);
     expect(find.text('回收站'), findsOneWidget);
     expect(find.text('隐私锁与安全'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.text('保存'), findsNothing);
+
+    // Verify backup summary formatting & overdue warning logic.
+    await tester.runAsync(() async {
+      await db.saveLastBackupAt('${localTodayIso()}T09:00:00');
+    });
+    await tester.tap(find.text('数据备份与恢复'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('本机备份状态'), findsOneWidget);
+    expect(find.text('导出 .zip 离线备份'), findsOneWidget);
+    expect(find.text('家庭服务器（局域网 / EasyTier）'), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('今天已备份'), findsOneWidget);
+
+    // Push BodyTagsSubPage: add a new tag and edit it, verify DB persistence.
+    await tester.tap(find.text('每日状态标签'));
+    await tester.pumpAndSettle();
+    expect(find.text('快捷标签（点击编辑）'), findsOneWidget);
+    await tester.tap(find.text('新增状态标签'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '饮酒');
+    await tester.tap(find.text('确定'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('饮酒'), findsOneWidget);
+
+    await tester.tap(find.text('饮酒'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '聚餐饮酒');
+    await tester.tap(find.text('确定'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('聚餐饮酒'), findsOneWidget);
+    final savedOpts = await tester.runAsync(() => db.getBodyTagOptions());
+    expect(savedOpts, contains('聚餐饮酒'));
+    await tester.tap(find.byTooltip('返回'));
+    await _settleDb(tester, ms: 90);
+    expect(find.text('5 个'), findsOneWidget);
 
     await tester.tap(find.text('个人目标与偏好'));
     await tester.pumpAndSettle();
@@ -517,9 +550,31 @@ void main() {
     await _settleDb(tester, ms: 90);
     expect(find.text('Qwen/Qwen2.5-72B-Instruct'), findsOneWidget);
 
+    // Push secondary Trash page.
     await tester.tap(find.text('回收站'));
     await _settleDb(tester, ms: 100);
     expect(find.text('回收站为空'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await _settleDb(tester, ms: 90);
+
+    // Push About page: verify version, latest changelog expanded, and previous version expandable.
+    await tester.scrollUntilVisible(
+      find.text('关于 Delta'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('关于 Delta'));
+    await tester.pumpAndSettle();
+    expect(find.text('v1.0.3 (Build 4)'), findsOneWidget);
+    expect(find.text('最新'), findsOneWidget);
+    expect(find.textContaining('全局搜索与时间线定位'), findsOneWidget);
+    expect(find.textContaining('交互重构：读写分离与容器分层'), findsNothing);
+
+    await tester.ensureVisible(find.text('v1.0.2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('v1.0.2'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('交互重构：读写分离与容器分层'), findsOneWidget);
 
     await tester.runAsync(() => db.db.close());
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);

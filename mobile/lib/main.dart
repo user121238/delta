@@ -110,7 +110,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   TrendsSnapshot? _trends;
   UserProfile _profile = const UserProfile();
   Map<String, List<String>> _bodyTags = const {};
-  Map<String, int> _waterIntakeMl = const {};
+  List<String> _bodyTagOptions = kBodyStateTags;
 
   String _filterKind = 'all';
   String _timelineDate = localTodayIso();
@@ -198,7 +198,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       db.getProfile(),
       db.getLocalPinHash(),
       db.getAllBodyTags(),
-      db.getAllWaterIntake(),
+      db.getBodyTagOptions(),
       db.getAutoLockOnBackground(),
     ]);
     if (!mounted) return;
@@ -209,7 +209,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _profile = results[3] as UserProfile;
       _pinHash = results[4] as String?;
       _bodyTags = results[5] as Map<String, List<String>>;
-      _waterIntakeMl = results[6] as Map<String, int>;
+      _bodyTagOptions = results[6] as List<String>;
       _autoLockOnBg = results[7] as bool;
       _reloadSeq++;
     });
@@ -240,15 +240,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _bodyTags = results[0] as Map<String, List<String>>;
       _trends = results[1] as TrendsSnapshot;
     });
-  }
-
-  Future<void> _addWaterMl(String date, int deltaMl) async {
-    final db = _db;
-    if (db == null) return;
-    await db.addWaterMl(date, deltaMl);
-    final fresh = await db.getAllWaterIntake();
-    if (!mounted) return;
-    setState(() => _waterIntakeMl = fresh);
   }
 
   void _showToast(String msg) {
@@ -496,9 +487,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                       entries: _entries,
                       profile: _profile,
                       bodyTags: _bodyTags,
+                      bodyTagOptions: _bodyTagOptions,
                       onToggleBodyTag: _toggleBodyTag,
-                      waterIntakeMl: _waterIntakeMl,
-                      onAddWaterMl: _addWaterMl,
                       filterKind: _filterKind,
                       onFilterKindChanged: (k) => setState(() => _filterKind = k),
                       selectedDate: _timelineDate,

@@ -444,6 +444,14 @@ class AppDb {
     return rows > 0;
   }
 
+  Future<int> countActiveEntries() async {
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM entries WHERE deleted_at IS NULL',
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['cnt'] as num?)?.toInt() ?? 0;
+  }
+
   Future<int> countDeletedEntries() async {
     final rows = await db.rawQuery(
       'SELECT COUNT(*) AS cnt FROM entries WHERE deleted_at IS NOT NULL',
@@ -537,16 +545,11 @@ class AppDb {
 
   Future<void> saveAiConfig(AiConfig config) => _setSetting('ai', jsonEncode(config.toJson()));
 
-  Future<SyncConfig> getSyncConfig() async {
-    final raw = await _getSetting('sync');
-    if (raw != null && raw.trim().isNotEmpty) {
-      return SyncConfig.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
-    }
-    return const SyncConfig();
-  }
+  Future<String> getLastBackupAt() async =>
+      ((await _getSetting('last_backup_at')) ?? '').trim();
 
-  Future<void> saveSyncConfig(SyncConfig config) =>
-      _setSetting('sync', jsonEncode(config.toJson()));
+  Future<void> saveLastBackupAt(String stamp) =>
+      _setSetting('last_backup_at', stamp.trim());
 
   Future<Map<String, List<String>>> getAllBodyTags() async {
     final raw = await _getSetting('body_tags');
@@ -608,47 +611,116 @@ class AppDb {
         return cur;
       });
 
-  Future<Map<String, int>> getAllWaterIntake() async {
-    final raw = await _getSetting('water_intake');
-    if (raw == null || raw.trim().isEmpty) return {};
+  Future<List<String>> getBodyTagOptions() async {
+    final raw = await _getSetting('body_tag_options');
+    if (raw == null || raw.trim().isEmpty) {
+      return List<String>.from(kBodyStateTags);
+    }
     try {
       final decoded = jsonDecode(raw);
-      if (decoded is! Map) return {};
-      final out = <String, int>{};
-      for (final entry in decoded.entries) {
-        final date = entry.key.toString().trim();
-        final ml = entry.value is num
-            ? (entry.value as num).round()
-            : int.tryParse(entry.value.toString()) ?? 0;
-        if (date.isNotEmpty && ml > 0) out[date] = ml;
+      if (decoded is! List) return List<String>.from(kBodyStateTags);
+      final out = <String>[];
+      final seen = <String>{};
+      for (final item in decoded) {
+        final tag = item.toString().trim();
+        if (tag.isNotEmpty && seen.add(tag)) out.add(tag);
       }
-      return out;
+      return out.isEmpty ? List<String>.from(kBodyStateTags) : out;
     } catch (_) {
-      return {};
+      return List<String>.from(kBodyStateTags);
     }
   }
 
-  Future<void> saveAllWaterIntake(Map<String, int> map) => _runSettingsWrite(() async {
-        final clean = <String, int>{};
-        for (final entry in map.entries) {
-          final date = entry.key.trim();
-          if (date.isNotEmpty && entry.value > 0) {
-            clean[date] = entry.value;
-          }
+  Future<List<String>> saveBodyTagOptions(List<String> options) => _runSettingsWrite(() async {
+        final clean = <String>[];
+        final seen = <String>{};
+        for (final item in options) {
+          final tag = item.trim();
+          if (tag.isNotEmpty && seen.add(tag)) clean.add(tag);
         }
-        await _setSetting('water_intake', jsonEncode(clean));
+        await _setSetting('body_tag_options', jsonEncode(clean));
+        return clean;
       });
 
-  Future<int> addWaterMl(String date, int deltaMl) => _runSettingsWrite(() async {
-        final all = await getAllWaterIntake();
-        final next = ((all[date] ?? 0) + deltaMl).clamp(0, 10000);
-        if (next <= 0) {
-          all.remove(date);
-        } else {
-          all[date] = next;
+  Future<List<String>> renameBodyTagOption(String oldTag, String newTag) =>
+      _runSettingsWrite(() async {
+        final from = oldTag.trim();
+        final to = newTag.trim();
+        if (from.isEmpty || to.isEmpty || from == to) {
+          return getBodyTagOptions();
         }
-        await _setSetting('water_intake', jsonEncode(all));
-        return next;
+        final updatedOptions = <String>[];
+        await db.transaction((txn) async {
+          Future<String?> txnGetSetting(String key) async {
+            final rows = await txn.query(
+              'settings',
+              columns: ['value'],
+              where: 'key = ?',
+              whereArgs: [key],
+              limit: 1,
+            );
+            if (rows.isEmpty) return null;
+            return rows.first['value']?.toString();
+          }
+
+          Future<void> txnSetSetting(String key, String value) async {
+            await txn.insert(
+              'settings',
+              {'key': key, 'value': value},
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+          }
+
+          final rawOpts = await txnGetSetting('body_tag_options');
+          final baseOpts = <String>[];
+          if (rawOpts != null && rawOpts.trim().isNotEmpty) {
+            try {
+              final decoded = jsonDecode(rawOpts);
+              if (decoded is List) {
+                for (final item in decoded) {
+                  final t = item.toString().trim();
+                  if (t.isNotEmpty) baseOpts.add(t);
+                }
+              }
+            } catch (_) {}
+          }
+          final sourceOpts = baseOpts.isEmpty ? kBodyStateTags : baseOpts;
+          final seenOpts = <String>{};
+          for (final t in sourceOpts) {
+            final mapped = t == from ? to : t;
+            if (seenOpts.add(mapped)) updatedOptions.add(mapped);
+          }
+          await txnSetSetting('body_tag_options', jsonEncode(updatedOptions));
+
+          final rawTags = await txnGetSetting('body_tags');
+          if (rawTags != null && rawTags.trim().isNotEmpty) {
+            try {
+              final decoded = jsonDecode(rawTags);
+              if (decoded is Map) {
+                final nextTags = <String, List<String>>{};
+                var changed = false;
+                for (final entry in decoded.entries) {
+                  final date = entry.key.toString().trim();
+                  if (date.isEmpty || entry.value is! List) continue;
+                  final mappedList = <String>[];
+                  final seen = <String>{};
+                  for (final v in entry.value as List) {
+                    final t = v.toString().trim();
+                    if (t.isEmpty) continue;
+                    final m = t == from ? to : t;
+                    if (m != t) changed = true;
+                    if (seen.add(m)) mappedList.add(m);
+                  }
+                  if (mappedList.isNotEmpty) nextTags[date] = mappedList;
+                }
+                if (changed) {
+                  await txnSetSetting('body_tags', jsonEncode(nextTags));
+                }
+              }
+            } catch (_) {}
+          }
+        });
+        return updatedOptions;
       });
 
   Future<String?> getLocalPinHash() => _getSetting('pin_hash');
@@ -908,9 +980,6 @@ class AppDb {
         .toList()
       ..sort((a, b) => b.key.compareTo(a.key));
 
-    final allWater = await getAllWaterIntake();
-    final todayWaterMl = allWater[todayDate] ?? 0;
-
     final sb = StringBuffer();
     sb.writeln(
       '[用户画像] ${profile.gender}, ${profile.age}岁, ${profile.heightCm}cm, '
@@ -924,7 +993,6 @@ class AppDb {
       '(蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g), '
       '运动消耗 ${trends.today.workoutKcal} kcal, '
       '今日推荐上限 ${trends.today.budgetKcal} kcal, 剩余额度 ${trends.today.remainingKcal} kcal, '
-      '${todayWaterMl > 0 ? '今日饮水 ${todayWaterMl}ml, ' : ''}'
       '待确认草稿 ${trends.today.draftCount} 条。',
     );
     final recentWeights = trends.weightPoints
@@ -979,7 +1047,7 @@ class AppDb {
     final trash = await getDeletedEntries(limit: 100000);
     final messages = await getMessages(limit: 100000);
     final bodyTags = await getAllBodyTags();
-    final waterIntakeMl = await getAllWaterIntake();
+    final bodyTagOptions = await getBodyTagOptions();
     final aiConfig = includeAiConfig ? await getAiConfig() : null;
     final now = DateTime.now();
     final exportedAt = '${_fmtDate(now)}T${now.hour.toString().padLeft(2, '0')}:'
@@ -992,7 +1060,7 @@ class AppDb {
       trashEntries: trash,
       messages: messages,
       bodyTags: bodyTags,
-      waterIntakeMl: waterIntakeMl,
+      bodyTagOptions: bodyTagOptions,
       aiConfig: aiConfig,
     );
   }
@@ -1067,34 +1135,38 @@ class AppDb {
           await txnSetSetting('body_tags', jsonEncode(merged));
         }
 
-        if (replaceExisting) {
-          final cleanWater = <String, int>{};
-          for (final entry in snapshot.waterIntakeMl.entries) {
-            final date = entry.key.trim();
-            if (date.isNotEmpty && entry.value > 0) cleanWater[date] = entry.value;
+        if (replaceExisting && snapshot.bodyTagOptions.isNotEmpty) {
+          final cleanOpts = <String>[];
+          final seen = <String>{};
+          for (final item in snapshot.bodyTagOptions) {
+            final t = item.trim();
+            if (t.isNotEmpty && seen.add(t)) cleanOpts.add(t);
           }
-          await txnSetSetting('water_intake', jsonEncode(cleanWater));
-        } else if (snapshot.waterIntakeMl.isNotEmpty) {
-          final rawWater = await txnGetSetting('water_intake');
-          final mergedWater = <String, int>{};
-          if (rawWater != null && rawWater.trim().isNotEmpty) {
+          await txnSetSetting('body_tag_options', jsonEncode(cleanOpts));
+        } else if (!replaceExisting && snapshot.bodyTagOptions.isNotEmpty) {
+          final rawOpts = await txnGetSetting('body_tag_options');
+          final mergedOpts = <String>[];
+          final seen = <String>{};
+          if (rawOpts != null && rawOpts.trim().isNotEmpty) {
             try {
-              final decoded = jsonDecode(rawWater);
-              if (decoded is Map) {
-                for (final entry in decoded.entries) {
-                  final ml = entry.value is num
-                      ? (entry.value as num).round()
-                      : int.tryParse(entry.value.toString()) ?? 0;
-                  if (ml > 0) mergedWater[entry.key.toString().trim()] = ml;
+              final decoded = jsonDecode(rawOpts);
+              if (decoded is List) {
+                for (final item in decoded) {
+                  final t = item.toString().trim();
+                  if (t.isNotEmpty && seen.add(t)) mergedOpts.add(t);
                 }
               }
             } catch (_) {}
+          } else {
+            for (final t in kBodyStateTags) {
+              if (seen.add(t)) mergedOpts.add(t);
+            }
           }
-          for (final entry in snapshot.waterIntakeMl.entries) {
-            final cur = mergedWater[entry.key] ?? 0;
-            if (entry.value > cur) mergedWater[entry.key] = entry.value;
+          for (final item in snapshot.bodyTagOptions) {
+            final t = item.trim();
+            if (t.isNotEmpty && seen.add(t)) mergedOpts.add(t);
           }
-          await txnSetSetting('water_intake', jsonEncode(mergedWater));
+          await txnSetSetting('body_tag_options', jsonEncode(mergedOpts));
         }
 
         if (replaceExisting) {

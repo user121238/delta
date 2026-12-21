@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,7 +99,7 @@ void main() {
     expect(media.cleanupOrphanFiles(await db.getAllReferencedMediaUrls()), 1);
   });
 
-  test('zip export (isolate) and idempotent merge/replace roundtrip with water intake', () async {
+  test('zip export (isolate) and idempotent merge/replace roundtrip with body tag options', () async {
     final imgUrl = await media.saveImageBytes(Uint8List.fromList([9, 8, 7]), ext: '.png');
     final entry = await db.insertEntry(
       occurredDate: '2026-12-18',
@@ -111,7 +112,7 @@ void main() {
       aiComment: '',
       status: EntryStatuses.confirmed,
     );
-    await db.addWaterMl('2026-12-18', 750);
+    await db.saveBodyTagOptions([...kBodyStateTags, '饮酒']);
     await db.insertMessage(
       role: 'assistant',
       content: '已记录今日晨重。',
@@ -120,6 +121,8 @@ void main() {
 
     final zipBytes = await BackupService.exportZipBytes(db, media);
     expect(zipBytes.isNotEmpty, isTrue);
+    final exportedStamp = await db.getLastBackupAt();
+    expect(exportedStamp, isNotEmpty);
 
     final targetDir = Directory.systemTemp.createTempSync('delta_mobile_target_');
     try {
@@ -128,6 +131,7 @@ void main() {
         factory: databaseFactoryFfi,
       );
       final media2 = MediaStore(targetDir);
+      await db2.saveLastBackupAt('2026-12-01T08:00:00');
 
       final res1 = await BackupService.importBackupBytes(
         bytes: zipBytes,
@@ -140,7 +144,9 @@ void main() {
       expect(res1.importedMessages, 1);
       expect(res1.importedMediaFiles, 1);
       expect(media2.resolveFile(imgUrl)?.existsSync(), isTrue);
-      expect((await db2.getAllWaterIntake())['2026-12-18'], 750);
+      expect(await db2.getBodyTagOptions(), contains('饮酒'));
+      // Importing a backup must never overwrite local lastBackupAt.
+      expect(await db2.getLastBackupAt(), '2026-12-01T08:00:00');
 
       final res2 = await BackupService.importBackupBytes(
         bytes: zipBytes,
@@ -390,18 +396,20 @@ void main() {
     }
   });
 
-  test('concurrent addWaterMl and toggleBodyTag serialize without losing updates', () async {
+  test('concurrent toggleBodyTag serializes and renameBodyTagOption updates history', () async {
     await Future.wait([
-      db.addWaterMl('2026-12-20', 250),
-      db.addWaterMl('2026-12-20', 250),
-      db.addWaterMl('2026-12-20', 250),
       db.toggleBodyTag('2026-12-20', '晚睡'),
       db.toggleBodyTag('2026-12-20', '酸痛'),
     ]);
-    final water = await db.getAllWaterIntake();
     final tags = await db.getAllBodyTags();
-    expect(water['2026-12-20'], 750);
     expect(tags['2026-12-20'], containsAll(['晚睡', '酸痛']));
+
+    final renamedOpts = await db.renameBodyTagOption('酸痛', '肌肉酸痛');
+    expect(renamedOpts, contains('肌肉酸痛'));
+    expect(renamedOpts, isNot(contains('酸痛')));
+    final afterRename = await db.getAllBodyTags();
+    expect(afterRename['2026-12-20'], containsAll(['晚睡', '肌肉酸痛']));
+    expect(afterRename['2026-12-20'], isNot(contains('酸痛')));
   });
 
   test('countDeletedEntries and purgeAllDeletedEntries handle full trash cleanup', () async {
@@ -465,5 +473,41 @@ void main() {
     expect(affected.length, 2);
     expect(affected[0].mediaUrls, const ['/uploads/202612/a.jpg']);
     expect(affected[1].mediaUrls, const ['/uploads/202612/b.jpg']);
+  });
+
+  test('importing legacy JSON with sync and water fields ignores obsolete keys', () async {
+    final legacyJson = jsonEncode({
+      'exportedAt': '2026-12-01T09:00:00',
+      'profile': {'heightCm': 170, 'targetWeightJin': 130.0, 'dailyCalorieBudget': 1850},
+      'syncConfig': {'serverUrl': 'http://10.126.126.1', 'pin': '1234', 'lastSyncAt': '2026-12-01T08:50:00'},
+      'waterIntakeMl': {'2026-12-01': 1250},
+      'entries': [
+        {
+          'id': 1,
+          'occurredDate': '2026-12-01',
+          'occurredAt': '2026-12-01T12:00:00',
+          'kind': 'meal',
+          'rawText': '牛肉面',
+          'mediaUrls': [],
+          'summary': '午餐牛肉面',
+          'payload': {'kcal': 520},
+          'aiComment': '',
+          'status': 'confirmed',
+        }
+      ],
+      'trashEntries': [],
+      'messages': [],
+    });
+
+    final res = await BackupService.importBackupBytes(
+      bytes: Uint8List.fromList(utf8.encode(legacyJson)),
+      fileName: 'legacy.json',
+      db: db,
+      media: media,
+      replaceExisting: false,
+    );
+    expect(res.importedEntries, 1);
+    expect(await db.countActiveEntries(), 1);
+    expect(await db.getLastBackupAt(), isEmpty);
   });
 }

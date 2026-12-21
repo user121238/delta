@@ -1,0 +1,328 @@
+import 'package:flutter/material.dart';
+import '../widgets/shared_widgets.dart';
+import 'settings_shared.dart';
+
+const String kAppVersion = '1.0.3';
+const String kAppBuildNumber = '4';
+
+class ChangelogSection {
+  final String title;
+  final List<String> items;
+
+  const ChangelogSection({
+    required this.title,
+    required this.items,
+  });
+}
+
+class ChangelogRelease {
+  final String version;
+  final String date;
+  final String? summary;
+  final List<ChangelogSection> sections;
+
+  const ChangelogRelease({
+    required this.version,
+    required this.date,
+    this.summary,
+    required this.sections,
+  });
+}
+
+const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '1.0.3',
+    date: '2026-12-20',
+    sections: [
+      ChangelogSection(
+        title: '新功能与体验增强',
+        items: [
+          '全局搜索与时间线定位：顶栏新增搜索入口，支持按关键词检索标题、原文、食物明细、AI 点评与日期，按四大分类筛选，直达详情页或跳回时间线高亮定位。',
+          '详情页完整编辑与多图滑动灯箱：饮食编辑态新增单品食物明细增删改；运动补齐时长与平均心率编辑；支持补传/删除图片；多图灯箱升级为 PageView 左右滑动浏览（带 1 / N 页码指示）。',
+          '常记一键复记：录入抽屉顶部新增高频饮食/运动快捷复记胶囊（长按时间线节点与详情页顶栏亦支持「再记一次」）；快捷手记补齐拍照/选图入口。',
+          '趋势页多维度与代谢档案补全：支持 14天 / 30天 / 90天 / 全部 时间跨度切换，新增周均掉秤速率与预计达标日期；个人目标页补齐性别/年龄编辑、Mifflin-St Jeor 公式 BMR/TDEE 估算与三大营养素自定义；AI 复盘新增「周复盘」入口与识图分阶段进度提示。',
+        ],
+      ),
+      ChangelogSection(
+        title: '缺陷修复与架构重构',
+        items: [
+          '核心修复：修复趋势页 14 日柱状图硬编码 0.5 运动折算系数与营养素写死问题；解除 limit: 500 截断并开启 SQLite WAL 模式；修复录入抽屉控制器泄漏与多图离线补解析绑定错位；ZIP 备份编解码迁入 Isolate.run()；新增切后台 15 秒自动重锁 PIN 与跨零点自动刷新。',
+          '后续优化：移除饮水打卡功能；设置页新增「每日状态标签」自定义管理（支持新增、重命名同步历史与恢复默认）。',
+          '模块化拆分：将 timeline_page.dart 与 settings_subpages.dart 拆分为多个独立职责组件。',
+        ],
+      ),
+    ],
+  ),
+  ChangelogRelease(
+    version: '1.0.2',
+    date: '2026-12-18',
+    sections: [
+      ChangelogSection(
+        title: '交互重构：读写分离与容器分层',
+        items: [
+          '时间线详情升级为独立只读二级页：单击进入只读详情，右上角点击「编辑」才切入取消/保存态；长按改为底部快捷菜单（编辑 / ÷2 / 移入回收站），软删带 3 秒撤销。',
+          '设置页即选即存：一级设置保持纯列表导航；身高、目标体重、每日预算与折算比例确认即自动保存；复杂文本与供应商端点进入独立 Push 编辑子页；PIN 改为 BottomSheet 输入。',
+          'AI 复盘小票收敛：未确认草稿保留 ÷2 与确认按钮；确认后收敛为极简只读卡片直达详情页；已删除记录从聊天流直接隐藏。',
+          '体验细节修复：热量、营养素与距离恢复数字键盘优先输入；日历放开往期补记并拦截未来日期；详情补充三大营养素占比；结果统一使用底部 Toast。',
+        ],
+      ),
+    ],
+  ),
+  ChangelogRelease(
+    version: '1.0.1',
+    date: '2026-12-18',
+    sections: [
+      ChangelogSection(
+        title: '新增与优化',
+        items: [
+          '同步替换 iOS 与 Android 原生桌面图标（含 Adaptive Icon 矢量前景）。',
+          '时间线 Hero 卡片底部新增轻量身体状态微标签，持久化入库并关联 AI 复盘与体重趋势回看。',
+          '录入抽屉「AI 智能拆解」多图槽标记 1 / 2 / 3 序号角标，与视觉模型 media_indexes 对齐。',
+          '趋势页体重上方新增 7 日小结条与目标「已达标」徽标。',
+          '新增运动消耗折算额度分段开关（0% / 50% / 100%）与 AI 真实单 token 测试连接。',
+          '离线 .zip 导出可选是否包含 AI 密钥，增量合并遇冲突自动追加数字后缀并保留独立 Key。',
+        ],
+      ),
+    ],
+  ),
+  ChangelogRelease(
+    version: '1.0.0',
+    date: '2026-12-18',
+    summary: 'Delta · 轻迹首个正式版发布：离线优先（Local-First）个人减脂与生活日志客户端。',
+    sections: [
+      ChangelogSection(
+        title: '核心功能',
+        items: [
+          '离线优先时间线：本地 SQLite 承载饮食、运动、体重与随记；无网/AI 超时支持暂存待解析队列。',
+          '极简交互与日历手势：5 格底部导航集成「+ 记一笔」入口；周条、Hero 与分类支持 1:1 跟手左右滑；悬浮 6 行月历；支持 ÷2 折半、编辑、AI 重算、撤销删除与回收站。',
+          '数据趋势与 AI 复盘：能量与三大营养素进度、可交互体重与 7 日均线折线、14 日摄入/消耗柱状图；按天复盘对话、Markdown 渲染、灯箱与关联卡片跳转。',
+          'iOS 风格设置、滚轮选择器、自定义 AI 供应商、.zip/.json 备份与局域网推拉、Built-in 等宽数字字体栈。',
+        ],
+      ),
+    ],
+  ),
+];
+
+class AboutSubPage extends StatefulWidget {
+  const AboutSubPage({super.key});
+
+  @override
+  State<AboutSubPage> createState() => _AboutSubPageState();
+}
+
+class _AboutSubPageState extends State<AboutSubPage> {
+  final Set<String> _expandedVersions = {kChangelogReleases.first.version};
+
+  void _toggleVersion(String version) {
+    setState(() {
+      if (_expandedVersions.contains(version)) {
+        _expandedVersions.remove(version);
+      } else {
+        _expandedVersions.add(version);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBackdrop,
+      appBar: settingsSubPageAppBar(context, title: '关于 Delta'),
+      body: ListView(
+        padding: const EdgeInsets.only(top: 18, bottom: 36),
+        children: [
+          settingsGroupedContainer(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 22),
+                child: Column(
+                  children: [
+                    const DeltaLogoBadge(size: 52),
+                    const SizedBox(height: 12),
+                    const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Delta',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.4,
+                            color: kInk,
+                          ),
+                        ),
+                        SizedBox(width: 6),
+                        Text(
+                          '轻迹',
+                          style: TextStyle(fontSize: 15, color: kMuted),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
+                      decoration: BoxDecoration(
+                        color: kSurface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: kHairline),
+                      ),
+                      child: const Text(
+                        'v$kAppVersion (Build $kAppBuildNumber)',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: kSub,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      '离线优先 · 个人减脂与生活时间线',
+                      style: TextStyle(fontSize: 12.5, color: kMuted),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          settingsGroupHeader('更新日志（点击展开往期版本）'),
+          settingsGroupedContainer(
+            children: [
+              for (var i = 0; i < kChangelogReleases.length; i++) ...[
+                _releaseTile(kChangelogReleases[i], isLatest: i == 0),
+                if (i < kChangelogReleases.length - 1)
+                  const Divider(height: 1, indent: 20, color: kHairline),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _releaseTile(ChangelogRelease release, {required bool isLatest}) {
+    final expanded = _expandedVersions.contains(release.version);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        InkWell(
+          onTap: () => _toggleVersion(release.version),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
+            child: Row(
+              children: [
+                Text(
+                  'v${release.version}',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: kInk,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+                if (isLatest) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6.5, vertical: 1.5),
+                    decoration: BoxDecoration(
+                      color: kCobaltAccent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: const Text(
+                      '最新',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: kCobaltAccent,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                Text(
+                  release.date,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: kMuted,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                AnimatedRotation(
+                  turns: expanded ? 0.5 : 0.0,
+                  duration: const Duration(milliseconds: 180),
+                  child: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 19,
+                    color: kMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (expanded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (release.summary != null && release.summary!.isNotEmpty) ...[
+                  Text(
+                    release.summary!,
+                    style: const TextStyle(fontSize: 13, height: 1.45, color: kSub),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                for (var sIdx = 0; sIdx < release.sections.length; sIdx++) ...[
+                  if (sIdx > 0) const SizedBox(height: 10),
+                  Text(
+                    release.sections[sIdx].title,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final item in release.sections[sIdx].items)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 5),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Padding(
+                            padding: EdgeInsets.only(top: 7, right: 8),
+                            child: SizedBox(
+                              width: 4,
+                              height: 4,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: kMuted,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              item,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                height: 1.48,
+                                color: kSub,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

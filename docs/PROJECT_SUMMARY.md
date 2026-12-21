@@ -1,104 +1,65 @@
-# Delta · 轻迹 — 项目总结与待完善清单
+# Delta · 轻迹 — 项目总结
 
 > 副标题：**记下三餐与风，静候微小的改变**  
-> 定位：时间线优先（Journal-First）的个人减脂、通勤骑行、饮食、体重与生活随记应用。
+> 定位：100% 纯本地（Local-First）、零服务器运维的个人减脂与生活日志 Flutter 客户端。
 
 ---
 
 ## 一、技术栈与仓库结构
 
-- **后端**：.NET 10（`net10.0` Minimal API） + SQLite（WAL 模式）
-- **前端**：React + TypeScript + Vite + Tailwind CSS（静态构建后直接托管于 `backend/Delta.Api/wwwroot`）
-- **关键前端依赖**：`heic-to`（`1.6.7` / `libheif 1.23.7`，浏览器端直接解码苹果 HDR/tmap `.heic`/`.heif` 并压至 `<=1024px` JPEG）、`react-markdown` + `remark-gfm`
-- **AI 接入**：OpenAI 兼容协议，支持文本主模型与视觉模型分流路由（当前默认：商汤 `sensenova-6.9-flash`；内置 SenseNova / 智谱 / DeepSeek 多渠道预设与独立 Key 记忆）
-- **部署与内网穿透**：Docker（`linux/arm64`，`network_mode: host`） + EasyTier
+- **客户端**：Flutter（Dart `^3.12.2`）+ 本地 SQLite（`sqflite` + `WAL` 模式）
+- **AI 接入**：直连 OpenAI 兼容协议（支持文本主模型与视觉模型分流路由；内置商汤 SenseNova / Kimi K3 / 智谱 GLM-4 + 4V / DeepSeek 预设与自定义端点）
+- **备份与迁移**：离线 `.zip / .json` 导入导出（`archive` + `Isolate.run()`），导出后记录本机 `lastBackupAt` 提醒备份；兼容忽略旧版备份中的历史同步字段
+- **分发构建**：GitHub Actions（`.github/workflows/mobile-build.yml`）自动构建无签名 iOS `.ipa`（适配 LiveContainer / SideStore）与 Android `.apk`
+
+> 注：早期 Web 前端（`frontend/`）、.NET 10 后端（`backend/`）、Docker 与家庭服务器局域网同步方案已下线并从仓库移除，当前仅保留纯本地 `mobile/` 客户端。
 
 ### 核心文件清单
 
 ```text
 v:\Code\Delta
-├── backend/Delta.Api/
-│   ├── Program.cs                 # 入口、静态资源、PIN 门禁中间件、全量 .zip 备份导出及 /api/* 路由
-│   ├── Data/DeltaDb.cs            # SQLite WAL 建表/迁移、在线热备、账本聚合、趋势计算、动态上下文快照
-│   ├── Models/Contracts.cs        # 前后端 DTO 与配置/鉴权/导出模型
-│   └── Services/
-│       ├── AiClient.cs            # OpenAI 兼容客户端、双阶段识图 OCR、热量重算与复盘对话（含 occurred_time）
-│       └── MediaStore.cs          # /uploads/yyyyMM 媒体存储与 DataURL 转换
-├── frontend/
-│   ├── index.html                 # 页面入口、站点图标与 PWA 元标签
-│   ├── public/                    # manifest.webmanifest / favicon.svg / favicon.ico / apple-touch-icon.png / icon-192.png
-│   └── src/
-│       ├── api.ts                 # API 客户端、PIN 401 处理、图片批压缩进度回调、HEIC 解码、备份导出
-│       ├── types.ts               # 前端类型定义
-│       └── components/
-│           ├── TopSummaryBar.tsx  # 吸顶顶栏（Delta 徽标、当日热量/消耗/体重概览、待确认提醒）
-│           ├── ComposerBar.tsx    # AI 智能入账（分阶段进度提示）/ 快捷纯手记、日期选择、多图上传（最多 9 张）
-│           ├── TimelineFeed.tsx   # 时间线卡片流、分类筛选、回收站、行内编辑/AI 重算、÷2 与二次确认删除
-│           ├── ChatDrawer.tsx     # AI 复盘对话（手机端全高卡片、按天分组、气泡 Markdown、关联草稿确认、细滚动条）
-│           ├── DateFilterBar.tsx  # 共享日历筛选条（今天 / 昨天 / 日历弹窗 / 全部）
-│           ├── TrendsPanel.tsx    # 今日宏量营养汇总、7 日体重移动均线图、14 日热量柱状图
-│           ├── SettingsModal.tsx  # 个人目标、AI 渠道预设与 Key 来源识别/恢复默认、备份导出与锁定按钮
-│           └── MarkdownView.tsx   # 气泡 Markdown 渲染组件
-├── scripts/
-│   └── package-arm64.ps1          # 本地编译前端 + dotnet publish linux-arm64 打包脚本
-├── Dockerfile                     # 多阶段源码构建镜像
-├── Dockerfile.prebuilt            # 基于本地 publish 产物的轻量 ARM64 运行时镜像
-└── docker-compose.yml             # Delta 主服务与可选 EasyTier Sidecar 编排
+├── .github/workflows/mobile-build.yml  # CI 自动构建 iOS 无签 .ipa 与 Android .apk
+├── CHANGELOG.md                        # 版本更新日志
+├── docs/                               # 项目文档（功能清单、总结与约束）
+└── mobile/
+    ├── pubspec.yaml                    # 版本号与精简依赖
+    ├── lib/
+    │   ├── main.dart                   # 入口、5 格底栏壳、切后台 15s 清栈重锁、跨零点刷新
+    │   ├── models/delta_models.dart    # 数据模型、AI 预设、BMR/TDEE、Backup 快照序列化
+    │   ├── data/
+    │   │   ├── app_db.dart             # SQLite(WAL)、串行写队列、搜索、MA7 双指针、原子导入导出
+    │   │   ├── backup_service.dart     # Isolate 离线 ZIP 编解码与 lastBackupAt 记录
+    │   │   └── media_store.dart        # appDocDir/uploads/yyyyMM 相对路径存储与孤儿图清理
+    │   ├── services/ai_client.dart     # OpenAI 兼容直连、双阶段 OCR、重算、补解析图片路由
+    │   └── ui/
+    │       ├── timeline_page.dart      # 时间线容器与手势协调
+    │       ├── timeline/               # hero_band / week_calendar_strip / month_calendar_overlay /
+    │       │                           # timeline_entry_row / record_composer_sheet / timeline_models
+    │       ├── entry_detail_page.dart  # 读写分离详情页、单品明细编辑、AI 重算与图片管理
+    │       ├── search_page.dart        # 全局防抖搜索（含请求序号防乱序）与分类筛选
+    │       ├── trends_page.dart        # 能量/宏量、体重 MA7 折线图、14 日热量节奏柱状图
+    │       ├── chat_page.dart          # AI 复盘对话、一键周复盘与关联记录小票
+    │       ├── settings_page.dart      # 一级设置导航（含 backup 状态轻提醒）
+    │       ├── settings/               # personal_goal / body_tags / ai_model / data_backup /
+    │       │                           # trash / security / about / settings_shared
+    │       └── widgets/shared_widgets.dart # 设计令牌、iOS 滚轮选择器、Markdown 气泡、多图灯箱
+    └── test/                           # 数据库/备份单测与核心页面 Widget 测试
 ```
 
 ---
 
-## 二、当前已实现能力
+## 二、当前核心能力
 
-1. **单表核心数据结构（SQLite WAL）**
-   - `entries`：主干字段（`occurred_date`、`occurred_at`、`kind`、`status`、`summary`、`deleted_at`）+ 弹性 JSON `payload`，统一覆盖 `meal`（饮食明细与热量）、`workout`（运动消耗）、`weight`（体重 `kg` 与自动换算 `斤`）、`note`（睡眠/体感/随记）。
-   - `messages`：AI 复盘会话持久化，支持最多拉取 500 条及单轮关联多条记录（`linked_entry_ids`）。
-   - `settings`：用户目标（身高、目标体重、每日热量预算）与 AI 模型配置持久化。
-
-2. **AI 结构化入账与安全确认闭环**
-   - **草稿机制**：AI 抽取的新记录默认为 `draft`，待用户在时间线或对话气泡内点击确认后转为 `confirmed` 并计入当日总账与趋势统计；快捷手记直接保存为 `confirmed`。
-   - **双人份与卡路里编辑**：饮食卡片支持一键 `÷2` 折半、`items` 明细增删改自动汇总，以及「AI 重算」按描述/图片重新估算。
-   - **多图事件拆分**：支持单次最多上传 9 张图片（含 iOS `.heic`/`.heif`），并发 OCR 后按场景拆分为多条独立记录并绑定各自的 `media_indexes`。
-   - **软删除与恢复**：前端删除需两步确认，删除后进入「回收站」支持「恢复」与「彻底删除」；AI 复盘上下文自动注入回收站 `#id`，支持在对话中通过 `restore_ids` 找回误删记录。
-
-3. **时间线、趋势与移动端交互**
-   - 时间线与 AI 复盘对话共享 `DateFilterBar` 日历筛选（默认聚焦单日、非吸顶日期头、切日期不触发外层页面跳动）。
-   - 手机端 AI 复盘卡片撑满视口至底部导航栏，气泡与 `aiComment` 支持完整 Markdown（GFM）渲染。
-   - 趋势页提供 7 日体重 + 7 日移动均线双折线图，以及 14 日热量摄入/运动消耗对照柱状图。
+1. **离线优先 SQLite（WAL）数据内核**：`entries`（单表主干字段 + JSON `payload`）、`messages` 与 `settings`（个人目标、自定义状态标签选项、AI 配置、本机 PIN 哈希、`lastBackupAt`）。
+2. **完整记录闭环**：AI 智能拆解（最多 9 张图、双阶段 OCR、无网进 `pending_ai` 队列）、快捷手记、常记一键复记、饮食 `÷2` 折半、详情页读写分离与单品编辑、AI 重算、软删 3 秒撤销与回收站彻底清空。
+3. **趋势与全局检索**：14天 / 30天 / 90天 / 全部体重趋势与 7 日均线、周均速率与预计达标日期、14 日热量节奏（动态匹配运动折算系数）、全局分词搜索与时间线高亮定位。
+4. **隐私与备份**：4~6 位纯数字本机 PIN 锁（切后台 ≥15s 自动清栈上锁）、离线 `.zip / .json` 导入导出（支持是否包含 AI 配置与 Key）、一级设置页备份超期轻提醒（>14 天或从未备份且有记录时呈琥珀色提示）。
 
 ---
 
-## 三、当前运行与部署拓扑（PBEM00 家用服务器）
+## 三、后续可选演进
 
-- **宿主机**：OPPO R17（PBEM00，Android 10 / 4.9.337 内核 / Debian 12 ARM64 容器环境）
-- **运行方式**：
-  - 容器 `delta`（`mcr.microsoft.com/dotnet/aspnet:10.0` ARM64，`restart: unless-stopped`，`network_mode: host`）
-  - 内存限制：`DOTNET_GCHeapHardLimit=0x18000000`（384 MB）
-  - 监听端口：`DELTA_PORT=80`（`ASPNETCORE_URLS=http://0.0.0.0:80`）
-  - 数据卷挂载：`./data:/app/data`（持久化 `delta.db` 与 `uploads/`）
-  - 敏感环境变量存放于宿主机 `.env`（`chmod 600`，不入 Git）
-- **双通道访问**：
-  - **EasyTier 虚拟内网**：`http://10.126.126.1`（复用 Debian 侧已有 `easytier` 容器）
-  - **家庭局域网直连**：`http://192.168.31.59`（通过 Android 侧 `/data/linux/bin/linux_ctl.sh expose 80 tcp` 映射至 `wlan0` 80 端口，已清理早期 5080 规则）
-
----
-
-## 四、后续待完善清单（Roadmap）
-
-### P0 · 数据安全与备份（优先落地）
-- [x] **单用户访问门禁**：`DELTA_ACCESS_PIN` 环境变量控制，未配置时默认放行；配置后校验 `delta_auth` Cookie 或 `X-Delta-Pin` 请求头保护 `/api/*` 与 `/uploads/*`，前端提供 PIN 解锁界面与「锁定离开」入口。
-- [x] **一键导出与双向导入恢复**：后端 `GET /api/export` 通过 SQLite `BackupDatabase` 在线热备生成一致库文件，打包 `delta-backup.db` + `export.json` + 全部 `uploads/` 为 `.zip` 下载；`POST /api/import` 支持 `.zip` / `.json` / `.db` 双向导入（支持「增量合并去重」与「整库覆盖恢复」，覆盖前自动保留还原前快照），设置弹窗内置导入导出操作区。
-- [ ] **宿主机定时自动热备**：在 PBEM00 增加 cron 定时备份脚本并通过 EasyTier 同步至主力机/NAS（待宿主机上线后配置）。
-
-### P1 · 移动端体验与 AI 精度
-- [x] **PWA 主屏幕全屏支持**：已补充 `frontend/public/manifest.webmanifest` 及 `apple-mobile-web-app-capable` 元标签，添加到手机主屏幕可全屏使用。
-- [x] **补记精准发生时间（`occurred_time`）**：AI 抽取支持可选 24 小时制 `occurred_time`（`HH:mm`），`Program.cs` 入库优先采用该时间，未提及再回退当前时刻。
-- [x] **窄屏滚动条与加载反馈**：为 `ChatDrawer` 消息区应用 `.thin-scrollbar` 细滚动条；`ComposerBar` 与 `ChatDrawer` 复用 `compressImageFiles` 展示图片处理进度与 AI 识图阶段提示。
-- [x] **API Key 来源提示与恢复默认**：`AiConfigView` 返回 `primarySource` / `visionSource` / `hasDbOverride`，设置弹窗标注来源（`.env` / 数据库覆盖）并提供 `POST /api/settings/reset-ai`（「恢复 .env 默认」）。
-
-### P2 · 宿主机运维与长期稳定性
-- [ ] **部署新版 ARM64 产物并验证整机重启自恢复**：本地 `dist/pbem00-delta` 已重新打包完成；待 EasyTier/局域网连通 PBEM00 后同步升级（保留线上 `.env` 与 `data/`）并验证重启后 `tcp 80` 规则自恢复。
-- [ ] **资源水位观察**：持续使用数周后检查一次 `uploads/` 磁盘增长与 `docker stats` 内存表现，评估是否需要更激进的图片分辨率或旧图归档策略。
-
-### P3 · 离线移动客户端（Flutter · iOS 侧载为主）
-- [ ] **落地 Flutter Offline-First 客户端**：规划文档见 [MOBILE_FLUTTER_PLAN.md](MOBILE_FLUTTER_PLAN.md)（本地 SQLite + `.zip` 与 PBEM00 互导 + 直连 AI + GitHub Actions 无签名 `.ipa` 供 LiveContainer / SideStore 侧载；二期再评估 Apple HealthKit）。
+- **AI 密钥模型升级**：`providerKeys` 从按 `normalized baseUrl` 索引升级为按 provider `id` 隔离，进一步杜绝同域名多账号耦合。
+- **本机安全增强**：PIN 改用随机盐 + PBKDF2 / 平台安全存储，修改或关闭 PIN 前验证旧密码。
+- **大容量备份优化**：当历史图片量显著增长时，为 `BackupService` 引入流式 ZIP 编解码降低内存峰值。
+- **系统健康数据（二期可选）**：评估 Android Health Connect / iOS HealthKit（需结合侧载签名权限约束）。

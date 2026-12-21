@@ -526,32 +526,6 @@ class AiConfig {
       };
 }
 
-class SyncConfig {
-  final String serverUrl;
-  final String pin;
-  final String lastSyncAt;
-
-  const SyncConfig({
-    this.serverUrl = '',
-    this.pin = '',
-    this.lastSyncAt = '',
-  });
-
-  factory SyncConfig.fromJson(Map<String, dynamic> json) {
-    return SyncConfig(
-      serverUrl: (json['serverUrl'] ?? '').toString(),
-      pin: (json['pin'] ?? '').toString(),
-      lastSyncAt: (json['lastSyncAt'] ?? '').toString(),
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'serverUrl': serverUrl,
-        'pin': pin,
-        'lastSyncAt': lastSyncAt,
-      };
-}
-
 class DailySummary {
   final String date;
   final int intakeKcal;
@@ -661,7 +635,7 @@ class ExportSnapshot {
   final List<EntryItem> trashEntries;
   final List<ChatMessageItem> messages;
   final Map<String, List<String>> bodyTags;
-  final Map<String, int> waterIntakeMl;
+  final List<String> bodyTagOptions;
   final AiConfig? aiConfig;
 
   const ExportSnapshot({
@@ -671,7 +645,7 @@ class ExportSnapshot {
     required this.trashEntries,
     required this.messages,
     this.bodyTags = const {},
-    this.waterIntakeMl = const {},
+    this.bodyTagOptions = const [],
     this.aiConfig,
   });
 
@@ -691,13 +665,15 @@ class ExportSnapshot {
       }
     }
 
-    final parsedWater = <String, int>{};
-    final rawWater = json['waterIntakeMl'];
-    if (rawWater is Map) {
-      for (final entry in rawWater.entries) {
-        final date = entry.key.toString().trim();
-        final ml = _toInt(entry.value);
-        if (date.isNotEmpty && ml > 0) parsedWater[date] = ml;
+    final parsedTagOptions = <String>[];
+    final rawTagOptions = json['bodyTagOptions'];
+    if (rawTagOptions is List) {
+      final seen = <String>{};
+      for (final item in rawTagOptions) {
+        final tag = item.toString().trim();
+        if (tag.isNotEmpty && seen.add(tag)) {
+          parsedTagOptions.add(tag);
+        }
       }
     }
 
@@ -719,7 +695,7 @@ class ExportSnapshot {
           .map((e) => ChatMessageItem.fromJson(Map<String, dynamic>.from(e)))
           .toList(),
       bodyTags: parsedTags,
-      waterIntakeMl: parsedWater,
+      bodyTagOptions: parsedTagOptions,
       aiConfig: json['aiConfig'] is Map
           ? AiConfig.fromJson(Map<String, dynamic>.from(json['aiConfig'] as Map))
           : null,
@@ -733,7 +709,7 @@ class ExportSnapshot {
         'trashEntries': trashEntries.map((e) => e.toExportJson()).toList(),
         'messages': messages.map((m) => m.toExportJson()).toList(),
         if (bodyTags.isNotEmpty) 'bodyTags': bodyTags,
-        if (waterIntakeMl.isNotEmpty) 'waterIntakeMl': waterIntakeMl,
+        if (bodyTagOptions.isNotEmpty) 'bodyTagOptions': bodyTagOptions,
         if (aiConfig != null) 'aiConfig': aiConfig!.toJson(),
       };
 }

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
-import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import '../models/delta_models.dart';
 import 'app_db.dart';
@@ -64,7 +63,9 @@ class BackupService {
       uploads.add((relativePath: item.relativePath, bytes: bytes));
     }
 
-    return Isolate.run(() => _encodeZipInIsolate(jsonText, uploads));
+    final zipBytes = await Isolate.run(() => _encodeZipInIsolate(jsonText, uploads));
+    await db.saveLastBackupAt(AppDb.nowSqlStamp());
+    return zipBytes;
   }
 
   static Future<ImportResult> importBackupBytes({
@@ -89,7 +90,7 @@ class BackupService {
 
     final bundle = await Isolate.run(() => _decodeZipInIsolate(bytes));
     if (bundle.exportJsonText == null) {
-      throw const FormatException('压缩包内未找到 export.json（请用服务端新版备份或重新导出 .zip）。');
+      throw const FormatException('压缩包内未找到 export.json（请确认是 Delta 导出的 .zip 备份）。');
     }
 
     final decodedJson = jsonDecode(bundle.exportJsonText!);
@@ -123,73 +124,5 @@ class BackupService {
       replaceExisting: replaceExisting,
       importedMediaFiles: importedMediaFiles,
     );
-  }
-
-  static Future<ImportResult> pullFromServer({
-    required String serverUrl,
-    required String pin,
-    required AppDb db,
-    required MediaStore media,
-    bool replaceExisting = false,
-  }) async {
-    final base = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    if (base.isEmpty) throw ArgumentError('请先填写服务器地址');
-
-    final headers = <String, String>{};
-    if (pin.trim().isNotEmpty) headers['X-Delta-Pin'] = pin.trim();
-
-    final resp = await http
-        .get(Uri.parse('$base/api/export'), headers: headers)
-        .timeout(const Duration(seconds: 60));
-
-    if (resp.statusCode == 401) {
-      throw Exception('服务器访问密码（PIN）校验失败');
-    }
-    if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw Exception('拉取服务器备份失败 (${resp.statusCode})');
-    }
-
-    return importBackupBytes(
-      bytes: resp.bodyBytes,
-      fileName: 'server-export.zip',
-      db: db,
-      media: media,
-      replaceExisting: replaceExisting,
-    );
-  }
-
-  static Future<Map<String, dynamic>> pushToServer({
-    required String serverUrl,
-    required String pin,
-    required AppDb db,
-    required MediaStore media,
-    bool replaceExisting = false,
-  }) async {
-    final base = serverUrl.trim().replaceAll(RegExp(r'/+$'), '');
-    if (base.isEmpty) throw ArgumentError('请先填写服务器地址');
-
-    final zipBytes = await exportZipBytes(db, media);
-    final req = http.MultipartRequest('POST', Uri.parse('$base/api/import'));
-    if (pin.trim().isNotEmpty) {
-      req.headers['X-Delta-Pin'] = pin.trim();
-    }
-    req.fields['mode'] = replaceExisting ? 'replace' : 'merge';
-    req.files.add(
-      http.MultipartFile.fromBytes(
-        'file',
-        zipBytes,
-        filename: 'delta-mobile-sync.zip',
-      ),
-    );
-
-    final streamed = await req.send().timeout(const Duration(seconds: 90));
-    final body = await streamed.stream.bytesToString();
-    if (streamed.statusCode == 401) {
-      throw Exception('服务器访问密码（PIN）校验失败');
-    }
-    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-      throw Exception('上传至服务器失败 (${streamed.statusCode}): $body');
-    }
-    return Map<String, dynamic>.from(jsonDecode(body) as Map);
   }
 }

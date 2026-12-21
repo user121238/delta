@@ -1,5 +1,0 @@
-<Solution>
-  <Folder Name="/backend/">
-    <Project Path="backend/Delta.Api/Delta.Api.csproj" />
-  </Folder>
-</Solution>

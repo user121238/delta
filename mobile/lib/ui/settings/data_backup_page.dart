@@ -1,0 +1,410 @@
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import '../../data/app_db.dart';
+import '../../data/backup_service.dart';
+import '../widgets/shared_widgets.dart';
+import '../../data/media_store.dart';
+import 'settings_shared.dart';
+
+String formatBackupSummary(String lastBackupAt, {DateTime? now}) {
+  final raw = lastBackupAt.trim();
+  if (raw.isEmpty) return '尚未备份';
+  final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+  if (parsed == null) return '已备份';
+  final ref = now ?? DateTime.now();
+  final backupDay = DateTime(parsed.year, parsed.month, parsed.day);
+  final todayDay = DateTime(ref.year, ref.month, ref.day);
+  final diffDays = todayDay.difference(backupDay).inDays;
+  if (diffDays <= 0) return '今天已备份';
+  return '$diffDays 天前备份';
+}
+
+bool shouldWarnBackupOverdue(String lastBackupAt, int activeEntryCount, {DateTime? now}) {
+  if (activeEntryCount <= 0) return false;
+  final raw = lastBackupAt.trim();
+  if (raw.isEmpty) return true;
+  final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+  if (parsed == null) return false;
+  final ref = now ?? DateTime.now();
+  final backupDay = DateTime(parsed.year, parsed.month, parsed.day);
+  final todayDay = DateTime(ref.year, ref.month, ref.day);
+  return todayDay.difference(backupDay).inDays > 14;
+}
+
+class DataBackupSubPage extends StatefulWidget {
+  final AppDb db;
+  final MediaStore media;
+  final String initialLastBackupAt;
+  final int activeEntryCount;
+  final VoidCallback onDataChanged;
+
+  const DataBackupSubPage({
+    super.key,
+    required this.db,
+    required this.media,
+    required this.initialLastBackupAt,
+    required this.activeEntryCount,
+    required this.onDataChanged,
+  });
+
+  @override
+  State<DataBackupSubPage> createState() => _DataBackupSubPageState();
+}
+
+class _DataBackupSubPageState extends State<DataBackupSubPage> {
+  late String _lastBackupAt;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastBackupAt = widget.initialLastBackupAt;
+  }
+
+  Future<void> _openExportModeSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                '导出离线备份 (.zip)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kInk),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '可按需决定是否在备份中打包 AI 供应商与 API Key',
+                style: TextStyle(fontSize: 12, color: kSub),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _exportZip(includeAiConfig: false);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kInk,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    '仅导出记录与图片（不含 AI 密钥）',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _exportZip(includeAiConfig: true);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kInk,
+                    side: const BorderSide(color: kHairline),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    '含 AI 配置与密钥一并导出',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _exportZip({required bool includeAiConfig}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    showAppToast(
+      context,
+      includeAiConfig ? '正在打包完整备份（含图片与 AI 配置）…' : '正在打包离线备份（含图片，不含 AI 密钥）…',
+    );
+    try {
+      final zipBytes = await BackupService.exportZipBytes(
+        widget.db,
+        widget.media,
+        includeAiConfig: includeAiConfig,
+      );
+      final latestBackup = await widget.db.getLastBackupAt();
+      final tempDir = await getTemporaryDirectory();
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}'
+          '-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+      final name = 'delta-backup-$stamp.zip';
+      final outFile = File(p.join(tempDir.path, name));
+      await outFile.writeAsBytes(zipBytes, flush: true);
+
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(outFile.path)], text: 'Delta 轻迹备份'),
+      );
+      widget.onDataChanged();
+      if (mounted) {
+        setState(() => _lastBackupAt = latestBackup);
+        showAppToast(context, '已生成 $name（${(zipBytes.length / 1024).round()} KB）');
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '导出失败: $e', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openImportModeSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                '导入备份文件 (.zip / .json)',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kInk),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                '增量合并会自动跳过重复项；整库覆盖会替换全部本机记录',
+                style: TextStyle(fontSize: 12, color: kSub),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _importBackup(replaceExisting: false);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kInk,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    '增量合并导入（推荐）',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: OutlinedButton(
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _importBackup(replaceExisting: true);
+                  },
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kDanger,
+                    side: BorderSide(color: kDanger.withValues(alpha: 0.4)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  child: const Text(
+                    '整库覆盖恢复（危险）',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _importBackup({required bool replaceExisting}) async {
+    if (_busy) return;
+    if (replaceExisting) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('整库覆盖恢复？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          content: const Text(
+            '覆盖导入会清空并替换本机全部记录、对话、个人档案与身体标签数据；'
+            '若备份中包含 AI 配置，也将整份替换本机全部 AI 供应商与 API Key。确认继续？',
+            style: TextStyle(fontSize: 13, color: kSub),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(backgroundColor: kDanger),
+              child: const Text('确认覆盖'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+
+    setState(() => _busy = true);
+    try {
+      final picked = await FilePicker.pickFile(
+        type: FileType.custom,
+        allowedExtensions: const ['zip', 'json'],
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+
+      final res = await BackupService.importBackupBytes(
+        bytes: bytes,
+        fileName: picked.name,
+        db: widget.db,
+        media: widget.media,
+        replaceExisting: replaceExisting,
+      );
+      widget.onDataChanged();
+      if (mounted) {
+        final aiMsg = res.aiConfigImported
+            ? '，含 AI 配置（新增 ${res.importedAiProviders} 项）'
+            : '';
+        showAppToast(
+          context,
+          '导入完成：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图$aiMsg'
+          '${res.skippedDuplicates > 0 ? '（跳过重复 ${res.skippedDuplicates} 条）' : ''}',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '导入失败: $e', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = formatBackupSummary(_lastBackupAt);
+    final warn = shouldWarnBackupOverdue(_lastBackupAt, widget.activeEntryCount);
+    return Scaffold(
+      backgroundColor: kBackdrop,
+      appBar: settingsSubPageAppBar(context, title: '数据备份与恢复'),
+      body: ListView(
+        padding: const EdgeInsets.only(bottom: 36),
+        children: [
+          settingsGroupHeader('本机备份状态'),
+          settingsGroupedContainer(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                child: Row(
+                  children: [
+                    Icon(
+                      warn ? Icons.schedule_rounded : Icons.check_circle_outline_rounded,
+                      size: 18,
+                      color: warn ? kAmberAccent : kEmeraldAccent,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            summary,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: warn ? kAmberAccent : kInk,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            _lastBackupAt.isNotEmpty
+                                ? '上次导出：$_lastBackupAt'
+                                : '所有数据仅存于本机 SQLite，建议定期导出 .zip 备份',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: kMuted,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          settingsGroupHeader('离线备份 (.zip / .json)'),
+          settingsGroupedContainer(
+            children: [
+              settingsNavRow(
+                title: '导出 .zip 离线备份',
+                trailing: const Icon(Icons.download_outlined, size: 18, color: kMuted),
+                onTap: _busy ? null : _openExportModeSheet,
+              ),
+              const Divider(height: 1, indent: 16, color: kHairline),
+              settingsNavRow(
+                title: '合并 / 覆盖导入',
+                trailing: const Icon(Icons.upload_file_outlined, size: 18, color: kMuted),
+                onTap: _busy ? null : _openImportModeSheet,
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+            child: Text(
+              '离线导出默认不包含 AI API Key 与本机 PIN 锁；导入旧版含同步字段的备份时会自动兼容忽略。',
+              style: TextStyle(fontSize: 12, height: 1.45, color: kMuted),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

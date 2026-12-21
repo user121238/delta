@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
+import 'settings/about_page.dart';
 import 'settings/ai_model_page.dart';
-import 'settings/data_sync_page.dart';
+import 'settings/body_tags_page.dart';
+import 'settings/data_backup_page.dart';
 import 'settings/personal_goal_page.dart';
 import 'settings/security_page.dart';
 import 'settings/settings_shared.dart';
@@ -35,7 +37,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   UserProfile _profile = const UserProfile();
   AiConfig _ai = const AiConfig();
-  SyncConfig _sync = const SyncConfig();
+  String _lastBackupAt = '';
+  int _activeEntryCount = 0;
+  List<String> _bodyTagOptions = kBodyStateTags;
   bool _hasPin = false;
   int _trashCount = 0;
   bool _loading = true;
@@ -59,8 +63,10 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.db.getProfile(),
       widget.db.getAiConfig(),
       widget.db.getLocalPinHash(),
-      widget.db.getSyncConfig(),
+      widget.db.getLastBackupAt(),
       widget.db.countDeletedEntries(),
+      widget.db.getBodyTagOptions(),
+      widget.db.countActiveEntries(),
     ]);
     if (!mounted) return;
     final pinHash = results[2] as String?;
@@ -69,8 +75,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _profile = results[0] as UserProfile;
       _ai = results[1] as AiConfig;
       _hasPin = pinHash != null && pinHash.isNotEmpty;
-      _sync = results[3] as SyncConfig;
+      _lastBackupAt = results[3] as String;
       _trashCount = trashCount;
+      _bodyTagOptions = results[5] as List<String>;
+      _activeEntryCount = results[6] as int;
       _loading = false;
     });
   }
@@ -80,14 +88,6 @@ class _SettingsPageState extends State<SettingsPage> {
       MaterialPageRoute(builder: (_) => page),
     );
     await _load();
-  }
-
-  String _syncHostSummary() {
-    final raw = _sync.serverUrl.trim();
-    if (raw.isEmpty) return '离线 zip 备份';
-    final uri = Uri.tryParse(raw);
-    final host = (uri != null && uri.host.isNotEmpty) ? uri.host : raw;
-    return host;
   }
 
   @override
@@ -154,6 +154,21 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           const Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
+                            icon: Icons.label_outline_rounded,
+                            iconBg: kAmberAccent,
+                            title: '每日状态标签',
+                            subtitle: '自定义新增、编辑与删除',
+                            trailingText: '${_bodyTagOptions.length} 个',
+                            onTap: () => _pushSubPage(
+                              BodyTagsSubPage(
+                                db: widget.db,
+                                initialOptions: _bodyTagOptions,
+                                onSaved: widget.onChanged,
+                              ),
+                            ),
+                          ),
+                          const Divider(height: 1, indent: 56, color: kHairline),
+                          _categoryRow(
                             icon: Icons.auto_awesome_outlined,
                             iconBg: kIndigoAccent,
                             title: 'AI 模型设置',
@@ -174,16 +189,23 @@ class _SettingsPageState extends State<SettingsPage> {
                       settingsGroupedContainer(
                         children: [
                           _categoryRow(
-                            icon: Icons.cloud_sync_outlined,
+                            icon: Icons.backup_outlined,
                             iconBg: kEmeraldAccent,
-                            title: '数据同步与备份',
-                            subtitle: '家庭服务器同步与离线备份',
-                            trailingText: _syncHostSummary(),
+                            title: '数据备份与恢复',
+                            subtitle: '离线 .zip / .json 导入与导出',
+                            trailingText: formatBackupSummary(_lastBackupAt),
+                            trailingColor: shouldWarnBackupOverdue(
+                              _lastBackupAt,
+                              _activeEntryCount,
+                            )
+                                ? kAmberAccent
+                                : null,
                             onTap: () => _pushSubPage(
-                              DataSyncBackupSubPage(
+                              DataBackupSubPage(
                                 db: widget.db,
                                 media: widget.media,
-                                initialSync: _sync,
+                                initialLastBackupAt: _lastBackupAt,
+                                activeEntryCount: _activeEntryCount,
                                 onDataChanged: widget.onChanged,
                               ),
                             ),
@@ -226,6 +248,20 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                         ],
                       ),
+
+                      settingsGroupHeader('关于'),
+                      settingsGroupedContainer(
+                        children: [
+                          _categoryRow(
+                            icon: Icons.info_outline_rounded,
+                            iconBg: kSub,
+                            title: '关于 Delta',
+                            subtitle: '版本号与往期更新日志',
+                            trailingText: 'v$kAppVersion',
+                            onTap: () => _pushSubPage(const AboutSubPage()),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
           ),
@@ -240,6 +276,7 @@ class _SettingsPageState extends State<SettingsPage> {
     required String title,
     required String subtitle,
     String? trailingText,
+    Color? trailingColor,
     required VoidCallback onTap,
   }) {
     return InkWell(
@@ -281,9 +318,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.right,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
-                    color: kMuted,
+                    color: trailingColor ?? kMuted,
                     fontFeatures: kTabularFigures,
                   ),
                 ),

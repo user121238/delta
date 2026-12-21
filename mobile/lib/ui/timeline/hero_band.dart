@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../models/delta_models.dart';
 import '../widgets/shared_widgets.dart';
 import 'timeline_models.dart';
@@ -98,9 +97,8 @@ class HeroBand extends StatelessWidget {
   final double? displayWeight;
   final double? displayDelta;
   final List<String> dayTags;
-  final int waterMl;
+  final List<String> tagOptions;
   final ValueChanged<String> onToggleTag;
-  final ValueChanged<int>? onAddWaterMl;
 
   const HeroBand({
     super.key,
@@ -111,9 +109,8 @@ class HeroBand extends StatelessWidget {
     required this.displayWeight,
     required this.displayDelta,
     required this.dayTags,
-    this.waterMl = 0,
+    this.tagOptions = kBodyStateTags,
     required this.onToggleTag,
-    this.onAddWaterMl,
   });
 
   @override
@@ -356,88 +353,45 @@ class HeroBand extends StatelessWidget {
             },
           ),
 
-          // Lightweight Water + Body-State Micro Tags
+          // Lightweight Body-State Micro Tags
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.only(top: 10),
             decoration: const BoxDecoration(
               border: Border(top: BorderSide(color: kHairline, width: 0.7)),
             ),
-            child: Row(
-              children: [
-                if (onAddWaterMl != null) ...[
-                  GestureDetector(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      onAddWaterMl!(250);
-                    },
-                    onLongPress: waterMl > 0
-                        ? () {
-                            HapticFeedback.lightImpact();
-                            onAddWaterMl!(-250);
-                          }
-                        : null,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 160),
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: waterMl > 0
-                            ? kCobaltAccent.withValues(alpha: 0.10)
-                            : kCanvas,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: waterMl > 0
-                              ? kCobaltAccent.withValues(alpha: 0.45)
-                              : kHairline,
+            child: Builder(
+              builder: (_) {
+                final chipTags = <String>[
+                  ...tagOptions,
+                  for (final t in dayTags)
+                    if (!tagOptions.contains(t)) t,
+                ];
+                return Row(
+                  children: [
+                    const Text('状态', style: TextStyle(fontSize: 12, color: kMuted)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        reverse: true,
+                        child: Row(
+                          children: [
+                            for (var i = 0; i < chipTags.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              _bodyStateChip(
+                                tag: chipTags[i],
+                                active: dayTags.contains(chipTags[i]),
+                                onTap: () => onToggleTag(chipTags[i]),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.water_drop_outlined,
-                            size: 12.5,
-                            color: waterMl > 0 ? kCobaltAccent : kMuted,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            waterMl > 0 ? '${waterMl}ml' : '+250ml',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.15,
-                              fontWeight: waterMl > 0 ? FontWeight.w600 : FontWeight.w500,
-                              color: waterMl > 0 ? kCobaltAccent : kSub,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                ] else ...[
-                  const Text('状态', style: TextStyle(fontSize: 12, color: kMuted)),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    reverse: true,
-                    child: Row(
-                      children: [
-                        for (var i = 0; i < kBodyStateTags.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 6),
-                          _bodyStateChip(
-                            tag: kBodyStateTags[i],
-                            active: dayTags.contains(kBodyStateTags[i]),
-                            onTap: () => onToggleTag(kBodyStateTags[i]),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+                  ],
+                );
+              },
             ),
           ),
         ],

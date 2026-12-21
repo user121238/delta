@@ -19,9 +19,8 @@ class TimelinePage extends StatefulWidget {
   final List<EntryItem> entries;
   final UserProfile profile;
   final Map<String, List<String>> bodyTags;
+  final List<String> bodyTagOptions;
   final Future<void> Function(String date, String tag)? onToggleBodyTag;
-  final Map<String, int> waterIntakeMl;
-  final Future<void> Function(String date, int deltaMl)? onAddWaterMl;
   final String filterKind;
   final ValueChanged<String> onFilterKindChanged;
   final String selectedDate;
@@ -43,9 +42,8 @@ class TimelinePage extends StatefulWidget {
     required this.entries,
     required this.profile,
     this.bodyTags = const {},
+    this.bodyTagOptions = kBodyStateTags,
     this.onToggleBodyTag,
-    this.waterIntakeMl = const {},
-    this.onAddWaterMl,
     required this.filterKind,
     required this.onFilterKindChanged,
     required this.selectedDate,
@@ -81,7 +79,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   List<String> _navigableDates = const [];
   final Set<String> _pinnedEmptyDates = {};
   Map<String, List<String>> _localBodyTags = {};
-  Map<String, int> _localWaterMl = {};
 
   bool _syncingWeekPage = false;
   bool _syncingDayPage = false;
@@ -175,7 +172,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   void initState() {
     super.initState();
     _localBodyTags = Map<String, List<String>>.from(widget.bodyTags);
-    _localWaterMl = Map<String, int>.from(widget.waterIntakeMl);
     final today = localTodayIso();
     if (widget.selectedDate != 'all' && widget.selectedDate.compareTo(today) <= 0) {
       _pinnedEmptyDates.add(widget.selectedDate);
@@ -202,9 +198,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     super.didUpdateWidget(oldWidget);
     if (!identical(widget.bodyTags, oldWidget.bodyTags)) {
       _localBodyTags = Map<String, List<String>>.from(widget.bodyTags);
-    }
-    if (!identical(widget.waterIntakeMl, oldWidget.waterIntakeMl)) {
-      _localWaterMl = Map<String, int>.from(widget.waterIntakeMl);
     }
     final today = localTodayIso();
     if (widget.selectedDate != oldWidget.selectedDate &&
@@ -459,35 +452,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     }
   }
 
-  Future<void> _handleAddWaterMl(String dateKey, int deltaMl) async {
-    final prev = _localWaterMl[dateKey];
-    final next = ((prev ?? 0) + deltaMl).clamp(0, 10000);
-    setState(() {
-      if (next <= 0) {
-        _localWaterMl.remove(dateKey);
-      } else {
-        _localWaterMl[dateKey] = next;
-      }
-    });
-    try {
-      if (widget.onAddWaterMl != null) {
-        await widget.onAddWaterMl!(dateKey, deltaMl);
-      } else {
-        await widget.db.addWaterMl(dateKey, deltaMl);
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        if (prev == null || prev <= 0) {
-          _localWaterMl.remove(dateKey);
-        } else {
-          _localWaterMl[dateKey] = prev;
-        }
-      });
-      widget.onToast('饮水保存失败: $e');
-    }
-  }
-
   Future<void> _openRecordSheet() async {
     final composerDate =
         widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
@@ -644,9 +608,8 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                                 displayWeight: wSnap.$1,
                                 displayDelta: wSnap.$2,
                                 dayTags: _localBodyTags[dateKey] ?? const <String>[],
-                                waterMl: _localWaterMl[dateKey] ?? 0,
+                                tagOptions: widget.bodyTagOptions,
                                 onToggleTag: (tag) => _handleToggleBodyTag(dateKey, tag),
-                                onAddWaterMl: (delta) => _handleAddWaterMl(dateKey, delta),
                               ),
                             ),
                           ],
