@@ -91,7 +91,15 @@ Widget settingsNavRow({
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(title, style: const TextStyle(fontSize: 15, color: kInk)),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, color: kInk),
+            ),
+          ),
+          const SizedBox(width: 8),
           trailing,
         ],
       ),

@@ -60,17 +60,17 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.db.getAiConfig(),
       widget.db.getLocalPinHash(),
       widget.db.getSyncConfig(),
-      widget.db.getDeletedEntries(limit: 100),
+      widget.db.countDeletedEntries(),
     ]);
     if (!mounted) return;
     final pinHash = results[2] as String?;
-    final trash = results[4] as List<EntryItem>;
+    final trashCount = results[4] as int;
     setState(() {
       _profile = results[0] as UserProfile;
       _ai = results[1] as AiConfig;
       _hasPin = pinHash != null && pinHash.isNotEmpty;
       _sync = results[3] as SyncConfig;
-      _trashCount = trash.length;
+      _trashCount = trashCount;
       _loading = false;
     });
   }

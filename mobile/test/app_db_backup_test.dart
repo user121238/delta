@@ -389,4 +389,81 @@ void main() {
       if (targetDir.existsSync()) targetDir.deleteSync(recursive: true);
     }
   });
+
+  test('concurrent addWaterMl and toggleBodyTag serialize without losing updates', () async {
+    await Future.wait([
+      db.addWaterMl('2026-12-20', 250),
+      db.addWaterMl('2026-12-20', 250),
+      db.addWaterMl('2026-12-20', 250),
+      db.toggleBodyTag('2026-12-20', '晚睡'),
+      db.toggleBodyTag('2026-12-20', '酸痛'),
+    ]);
+    final water = await db.getAllWaterIntake();
+    final tags = await db.getAllBodyTags();
+    expect(water['2026-12-20'], 750);
+    expect(tags['2026-12-20'], containsAll(['晚睡', '酸痛']));
+  });
+
+  test('countDeletedEntries and purgeAllDeletedEntries handle full trash cleanup', () async {
+    for (var i = 0; i < 3; i++) {
+      final e = await db.insertEntry(
+        occurredDate: '2026-12-18',
+        occurredAt: '2026-12-18T10:0$i:00',
+        kind: EntryKinds.note,
+        rawText: 'note $i',
+        mediaUrls: const [],
+        summary: 'note $i',
+        payload: const {},
+        aiComment: '',
+        status: EntryStatuses.confirmed,
+      );
+      await db.deleteEntry(e.id);
+    }
+    expect(await db.countDeletedEntries(), 3);
+    expect(await db.purgeAllDeletedEntries(), 3);
+    expect(await db.countDeletedEntries(), 0);
+  });
+
+  test('applyPendingAiRetry preserves unclaimed images on first entry', () async {
+    final pending = await db.insertEntry(
+      occurredDate: '2026-12-18',
+      occurredAt: '2026-12-18T12:00:00',
+      kind: EntryKinds.note,
+      rawText: '两张图但 AI 只标了一张',
+      mediaUrls: const ['/uploads/202612/a.jpg', '/uploads/202612/b.jpg'],
+      summary: '待解析',
+      payload: const {},
+      aiComment: '',
+      status: EntryStatuses.pendingAi,
+    );
+
+    final affected = await AiClient.applyPendingAiRetry(
+      db: db,
+      pendingItem: pending,
+      items: [
+        ExtractedEntry(
+          occurredDate: '2026-12-18',
+          occurredTime: '12:05',
+          kind: EntryKinds.meal,
+          summary: '午餐',
+          aiComment: '',
+          payload: {'kcal': 500},
+          mediaIndexes: const [],
+        ),
+        ExtractedEntry(
+          occurredDate: '2026-12-18',
+          occurredTime: '18:00',
+          kind: EntryKinds.workout,
+          summary: '骑行',
+          aiComment: '',
+          payload: {'active_kcal': 300},
+          mediaIndexes: const [1],
+        ),
+      ],
+    );
+
+    expect(affected.length, 2);
+    expect(affected[0].mediaUrls, const ['/uploads/202612/a.jpg']);
+    expect(affected[1].mediaUrls, const ['/uploads/202612/b.jpg']);
+  });
 }

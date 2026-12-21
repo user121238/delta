@@ -44,6 +44,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
 
   bool _busy = false;
   bool _testingConn = false;
+  int _testSeq = 0;
   bool? _connOk;
   String? _connMessage;
 
@@ -90,6 +91,8 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       _visionBaseUrl = preset.visionBaseUrl;
       _visionModel = preset.visionModel;
       _visionKey = nextVNorm.isNotEmpty ? (_providerKeys[nextVNorm] ?? '') : '';
+      _testSeq++;
+      _testingConn = false;
       _connOk = null;
       _connMessage = null;
     });
@@ -98,6 +101,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
 
   Future<void> _testConnection() async {
     if (_testingConn || _busy) return;
+    final seq = ++_testSeq;
     setState(() {
       _testingConn = true;
       _connOk = null;
@@ -109,7 +113,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
         apiKey: _apiKey,
         model: _model,
       );
-      if (!mounted) return;
+      if (!mounted || seq != _testSeq) return;
       setState(() {
         _testingConn = false;
         _connOk = true;
@@ -117,7 +121,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       });
       showAppToast(context, res.detail);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || seq != _testSeq) return;
       final clean = e.toString().replaceFirst(RegExp(r'^(Exception|FormatException):\s*'), '');
       setState(() {
         _testingConn = false;
@@ -195,6 +199,10 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       if (mounted) {
         showAppToast(context, statusMessage ?? 'AI 模型配置已保存并生效');
       }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '保存失败: $e', isError: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -217,7 +225,9 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
     if (result == null || !mounted) return;
 
     final norm = AiConfig.normalizeEndpoint(result.baseUrl);
-    if (norm.isNotEmpty && result.apiKey.trim().isNotEmpty) {
+    if (norm.isNotEmpty &&
+        result.apiKey.trim().isNotEmpty &&
+        (_providerKeys[norm] ?? '').trim().isEmpty) {
       _providerKeys[norm] = result.apiKey.trim();
     }
     setState(() {
@@ -233,6 +243,8 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       _visionBaseUrl = result.visionBaseUrl;
       _visionModel = result.visionModel;
       _visionKey = '';
+      _testSeq++;
+      _testingConn = false;
       _connOk = null;
       _connMessage = null;
     });
@@ -240,6 +252,8 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
   }
 
   Future<void> _openEndpointEditPage() async {
+    final prevApiKey = _apiKey.trim();
+    final prevVisionKey = _visionKey.trim();
     final result = await Navigator.of(context).push<_AiEndpointResult>(
       MaterialPageRoute(
         builder: (_) => _AiEndpointEditSubPage(
@@ -253,13 +267,39 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       ),
     );
     if (result == null || !mounted) return;
+    final normPrimary = AiConfig.normalizeEndpoint(result.baseUrl);
+    final normVision = AiConfig.normalizeEndpoint(result.visionBaseUrl);
     setState(() {
+      if (prevApiKey.isNotEmpty && result.apiKey.trim().isEmpty && normPrimary.isNotEmpty) {
+        _providerKeys.remove(normPrimary);
+        _customProviders = _customProviders.map((p) {
+          if (AiConfig.normalizeEndpoint(p.baseUrl) == normPrimary &&
+              p.model.trim() == result.model.trim()) {
+            return AiPreset(
+              id: p.id,
+              title: p.title,
+              baseUrl: p.baseUrl,
+              model: p.model,
+              visionBaseUrl: p.visionBaseUrl,
+              visionModel: p.visionModel,
+              note: p.note,
+              apiKey: '',
+            );
+          }
+          return p;
+        }).toList();
+      }
+      if (prevVisionKey.isNotEmpty && result.visionKey.trim().isEmpty && normVision.isNotEmpty) {
+        _providerKeys.remove(normVision);
+      }
       _baseUrl = result.baseUrl;
       _model = result.model;
       _apiKey = result.apiKey;
       _visionBaseUrl = result.visionBaseUrl;
       _visionModel = result.visionModel;
       _visionKey = result.visionKey;
+      _testSeq++;
+      _testingConn = false;
       _connOk = null;
       _connMessage = null;
     });
@@ -301,11 +341,15 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
         _connMessage = null;
       }
       final stillUsed = remaining.any(
-        (p) => AiConfig.normalizeEndpoint(p.baseUrl) == norm,
+        (p) =>
+            AiConfig.normalizeEndpoint(p.baseUrl) == norm ||
+            AiConfig.normalizeEndpoint(p.visionBaseUrl) == norm,
       );
       if (!stillUsed && norm.isNotEmpty) {
         _providerKeys.remove(norm);
       }
+      _testSeq++;
+      _testingConn = false;
     });
     await _persistConfig(statusMessage: '已删除供应商「${_shortPresetTitle(preset)}」');
   }
@@ -341,7 +385,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
         ],
       ),
     );
-    if (confirmed == true) {
+    if (confirmed == true && mounted) {
       await _deleteProvider(preset, isCustom: isCustom);
     }
   }
@@ -452,7 +496,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
   Widget build(BuildContext context) {
     final visibleDefaults = _visibleDefaultPresets;
     final visionSummary = _visionModel.trim().isEmpty
-        ? (_visionBaseUrl.trim().isEmpty ? '复用主模型' : '复用主模型 · ${_visionBaseUrl.trim()}')
+        ? '复用主模型'
         : _visionModel.trim();
 
     return Scaffold(
@@ -652,6 +696,11 @@ class _ProviderEditSubPageState extends State<_ProviderEditSubPage> {
     super.dispose();
   }
 
+  static bool _isValidHttpUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty;
+  }
+
   void _save() {
     final title = _nameCtrl.text.trim();
     final url = _urlCtrl.text.trim();
@@ -660,14 +709,24 @@ class _ProviderEditSubPageState extends State<_ProviderEditSubPage> {
       showAppToast(context, '请填写供应商名称、Base URL 和主模型 ID', isError: true);
       return;
     }
+    if (!_isValidHttpUrl(url)) {
+      showAppToast(context, 'Base URL 须为合法的 http(s) 地址', isError: true);
+      return;
+    }
     final vModel = _visionModelCtrl.text.trim();
+    final existing = widget.existing;
+    final existingVUrl = existing?.visionBaseUrl.trim() ?? '';
+    final keepDistinctVisionUrl = existing != null &&
+        existingVUrl.isNotEmpty &&
+        AiConfig.normalizeEndpoint(existingVUrl) != AiConfig.normalizeEndpoint(existing.baseUrl);
+    final nextVisionUrl = vModel.isNotEmpty ? (keepDistinctVisionUrl ? existingVUrl : url) : '';
     Navigator.of(context).pop(
       AiPreset(
-        id: widget.existing?.id ?? 'custom_${DateTime.now().millisecondsSinceEpoch}',
+        id: existing?.id ?? 'custom_${DateTime.now().millisecondsSinceEpoch}',
         title: title,
         baseUrl: url,
         model: model,
-        visionBaseUrl: vModel.isNotEmpty ? url : '',
+        visionBaseUrl: nextVisionUrl,
         visionModel: vModel,
         note: '自定义供应商',
         apiKey: _keyCtrl.text.trim(),
@@ -800,12 +859,27 @@ class _AiEndpointEditSubPageState extends State<_AiEndpointEditSubPage> {
     super.dispose();
   }
 
+  static bool _isValidHttpUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty;
+  }
+
   void _save() {
+    final bUrl = _baseUrlCtrl.text.trim();
+    final vUrl = _visionBaseUrlCtrl.text.trim();
+    if (bUrl.isNotEmpty && !_isValidHttpUrl(bUrl)) {
+      showAppToast(context, '主端点 BaseURL 须为合法的 http(s) 地址', isError: true);
+      return;
+    }
+    if (vUrl.isNotEmpty && !_isValidHttpUrl(vUrl)) {
+      showAppToast(context, '视觉端点须为合法的 http(s) 地址', isError: true);
+      return;
+    }
     Navigator.of(context).pop<_AiEndpointResult>((
-      baseUrl: _baseUrlCtrl.text.trim(),
+      baseUrl: bUrl,
       model: _modelCtrl.text.trim(),
       apiKey: _apiKeyCtrl.text.trim(),
-      visionBaseUrl: _visionBaseUrlCtrl.text.trim(),
+      visionBaseUrl: vUrl,
       visionModel: _visionModelCtrl.text.trim(),
       visionKey: _visionKeyCtrl.text.trim(),
     ));

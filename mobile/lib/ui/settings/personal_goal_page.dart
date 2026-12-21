@@ -111,7 +111,13 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
     );
     if (picked != null && picked != _profile.targetWeightJin && mounted) {
       await _saveField(
-        (cur) => cur.copyWith(targetWeightJin: picked),
+        (cur) {
+          final updated = cur.copyWith(targetWeightJin: picked);
+          return updated.copyWith(
+            bmrKcal: updated.estimateBmr(currentWeightJin: widget.latestWeightJin),
+            sedentaryTdeeKcal: updated.estimateSedentaryTdee(currentWeightJin: widget.latestWeightJin),
+          );
+        },
         '已更新目标体重 ${picked.toStringAsFixed(1)} 斤',
       );
     }

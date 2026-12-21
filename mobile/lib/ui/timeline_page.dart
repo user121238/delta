@@ -86,6 +86,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   bool _syncingWeekPage = false;
   bool _syncingDayPage = false;
   bool _syncingMonthPage = false;
+  int _weekSyncToken = 0;
+  int _daySyncToken = 0;
+  int _monthSyncToken = 0;
 
   bool _busy = false;
   String? _progressText;
@@ -94,7 +97,8 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     final anchor = DateTime.tryParse(dateKey) ?? DateTime.now();
     final utc = DateTime.utc(anchor.year, anchor.month, anchor.day);
     final monday = utc.subtract(Duration(days: utc.weekday - 1));
-    return monday.difference(_utcEpochMonday).inDays ~/ 7;
+    final diff = monday.difference(_utcEpochMonday).inDays ~/ 7;
+    return diff < 0 ? 0 : diff;
   }
 
   DateTime _mondayForWeekIndex(int weekIndex) =>
@@ -116,7 +120,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     return _navigableDates[index.clamp(0, _navigableDates.length - 1)];
   }
 
-  int _monthIndex(int year, int month) => (year - 2020) * 12 + (month - 1);
+  int _monthIndex(int year, int month) {
+    final idx = (year - 2020) * 12 + (month - 1);
+    return idx < 0 ? 0 : idx;
+  }
 
   DateTime _monthFromIndex(int index) {
     final y = 2020 + (index ~/ 12);
@@ -232,6 +239,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     if (widget.selectedDate != oldWidget.selectedDate && widget.selectedDate != 'all') {
       final targetWeek = _weekIndexForDate(widget.selectedDate);
       if (_weekPageCtrl.hasClients && (_weekPageCtrl.page?.round() ?? targetWeek) != targetWeek) {
+        final token = ++_weekSyncToken;
         _syncingWeekPage = true;
         _weekPageCtrl
             .animateToPage(
@@ -239,10 +247,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               duration: const Duration(milliseconds: 280),
               curve: Curves.easeOutCubic,
             )
-            .whenComplete(() => _syncingWeekPage = false);
+            .whenComplete(() {
+          if (token == _weekSyncToken) _syncingWeekPage = false;
+        });
       }
       final targetDay = _dayPageIndexForDate(widget.selectedDate);
       if (_dayPageCtrl.hasClients && (_dayPageCtrl.page?.round() ?? targetDay) != targetDay) {
+        final token = ++_daySyncToken;
         _syncingDayPage = true;
         _dayPageCtrl
             .animateToPage(
@@ -250,7 +261,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeOutCubic,
             )
-            .whenComplete(() => _syncingDayPage = false);
+            .whenComplete(() {
+          if (token == _daySyncToken) _syncingDayPage = false;
+        });
       }
     } else if (entriesChanged && widget.selectedDate != 'all') {
       final resolvedDate = _dateFromDayPageIndex(_dayPageIndexForDate(widget.selectedDate));
@@ -277,6 +290,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       final targetMonth = _monthIndex(widget.calendarMonth.year, widget.calendarMonth.month);
       if (_monthPageCtrl.hasClients &&
           (_monthPageCtrl.page?.round() ?? targetMonth) != targetMonth) {
+        final token = ++_monthSyncToken;
         _syncingMonthPage = true;
         _monthPageCtrl
             .animateToPage(
@@ -284,7 +298,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               duration: const Duration(milliseconds: 260),
               curve: Curves.easeOutCubic,
             )
-            .whenComplete(() => _syncingMonthPage = false);
+            .whenComplete(() {
+          if (token == _monthSyncToken) _syncingMonthPage = false;
+        });
       }
     }
     if (widget.filterKind != oldWidget.filterKind) {
@@ -337,6 +353,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       widget.onToast('请先在设置中填写 AI API Key');
       return;
     }
+    if (!mounted) return;
 
     setState(() {
       _busy = true;
@@ -407,6 +424,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   Future<void> _handleToggleBodyTag(String dateKey, String tag) async {
     HapticFeedback.selectionClick();
+    final prev = _localBodyTags[dateKey] != null
+        ? List<String>.from(_localBodyTags[dateKey]!)
+        : null;
     final cur = List<String>.from(_localBodyTags[dateKey] ?? const <String>[]);
     if (cur.contains(tag)) {
       cur.remove(tag);
@@ -420,15 +440,28 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         _localBodyTags[dateKey] = cur;
       }
     });
-    if (widget.onToggleBodyTag != null) {
-      await widget.onToggleBodyTag!(dateKey, tag);
-    } else {
-      await widget.db.toggleBodyTag(dateKey, tag);
+    try {
+      if (widget.onToggleBodyTag != null) {
+        await widget.onToggleBodyTag!(dateKey, tag);
+      } else {
+        await widget.db.toggleBodyTag(dateKey, tag);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (prev == null || prev.isEmpty) {
+          _localBodyTags.remove(dateKey);
+        } else {
+          _localBodyTags[dateKey] = prev;
+        }
+      });
+      widget.onToast('标签保存失败: $e');
     }
   }
 
   Future<void> _handleAddWaterMl(String dateKey, int deltaMl) async {
-    final next = ((_localWaterMl[dateKey] ?? 0) + deltaMl).clamp(0, 10000);
+    final prev = _localWaterMl[dateKey];
+    final next = ((prev ?? 0) + deltaMl).clamp(0, 10000);
     setState(() {
       if (next <= 0) {
         _localWaterMl.remove(dateKey);
@@ -436,10 +469,22 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         _localWaterMl[dateKey] = next;
       }
     });
-    if (widget.onAddWaterMl != null) {
-      await widget.onAddWaterMl!(dateKey, deltaMl);
-    } else {
-      await widget.db.addWaterMl(dateKey, deltaMl);
+    try {
+      if (widget.onAddWaterMl != null) {
+        await widget.onAddWaterMl!(dateKey, deltaMl);
+      } else {
+        await widget.db.addWaterMl(dateKey, deltaMl);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (prev == null || prev <= 0) {
+          _localWaterMl.remove(dateKey);
+        } else {
+          _localWaterMl[dateKey] = prev;
+        }
+      });
+      widget.onToast('饮水保存失败: $e');
     }
   }
 
@@ -682,11 +727,18 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                             ),
                           ),
                           InkWell(
-                            onTap: () async {
-                              final cnt = await widget.db.confirmDrafts(ids: visibleDraftIds);
-                              await widget.onRefresh();
-                              if (cnt > 0) widget.onToast('已一键确认 $cnt 条记录');
-                            },
+                            onTap: _busy
+                                ? null
+                                : () async {
+                                    setState(() => _busy = true);
+                                    try {
+                                      final cnt = await widget.db.confirmDrafts(ids: visibleDraftIds);
+                                      await widget.onRefresh();
+                                      if (cnt > 0) widget.onToast('已一键确认 $cnt 条记录');
+                                    } finally {
+                                      if (mounted) setState(() => _busy = false);
+                                    }
+                                  },
                             borderRadius: BorderRadius.circular(999),
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -903,9 +955,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                 }
               },
               onToggleHalve: () async {
-                await widget.db.toggleHalveMeal(list[i].id);
+                final updated = await widget.db.toggleHalveMeal(list[i].id);
+                if (updated == null) {
+                  widget.onToast('记录已不存在');
+                  return;
+                }
                 await widget.onRefresh();
-                widget.onToast(list[i].isHalved ? '已恢复整份记录' : '已按 ÷2 折半');
+                widget.onToast(updated.isHalved ? '已按 ÷2 折半' : '已恢复整份记录');
               },
               onDelete: () => _softDeleteEntry(list[i]),
             ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'package:crypto/crypto.dart';
@@ -427,9 +428,32 @@ class AppDb {
     return rows > 0 ? getEntryById(id) : null;
   }
 
+  Future<void> _settingsWriteChain = Future<void>.value();
+
+  Future<T> _runSettingsWrite<T>(Future<T> Function() action) {
+    final prev = _settingsWriteChain;
+    final completer = Completer<void>();
+    _settingsWriteChain = completer.future;
+    return prev.then((_) => action()).whenComplete(() {
+      if (!completer.isCompleted) completer.complete();
+    });
+  }
+
   Future<bool> purgeEntry(int id) async {
     final rows = await db.delete('entries', where: 'id = ? AND deleted_at IS NOT NULL', whereArgs: [id]);
     return rows > 0;
+  }
+
+  Future<int> countDeletedEntries() async {
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS cnt FROM entries WHERE deleted_at IS NOT NULL',
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['cnt'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> purgeAllDeletedEntries() async {
+    return db.delete('entries', where: 'deleted_at IS NOT NULL');
   }
 
   Future<List<ChatMessageItem>> getMessages({int limit = 2000}) async {
@@ -547,34 +571,42 @@ class AppDb {
     }
   }
 
-  Future<void> saveAllBodyTags(Map<String, List<String>> tags) async {
-    final clean = <String, List<String>>{};
-    for (final entry in tags.entries) {
-      final date = entry.key.trim();
-      final list = entry.value.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
-      if (date.isNotEmpty && list.isNotEmpty) {
-        clean[date] = list;
-      }
-    }
-    await _setSetting('body_tags', jsonEncode(clean));
-  }
+  Future<void> saveAllBodyTags(Map<String, List<String>> tags) => _runSettingsWrite(() async {
+        final clean = <String, List<String>>{};
+        for (final entry in tags.entries) {
+          final date = entry.key.trim();
+          final list = entry.value.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
+          if (date.isNotEmpty && list.isNotEmpty) {
+            clean[date] = list;
+          }
+        }
+        await _setSetting('body_tags', jsonEncode(clean));
+      });
 
-  Future<List<String>> toggleBodyTag(String date, String tag) async {
-    final all = await getAllBodyTags();
-    final cur = List<String>.from(all[date] ?? const <String>[]);
-    if (cur.contains(tag)) {
-      cur.remove(tag);
-    } else {
-      cur.add(tag);
-    }
-    if (cur.isEmpty) {
-      all.remove(date);
-    } else {
-      all[date] = cur;
-    }
-    await saveAllBodyTags(all);
-    return cur;
-  }
+  Future<List<String>> toggleBodyTag(String date, String tag) => _runSettingsWrite(() async {
+        final all = await getAllBodyTags();
+        final cur = List<String>.from(all[date] ?? const <String>[]);
+        if (cur.contains(tag)) {
+          cur.remove(tag);
+        } else {
+          cur.add(tag);
+        }
+        if (cur.isEmpty) {
+          all.remove(date);
+        } else {
+          all[date] = cur;
+        }
+        final clean = <String, List<String>>{};
+        for (final entry in all.entries) {
+          final d = entry.key.trim();
+          final list = entry.value.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
+          if (d.isNotEmpty && list.isNotEmpty) {
+            clean[d] = list;
+          }
+        }
+        await _setSetting('body_tags', jsonEncode(clean));
+        return cur;
+      });
 
   Future<Map<String, int>> getAllWaterIntake() async {
     final raw = await _getSetting('water_intake');
@@ -596,28 +628,28 @@ class AppDb {
     }
   }
 
-  Future<void> saveAllWaterIntake(Map<String, int> map) async {
-    final clean = <String, int>{};
-    for (final entry in map.entries) {
-      final date = entry.key.trim();
-      if (date.isNotEmpty && entry.value > 0) {
-        clean[date] = entry.value;
-      }
-    }
-    await _setSetting('water_intake', jsonEncode(clean));
-  }
+  Future<void> saveAllWaterIntake(Map<String, int> map) => _runSettingsWrite(() async {
+        final clean = <String, int>{};
+        for (final entry in map.entries) {
+          final date = entry.key.trim();
+          if (date.isNotEmpty && entry.value > 0) {
+            clean[date] = entry.value;
+          }
+        }
+        await _setSetting('water_intake', jsonEncode(clean));
+      });
 
-  Future<int> addWaterMl(String date, int deltaMl) async {
-    final all = await getAllWaterIntake();
-    final next = ((all[date] ?? 0) + deltaMl).clamp(0, 10000);
-    if (next <= 0) {
-      all.remove(date);
-    } else {
-      all[date] = next;
-    }
-    await saveAllWaterIntake(all);
-    return next;
-  }
+  Future<int> addWaterMl(String date, int deltaMl) => _runSettingsWrite(() async {
+        final all = await getAllWaterIntake();
+        final next = ((all[date] ?? 0) + deltaMl).clamp(0, 10000);
+        if (next <= 0) {
+          all.remove(date);
+        } else {
+          all[date] = next;
+        }
+        await _setSetting('water_intake', jsonEncode(all));
+        return next;
+      });
 
   Future<String?> getLocalPinHash() => _getSetting('pin_hash');
 
@@ -683,19 +715,20 @@ class AppDb {
     weightRaw.sort((a, b) => a.date.compareTo(b.date));
 
     final weightPoints = <WeightPoint>[];
+    final parsedDates = weightRaw.map((w) => DateTime.parse(w.date)).toList();
+    var winStart = 0;
+    var winSum = 0.0;
     for (var i = 0; i < weightRaw.length; i++) {
-      final curDate = DateTime.parse(weightRaw[i].date);
-      final minWin = curDate.subtract(const Duration(days: 6));
-      final winVals = weightRaw
-          .where((w) {
-            final d = DateTime.parse(w.date);
-            return !d.isAfter(curDate) && !d.isBefore(minWin);
-          })
-          .map((w) => w.jin)
-          .toList();
-      final avg7 = winVals.isEmpty
+      final curDate = parsedDates[i];
+      winSum += weightRaw[i].jin;
+      while (curDate.difference(parsedDates[winStart]).inDays > 6) {
+        winSum -= weightRaw[winStart].jin;
+        winStart++;
+      }
+      final winCount = i - winStart + 1;
+      final avg7 = winCount == 0
           ? null
-          : double.parse((winVals.reduce((a, b) => a + b) / winVals.length).toStringAsFixed(2));
+          : double.parse((winSum / winCount).toStringAsFixed(2));
       weightPoints.add(WeightPoint(
         date: weightRaw[i].date,
         weightJin: double.parse(weightRaw[i].jin.toStringAsFixed(2)),
@@ -795,11 +828,18 @@ class AppDb {
     }
 
     // Weight change pace (jin/week) & ETA to target weight
+    // For wide windows (>90d / "All"), prefer the recent 30 days for pace/ETA.
     double? weeklyRateJin;
     String? estimatedGoalDate;
-    if (weightPoints.length >= 2) {
-      final firstPt = weightPoints.first;
-      final lastPt = weightPoints.last;
+    List<WeightPoint> pacePoints = weightPoints;
+    if (clampedDays > 90 && weightPoints.length >= 2) {
+      final cutoff = _fmtDate(todayParsed.subtract(const Duration(days: 30)));
+      final recent = weightPoints.where((w) => w.date.compareTo(cutoff) >= 0).toList();
+      if (recent.length >= 2) pacePoints = recent;
+    }
+    if (pacePoints.length >= 2) {
+      final firstPt = pacePoints.first;
+      final lastPt = pacePoints.last;
       final spanDays = DateTime.parse(lastPt.date).difference(DateTime.parse(firstPt.date)).inDays;
       if (spanDays >= 2) {
         final startVal = firstPt.movingAvg7Jin ?? firstPt.weightJin;
@@ -968,39 +1008,99 @@ class AppDb {
     var skipped = 0;
     var profileRestored = false;
 
-    final currentProfile = await _getSetting('profile');
-    if (replaceExisting || currentProfile == null || currentProfile.trim().isEmpty) {
-      await saveProfile(snapshot.profile);
-      profileRestored = true;
-    }
+    await _runSettingsWrite(() async {
+      await db.transaction((txn) async {
+        Future<String?> txnGetSetting(String key) async {
+          final rows = await txn.query(
+            'settings',
+            columns: ['value'],
+            where: 'key = ?',
+            whereArgs: [key],
+            limit: 1,
+          );
+          if (rows.isEmpty) return null;
+          return rows.first['value']?.toString();
+        }
 
-    if (replaceExisting) {
-      await saveAllBodyTags(snapshot.bodyTags);
-    } else if (snapshot.bodyTags.isNotEmpty) {
-      final merged = await getAllBodyTags();
-      for (final entry in snapshot.bodyTags.entries) {
-        final combined = {...(merged[entry.key] ?? const <String>[]), ...entry.value}.toList();
-        if (combined.isNotEmpty) merged[entry.key] = combined;
-      }
-      await saveAllBodyTags(merged);
-    }
+        Future<void> txnSetSetting(String key, String value) async {
+          await txn.insert(
+            'settings',
+            {'key': key, 'value': value},
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
 
-    if (replaceExisting) {
-      await saveAllWaterIntake(snapshot.waterIntakeMl);
-    } else if (snapshot.waterIntakeMl.isNotEmpty) {
-      final mergedWater = await getAllWaterIntake();
-      for (final entry in snapshot.waterIntakeMl.entries) {
-        final cur = mergedWater[entry.key] ?? 0;
-        if (entry.value > cur) mergedWater[entry.key] = entry.value;
-      }
-      await saveAllWaterIntake(mergedWater);
-    }
+        final currentProfile = await txnGetSetting('profile');
+        if (replaceExisting || currentProfile == null || currentProfile.trim().isEmpty) {
+          await txnSetSetting('profile', jsonEncode(snapshot.profile.toJson()));
+          profileRestored = true;
+        }
 
-    await db.transaction((txn) async {
-      if (replaceExisting) {
-        await txn.delete('entries');
-        await txn.delete('messages');
-      }
+        if (replaceExisting) {
+          final cleanTags = <String, List<String>>{};
+          for (final entry in snapshot.bodyTags.entries) {
+            final date = entry.key.trim();
+            final list = entry.value.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet().toList();
+            if (date.isNotEmpty && list.isNotEmpty) cleanTags[date] = list;
+          }
+          await txnSetSetting('body_tags', jsonEncode(cleanTags));
+        } else if (snapshot.bodyTags.isNotEmpty) {
+          final rawTags = await txnGetSetting('body_tags');
+          final merged = <String, List<String>>{};
+          if (rawTags != null && rawTags.trim().isNotEmpty) {
+            try {
+              final decoded = jsonDecode(rawTags);
+              if (decoded is Map) {
+                for (final entry in decoded.entries) {
+                  if (entry.value is List) {
+                    merged[entry.key.toString().trim()] =
+                        (entry.value as List).map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList();
+                  }
+                }
+              }
+            } catch (_) {}
+          }
+          for (final entry in snapshot.bodyTags.entries) {
+            final combined = {...(merged[entry.key] ?? const <String>[]), ...entry.value}.toList();
+            if (combined.isNotEmpty) merged[entry.key] = combined;
+          }
+          await txnSetSetting('body_tags', jsonEncode(merged));
+        }
+
+        if (replaceExisting) {
+          final cleanWater = <String, int>{};
+          for (final entry in snapshot.waterIntakeMl.entries) {
+            final date = entry.key.trim();
+            if (date.isNotEmpty && entry.value > 0) cleanWater[date] = entry.value;
+          }
+          await txnSetSetting('water_intake', jsonEncode(cleanWater));
+        } else if (snapshot.waterIntakeMl.isNotEmpty) {
+          final rawWater = await txnGetSetting('water_intake');
+          final mergedWater = <String, int>{};
+          if (rawWater != null && rawWater.trim().isNotEmpty) {
+            try {
+              final decoded = jsonDecode(rawWater);
+              if (decoded is Map) {
+                for (final entry in decoded.entries) {
+                  final ml = entry.value is num
+                      ? (entry.value as num).round()
+                      : int.tryParse(entry.value.toString()) ?? 0;
+                  if (ml > 0) mergedWater[entry.key.toString().trim()] = ml;
+                }
+              }
+            } catch (_) {}
+          }
+          for (final entry in snapshot.waterIntakeMl.entries) {
+            final cur = mergedWater[entry.key] ?? 0;
+            if (entry.value > cur) mergedWater[entry.key] = entry.value;
+          }
+          await txnSetSetting('water_intake', jsonEncode(mergedWater));
+        }
+
+        if (replaceExisting) {
+          await txn.delete('entries');
+          await txn.delete('messages');
+        }
 
       final existingEntryKeys = <String, int>{};
       if (!replaceExisting) {
@@ -1097,6 +1197,7 @@ class AppDb {
         existingMsgKeys.add(key);
         importedMessages++;
       }
+      });
     });
 
     var aiConfigImported = false;

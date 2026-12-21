@@ -359,17 +359,33 @@ $_sharedEntrySchema
   }) async {
     if (items.isEmpty) return const [];
     final mediaUrls = pendingItem.mediaUrls;
-    final hasExplicitMapping = mediaUrls.isNotEmpty &&
-        items.any((item) => item.mediaIndexes.any((idx) => idx >= 0 && idx < mediaUrls.length));
+    final claimedIndexes = <int>{
+      for (final item in items)
+        for (final idx in item.mediaIndexes)
+          if (idx >= 0 && idx < mediaUrls.length) idx,
+    };
+    final hasExplicitMapping = mediaUrls.isNotEmpty && claimedIndexes.isNotEmpty;
+    final unclaimedMedia = hasExplicitMapping
+        ? [
+            for (var idx = 0; idx < mediaUrls.length; idx++)
+              if (!claimedIndexes.contains(idx)) mediaUrls[idx],
+          ]
+        : const <String>[];
 
     List<String> pickMedia(ExtractedEntry entry, int index) {
       if (mediaUrls.isEmpty) return const [];
       if (hasExplicitMapping) {
-        return entry.mediaIndexes
+        final picked = entry.mediaIndexes
             .where((idx) => idx >= 0 && idx < mediaUrls.length)
             .toSet()
             .map((idx) => mediaUrls[idx])
             .toList();
+        if (index == 0 && unclaimedMedia.isNotEmpty) {
+          for (final u in unclaimedMedia) {
+            if (!picked.contains(u)) picked.add(u);
+          }
+        }
+        return picked;
       }
       return index == 0 ? mediaUrls : const [];
     }

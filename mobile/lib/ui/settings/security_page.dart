@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../data/app_db.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
@@ -40,16 +41,23 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
   }
 
   Future<void> _toggleAutoLock(bool val) async {
+    final prev = _autoLockOnBg;
     setState(() => _autoLockOnBg = val);
-    await widget.db.saveAutoLockOnBackground(val);
-    widget.onPinChanged();
-    if (mounted) {
-      showAppToast(context, val ? '已开启切后台自动上锁' : '已关闭切后台自动上锁');
+    try {
+      await widget.db.saveAutoLockOnBackground(val);
+      widget.onPinChanged();
+      if (mounted) {
+        showAppToast(context, val ? '已开启切后台自动上锁' : '已关闭切后台自动上锁');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _autoLockOnBg = prev);
+        showAppToast(context, '保存失败: $e', isError: true);
+      }
     }
   }
 
   Future<void> _promptSetPin({String title = '设置本机隐私锁 PIN'}) async {
-    final ctrl = TextEditingController();
     final savedPin = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -57,67 +65,9 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: kHairline,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(title, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk)),
-            const SizedBox(height: 4),
-            const Text('输入 4~6 位数字密码', style: TextStyle(fontSize: 12, color: kSub)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              obscureText: true,
-              keyboardType: TextInputType.number,
-              maxLength: 6,
-              style: const TextStyle(fontSize: 16, color: kInk, fontFeatures: kTabularFigures),
-              decoration: InputDecoration(
-                hintText: '输入 4~6 位数字密码',
-                counterText: '',
-                filled: true,
-                fillColor: kSurface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            SizedBox(
-              width: double.infinity,
-              height: 44,
-              child: FilledButton(
-                onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-                style: FilledButton.styleFrom(
-                  backgroundColor: kInk,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                child: const Text(
-                  '确认保存',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _PinInputSheet(title: title),
     );
-    Future<void>.delayed(const Duration(milliseconds: 350), ctrl.dispose);
-    if (savedPin != null && savedPin.isNotEmpty) {
+    if (savedPin != null && savedPin.isNotEmpty && mounted) {
       setState(() => _busy = true);
       try {
         await widget.db.saveLocalPin(savedPin);
@@ -126,6 +76,8 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
           setState(() => _hasPin = true);
           showAppToast(context, '本机 PIN 隐私锁已更新');
         }
+      } catch (e) {
+        if (mounted) showAppToast(context, '保存失败: $e', isError: true);
       } finally {
         if (mounted) setState(() => _busy = false);
       }
@@ -150,7 +102,7 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
           ],
         ),
       );
-      if (ok == true) {
+      if (ok == true && mounted) {
         setState(() => _busy = true);
         try {
           await widget.db.saveLocalPin('');
@@ -159,6 +111,8 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
             setState(() => _hasPin = false);
             showAppToast(context, '已关闭本机 PIN 隐私锁');
           }
+        } catch (e) {
+          if (mounted) showAppToast(context, '保存失败: $e', isError: true);
         } finally {
           if (mounted) setState(() => _busy = false);
         }
@@ -248,6 +202,106 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
                 ],
               ],
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PinInputSheet extends StatefulWidget {
+  final String title;
+
+  const _PinInputSheet({required this.title});
+
+  @override
+  State<_PinInputSheet> createState() => _PinInputSheetState();
+}
+
+class _PinInputSheetState extends State<_PinInputSheet> {
+  final _ctrl = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final pin = _ctrl.text.trim();
+    if (!RegExp(r'^\d{4,6}$').hasMatch(pin)) {
+      setState(() => _error = '请输入 4~6 位纯数字密码');
+      return;
+    }
+    Navigator.pop(context, pin);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: kHairline,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            widget.title,
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+          ),
+          const SizedBox(height: 4),
+          const Text('输入 4~6 位数字密码', style: TextStyle(fontSize: 12, color: kSub)),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _ctrl,
+            autofocus: true,
+            obscureText: true,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 6,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+            style: const TextStyle(fontSize: 16, color: kInk, fontFeatures: kTabularFigures),
+            decoration: InputDecoration(
+              hintText: '输入 4~6 位数字密码',
+              counterText: '',
+              errorText: _error,
+              filled: true,
+              fillColor: kSurface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton(
+              onPressed: _submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: kInk,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text(
+                '确认保存',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
         ],
       ),

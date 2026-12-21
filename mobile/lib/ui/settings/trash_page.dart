@@ -23,6 +23,7 @@ class TrashSubPage extends StatefulWidget {
 
 class _TrashSubPageState extends State<TrashSubPage> {
   List<EntryItem> _items = const [];
+  int _totalCount = 0;
   bool _loading = true;
   bool _busy = false;
 
@@ -33,21 +34,33 @@ class _TrashSubPageState extends State<TrashSubPage> {
   }
 
   Future<void> _reload() async {
-    final list = await widget.db.getDeletedEntries(limit: 200);
-    if (!mounted) return;
-    setState(() {
-      _items = list;
-      _loading = false;
-    });
+    try {
+      final results = await Future.wait([
+        widget.db.getDeletedEntries(limit: 200),
+        widget.db.countDeletedEntries(),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _items = results[0] as List<EntryItem>;
+        _totalCount = results[1] as int;
+      });
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '加载回收站失败: $e', isError: true);
+      }
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _clearAll() async {
+    if (_busy) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('清空回收站？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         content: Text(
-          '将彻底删除全部 ${_items.length} 条记录及其未被引用的本地图片，不可恢复。',
+          '将彻底删除全部 $_totalCount 条记录及其未被引用的本地图片，不可恢复。',
           style: const TextStyle(fontSize: 13, color: kSub),
         ),
         actions: [
@@ -60,12 +73,10 @@ class _TrashSubPageState extends State<TrashSubPage> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
-      for (final item in _items) {
-        await widget.db.purgeEntry(item.id);
-      }
+      await widget.db.purgeAllDeletedEntries();
       widget.media.cleanupOrphanFiles(
         await widget.db.getAllReferencedMediaUrls(),
       );
@@ -74,19 +85,28 @@ class _TrashSubPageState extends State<TrashSubPage> {
       if (mounted) {
         showAppToast(context, '已清空回收站');
       }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '清空失败: $e', isError: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _restoreItem(EntryItem item) async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      await widget.db.restoreEntry(item.id);
+      final restored = await widget.db.restoreEntry(item.id);
       widget.onDataChanged();
       await _reload();
       if (mounted) {
-        showAppToast(context, '已恢复记录');
+        showAppToast(context, restored != null ? '已恢复记录' : '记录已不存在');
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '恢复失败: $e', isError: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -94,6 +114,26 @@ class _TrashSubPageState extends State<TrashSubPage> {
   }
 
   Future<void> _purgeItem(EntryItem item) async {
+    if (_busy) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('彻底删除？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        content: Text(
+          '将永久删除「${item.summary.isEmpty ? _kindLabel(item.kind) : item.summary}」及其未被引用的本地图片，不可恢复。',
+          style: const TextStyle(fontSize: 13, color: kSub),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(backgroundColor: kDanger),
+            child: const Text('彻底删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
     try {
       await widget.db.purgeEntry(item.id);
@@ -104,6 +144,10 @@ class _TrashSubPageState extends State<TrashSubPage> {
       await _reload();
       if (mounted) {
         showAppToast(context, '已彻底删除');
+      }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '删除失败: $e', isError: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -123,9 +167,9 @@ class _TrashSubPageState extends State<TrashSubPage> {
       backgroundColor: kBackdrop,
       appBar: settingsSubPageAppBar(
         context,
-        title: '回收站 (${_items.length})',
+        title: '回收站 ($_totalCount)',
         actions: [
-          if (_items.isNotEmpty)
+          if (_totalCount > 0)
             TextButton(
               onPressed: _busy ? null : _clearAll,
               child: const Text(

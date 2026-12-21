@@ -113,48 +113,56 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       };
 
   Future<void> _confirmDraft() async {
-    if (_busy) return;
+    if (_busy || _recalcBusy) return;
     setState(() => _busy = true);
     try {
       final updated =
           await widget.db.updateEntry(_entry.id, status: EntryStatuses.confirmed);
-      if (updated != null) {
-        _entry = updated;
+      if (updated == null) {
+        if (mounted) showAppToast(context, '记录已不存在', isError: true);
+        return;
       }
+      _entry = updated;
       await widget.onChanged();
       if (mounted) {
         setState(() {});
         showAppToast(context, '已确认记录并计入账本');
       }
+    } catch (e) {
+      if (mounted) showAppToast(context, '确认失败: $e', isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _toggleHalve() async {
-    if (_busy) return;
+    if (_busy || _recalcBusy) return;
     setState(() => _busy = true);
     try {
       final updated = await widget.db.toggleHalveMeal(_entry.id);
-      if (updated != null) {
-        _entry = updated;
-        _resetEditStateFromEntry();
+      if (updated == null) {
+        if (mounted) showAppToast(context, '记录已不存在', isError: true);
+        return;
       }
+      _entry = updated;
+      _resetEditStateFromEntry();
       await widget.onChanged();
       if (mounted) {
         setState(() {});
         showAppToast(
           context,
-          _entry.isHalved ? '已按双人份 ÷2 折算' : '已恢复整份记录',
+          updated.isHalved ? '已按双人份 ÷2 折算' : '已恢复整份记录',
         );
       }
+    } catch (e) {
+      if (mounted) showAppToast(context, '操作失败: $e', isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _duplicateToToday() async {
-    if (_busy) return;
+    if (_busy || _recalcBusy) return;
     setState(() => _busy = true);
     try {
       final dup = await widget.db.duplicateEntryToDate(
@@ -166,7 +174,11 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         if (mounted) {
           showAppToast(context, '已复制「${dup.summary}」到今天');
         }
+      } else if (mounted) {
+        showAppToast(context, '原记录已不存在', isError: true);
       }
+    } catch (e) {
+      if (mounted) showAppToast(context, '复制失败: $e', isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -210,12 +222,6 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
 
   Future<void> _editOrAddMealItem({int? index}) async {
     final existing = index != null ? _editMealItems[index] : null;
-    final nameCtrl = TextEditingController(text: existing?.name ?? '');
-    final amountCtrl = TextEditingController(text: existing?.amount ?? '');
-    final kcalCtrl = TextEditingController(
-      text: existing != null && existing.kcal > 0 ? '${existing.kcal}' : '',
-    );
-
     final result = await showModalBottomSheet<MealItem>(
       context: context,
       isScrollControlled: true,
@@ -223,123 +229,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: kHairline,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              existing == null ? '添加食物明细' : '编辑食物明细',
-              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: nameCtrl,
-              autofocus: true,
-              style: const TextStyle(fontSize: 15, color: kInk),
-              decoration: InputDecoration(
-                labelText: '食物名称',
-                hintText: '例如：烤鸡腿 / 米饭',
-                filled: true,
-                fillColor: kSurface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: amountCtrl,
-                    style: const TextStyle(fontSize: 15, color: kInk),
-                    decoration: InputDecoration(
-                      labelText: '分量（可选）',
-                      hintText: '例如：1个 / 150g',
-                      filled: true,
-                      fillColor: kSurface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: kcalCtrl,
-                    keyboardType: TextInputType.number,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: kInk,
-                      fontFeatures: kTabularFigures,
-                    ),
-                    decoration: InputDecoration(
-                      labelText: '热量 (kcal)',
-                      hintText: '例如：240',
-                      filled: true,
-                      fillColor: kSurface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: 44,
-              child: FilledButton(
-                onPressed: () {
-                  final name = nameCtrl.text.trim();
-                  if (name.isEmpty) return;
-                  final kcal = int.tryParse(kcalCtrl.text.trim()) ?? 0;
-                  final amt = amountCtrl.text.trim();
-                  Navigator.pop(
-                    ctx,
-                    MealItem(
-                      name: name,
-                      amount: amt.isEmpty ? null : amt,
-                      kcal: kcal.clamp(0, 10000),
-                    ),
-                  );
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: kInk,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                child: const Text('确定', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-              ),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _MealItemEditSheet(existing: existing),
     );
-
-    Future<void>.delayed(const Duration(milliseconds: 350), () {
-      nameCtrl.dispose();
-      amountCtrl.dispose();
-      kcalCtrl.dispose();
-    });
 
     if (result != null && mounted) {
       setState(() {
@@ -353,7 +244,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   }
 
   Future<void> _saveEdits() async {
-    if (_busy) return;
+    if (_busy || _recalcBusy) return;
     setState(() => _busy = true);
     try {
       final nextPayload = Map<String, dynamic>.from(_entry.payload);
@@ -392,23 +283,28 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         nextPayload['sleep_hours'] = _editSleepHours;
       }
 
-      final newlySavedUrls = _newPickedFiles.isNotEmpty
-          ? await widget.media.saveImageFiles(_newPickedFiles, maxCount: 9 - _editMediaUrls.length)
+      final remainingSlots = (9 - _editMediaUrls.length).clamp(0, 9);
+      final newlySavedUrls = (_newPickedFiles.isNotEmpty && remainingSlots > 0)
+          ? await widget.media.saveImageFiles(_newPickedFiles, maxCount: remainingSlots)
           : const <String>[];
       final combinedMedia = [..._editMediaUrls, ...newlySavedUrls];
+      final trimmedSummary = _summaryCtrl.text.trim();
+      final finalSummary = trimmedSummary.isNotEmpty ? trimmedSummary : _entry.summary;
 
       final updated = await widget.db.updateEntry(
         _entry.id,
         occurredDate: _editDate,
         occurredAt: '${_editDate}T$_editTime:00',
-        summary: _summaryCtrl.text.trim(),
+        summary: finalSummary,
         rawText: _rawCtrl.text,
         payload: nextPayload,
         mediaUrls: combinedMedia,
       );
-      if (updated != null) {
-        _entry = updated;
+      if (updated == null) {
+        if (mounted) showAppToast(context, '记录已不存在', isError: true);
+        return;
       }
+      _entry = updated;
       await widget.onChanged();
       if (mounted) {
         setState(() {
@@ -417,6 +313,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         });
         showAppToast(context, '已更新修改');
       }
+    } catch (e) {
+      if (mounted) showAppToast(context, '保存失败: $e', isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -424,7 +322,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
 
   Future<void> _recalculateWithAi() async {
     if (_recalcBusy || _busy) return;
-    setState(() => _recalcBusy = true);
+    setState(() {
+      _recalcBusy = true;
+      _busy = true;
+    });
     try {
       final aiConfig = await widget.db.getAiConfig();
       final snap = await widget.db.buildDynamicContextSnapshot(localTodayIso());
@@ -441,16 +342,37 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         hint: _hintCtrl.text,
         imageDataUrls: imgs,
       );
+
+      final remainingSlots = (9 - _editMediaUrls.length).clamp(0, 9);
+      final newlySavedUrls = (_newPickedFiles.isNotEmpty && remainingSlots > 0)
+          ? await widget.media.saveImageFiles(_newPickedFiles, maxCount: remainingSlots)
+          : const <String>[];
+      final combinedMedia = [..._editMediaUrls, ...newlySavedUrls];
+
+      // Preserve existing state/metadata keys (e.g. is_halved, original_payload, optional fields AI omitted).
+      final mergedPayload = Map<String, dynamic>.from(_entry.payload);
+      rec.payload.forEach((k, v) {
+        if (v != null) mergedPayload[k] = v;
+      });
+      final nextSummary = rec.summary.trim().isNotEmpty
+          ? rec.summary.trim()
+          : (_summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : _entry.summary);
+
       final updated = await widget.db.updateEntry(
         _entry.id,
-        summary: rec.summary,
-        payload: rec.payload,
+        occurredDate: _editDate,
+        occurredAt: '${_editDate}T$_editTime:00',
+        summary: nextSummary,
+        payload: mergedPayload,
         aiComment: rec.aiComment,
         rawText: _rawCtrl.text,
+        mediaUrls: combinedMedia,
       );
-      if (updated != null) {
-        _entry = updated;
+      if (updated == null) {
+        if (mounted) showAppToast(context, '记录已不存在', isError: true);
+        return;
       }
+      _entry = updated;
       await widget.onChanged();
       if (mounted) {
         setState(() {
@@ -464,7 +386,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         showAppToast(context, 'AI 重算失败: $e', isError: true);
       }
     } finally {
-      if (mounted) setState(() => _recalcBusy = false);
+      if (mounted) {
+        setState(() {
+          _recalcBusy = false;
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -1018,12 +945,17 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   ),
                 ),
                 onTap: () async {
-                  final initial = DateTime.tryParse(_editDate) ?? DateTime.now();
+                  final now = DateTime.now();
+                  final firstDate = DateTime(2020);
+                  final rawInitial = DateTime.tryParse(_editDate) ?? now;
+                  final safeInitial = rawInitial.isAfter(now)
+                      ? now
+                      : (rawInitial.isBefore(firstDate) ? firstDate : rawInitial);
                   final picked = await showDatePicker(
                     context: context,
-                    initialDate: initial.isAfter(DateTime.now()) ? DateTime.now() : initial,
-                    firstDate: DateTime(2024),
-                    lastDate: DateTime.now(),
+                    initialDate: safeInitial,
+                    firstDate: firstDate,
+                    lastDate: now,
                   );
                   if (picked != null && mounted) {
                     setState(() => _editDate = fmtIsoDate(picked));
@@ -1641,6 +1573,155 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MealItemEditSheet extends StatefulWidget {
+  final MealItem? existing;
+
+  const _MealItemEditSheet({this.existing});
+
+  @override
+  State<_MealItemEditSheet> createState() => _MealItemEditSheetState();
+}
+
+class _MealItemEditSheetState extends State<_MealItemEditSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _amountCtrl;
+  late final TextEditingController _kcalCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
+    _amountCtrl = TextEditingController(text: widget.existing?.amount ?? '');
+    _kcalCtrl = TextEditingController(
+      text: widget.existing != null && widget.existing!.kcal > 0 ? '${widget.existing!.kcal}' : '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _amountCtrl.dispose();
+    _kcalCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) return;
+    final kcal = int.tryParse(_kcalCtrl.text.trim()) ?? 0;
+    final amt = _amountCtrl.text.trim();
+    Navigator.pop(
+      context,
+      MealItem(
+        name: name,
+        amount: amt.isEmpty ? null : amt,
+        kcal: kcal.clamp(0, 10000),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: kHairline,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            widget.existing == null ? '添加食物明细' : '编辑食物明细',
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _nameCtrl,
+            autofocus: true,
+            style: const TextStyle(fontSize: 15, color: kInk),
+            decoration: InputDecoration(
+              labelText: '食物名称',
+              hintText: '例如：烤鸡腿 / 米饭',
+              filled: true,
+              fillColor: kSurface,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(10),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _amountCtrl,
+                  style: const TextStyle(fontSize: 15, color: kInk),
+                  decoration: InputDecoration(
+                    labelText: '分量（可选）',
+                    hintText: '例如：1个 / 150g',
+                    filled: true,
+                    fillColor: kSurface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: _kcalCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: kInk,
+                    fontFeatures: kTabularFigures,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '热量 (kcal)',
+                    hintText: '例如：240',
+                    filled: true,
+                    fillColor: kSurface,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton(
+              onPressed: _submit,
+              style: FilledButton.styleFrom(
+                backgroundColor: kInk,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: const Text('确定', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

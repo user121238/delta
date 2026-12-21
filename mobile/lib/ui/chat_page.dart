@@ -109,26 +109,31 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _triggerWeeklyReview() async {
     if (_busy) return;
-    _inputCtrl.text = '请基于我近 7 天的摄入热量、蛋白质达标情况、运动消耗、体重 7 日均线变化和身体状态标签，给我做一次精炼务实的本周减脂复盘，并给出下周 2~3 条具体可执行的微调建议。';
-    await _send();
+    await _send(
+      overrideText:
+          '请基于我近 7 天的摄入热量、蛋白质达标情况、运动消耗、体重 7 日均线变化和身体状态标签，给我做一次精炼务实的本周减脂复盘，并给出下周 2~3 条具体可执行的微调建议。',
+      overrideImages: const [],
+    );
   }
 
-  Future<void> _send() async {
+  Future<void> _send({String? overrideText, List<File>? overrideImages}) async {
     if (_busy) return;
-    final text = _inputCtrl.text.trim();
-    if (text.isEmpty && _images.isEmpty) return;
+    final isOverride = overrideText != null;
+    final text = (overrideText ?? _inputCtrl.text).trim();
+    final imagesToSend = overrideImages ?? List<File>.from(_images);
+    if (text.isEmpty && imagesToSend.isEmpty) return;
 
     setState(() {
       _busy = true;
       _error = null;
-      _progressText = _images.isNotEmpty
-          ? 'AI 正在识图（${_images.length} 张）并复盘…'
+      _progressText = imagesToSend.isNotEmpty
+          ? 'AI 正在识图（${imagesToSend.length} 张）并复盘…'
           : 'AI 正在思考并结合近期账本回复…';
     });
 
     try {
       final aiConfig = await widget.db.getAiConfig();
-      if (aiConfig.resolveRoute(_images.isNotEmpty).apiKey.isEmpty) {
+      if (aiConfig.resolveRoute(imagesToSend.isNotEmpty).apiKey.isEmpty) {
         throw StateError('请先在设置中配置 AI API Key。');
       }
 
@@ -136,7 +141,7 @@ class _ChatPageState extends State<ChatPage> {
       final history = await widget.db.getMessages(limit: 12);
       final snapshot = await widget.db.buildDynamicContextSnapshot(today);
       final dataUrls = <String>[];
-      for (final f in _images) {
+      for (final f in imagesToSend) {
         final du = await widget.media.fileToDataUrl(f);
         if (du != null) dataUrls.add(du);
       }
@@ -153,7 +158,7 @@ class _ChatPageState extends State<ChatPage> {
         },
       );
 
-      final savedMedia = await widget.media.saveImageFiles(_images);
+      final savedMedia = await widget.media.saveImageFiles(imagesToSend);
 
       final restored = <EntryItem>[];
       for (final rid in parsed.restoreIds.toSet()) {
@@ -187,8 +192,10 @@ class _ChatPageState extends State<ChatPage> {
         linkedEntryIds: allAffected.map((e) => e.id).toList(),
       );
 
-      _inputCtrl.clear();
-      _images.clear();
+      if (!isOverride) {
+        _inputCtrl.clear();
+        _images.clear();
+      }
       _selectedDay = today;
       await widget.onRefresh();
       _scrollToBottom();

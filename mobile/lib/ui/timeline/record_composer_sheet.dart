@@ -116,6 +116,12 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
         widget.onToast('已一键复记「${created.summary}」');
+      } else if (mounted) {
+        setState(() {
+          _busy = false;
+          _statusText = null;
+          _error = '原记录已不存在，请刷新后重试';
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -198,35 +204,53 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         }
         if (summary.isEmpty) summary = '运动记录';
       } else {
-        if (summary.isEmpty && note.isEmpty && _pickedImages.isEmpty) {
-          setState(() => _error = '请输入随记内容或附加图片');
+        if (summary.isEmpty &&
+            note.isEmpty &&
+            _pickedImages.isEmpty &&
+            (_manualSleepHours == null || _manualSleepHours! <= 0)) {
+          setState(() => _error = '请输入随记内容、选择睡眠时长或附加图片');
           return;
         }
         if (_manualSleepHours != null && _manualSleepHours! > 0) {
           payload['sleep_hours'] = _manualSleepHours;
         }
-        if (summary.isEmpty) summary = note.isNotEmpty ? note : '图片随记';
+        if (summary.isEmpty) {
+          summary = note.isNotEmpty
+              ? note
+              : (_manualSleepHours != null && _manualSleepHours! > 0
+                  ? '睡眠 ${_manualSleepHours!.toStringAsFixed(1)}h'
+                  : '图片随记');
+        }
       }
 
       setState(() {
         _busy = true;
         _error = null;
       });
-      final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
-      await widget.db.insertEntry(
-        occurredDate: _composerDate,
-        occurredAt: occurredAt,
-        kind: _manualKind,
-        rawText: note.isNotEmpty ? note : summary,
-        mediaUrls: mediaUrls,
-        summary: summary,
-        payload: payload,
-        aiComment: '',
-        status: EntryStatuses.confirmed,
-      );
-      await widget.onRefresh();
-      if (mounted) Navigator.pop(context);
-      widget.onToast('已记录并更新当日账本');
+      try {
+        final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
+        await widget.db.insertEntry(
+          occurredDate: _composerDate,
+          occurredAt: occurredAt,
+          kind: _manualKind,
+          rawText: note.isNotEmpty ? note : summary,
+          mediaUrls: mediaUrls,
+          summary: summary,
+          payload: payload,
+          aiComment: '',
+          status: EntryStatuses.confirmed,
+        );
+        await widget.onRefresh();
+        if (mounted) Navigator.pop(context);
+        widget.onToast('已记录并更新当日账本');
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = '保存失败: $e';
+          });
+        }
+      }
       return;
     }
 
@@ -271,9 +295,11 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         if (du != null) dataUrls.add(du);
       }
 
+      final pickedSnapshot = List<File>.from(_pickedImages);
+      AiParseResult parsed;
       try {
         final snapshot = await widget.db.buildDynamicContextSnapshot(localTodayIso());
-        final parsed = await AiClient.parseTimelineLog(
+        parsed = await AiClient.parseTimelineLog(
           config: aiConfig,
           snapshot: snapshot,
           defaultDate: _composerDate,
@@ -283,18 +309,8 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
             if (mounted) setState(() => _statusText = msg);
           },
         );
-        final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
-        await AiClient.applyParsedEntries(
-          db: widget.db,
-          items: parsed.entries,
-          rawText: raw,
-          mediaUrls: mediaUrls,
-        );
-        await widget.onRefresh();
-        if (mounted) Navigator.pop(context);
-        widget.onToast(parsed.reply.isNotEmpty ? parsed.reply : '已拆解生成记录草稿');
       } catch (aiErr) {
-        final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
+        final mediaUrls = await widget.media.saveImageFiles(pickedSnapshot);
         final guessed = AiClient.guessSimpleEntry(raw);
         await widget.db.insertEntry(
           occurredDate: _composerDate,
@@ -310,7 +326,19 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
         widget.onToast('当前无网或 AI 失败，已暂存到待解析队列');
+        return;
       }
+
+      final mediaUrls = await widget.media.saveImageFiles(pickedSnapshot);
+      await AiClient.applyParsedEntries(
+        db: widget.db,
+        items: parsed.entries,
+        rawText: raw,
+        mediaUrls: mediaUrls,
+      );
+      await widget.onRefresh();
+      if (mounted) Navigator.pop(context);
+      widget.onToast(parsed.reply.isNotEmpty ? parsed.reply : '已拆解生成记录草稿');
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -360,25 +388,52 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _sheetSegment('AI 智能拆解', _isAiMode, () => setState(() => _isAiMode = true)),
-                          _sheetSegment('快捷手记', !_isAiMode, () => setState(() => _isAiMode = false)),
+                          _sheetSegment(
+                            'AI 智能拆解',
+                            _isAiMode,
+                            () {
+                              if (_busy) return;
+                              setState(() {
+                                _isAiMode = true;
+                                _error = null;
+                              });
+                            },
+                          ),
+                          _sheetSegment(
+                            '快捷手记',
+                            !_isAiMode,
+                            () {
+                              if (_busy) return;
+                              setState(() {
+                                _isAiMode = false;
+                                _error = null;
+                              });
+                            },
+                          ),
                         ],
                       ),
                     ),
                     const Spacer(),
                     InkWell(
-                      onTap: () async {
-                        final initial = DateTime.tryParse(_composerDate) ?? DateTime.now();
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: initial.isAfter(DateTime.now()) ? DateTime.now() : initial,
-                          firstDate: DateTime(2024),
-                          lastDate: DateTime.now(),
-                        );
-                        if (picked != null && mounted) {
-                          setState(() => _composerDate = fmtIsoDate(picked));
-                        }
-                      },
+                      onTap: _busy
+                          ? null
+                          : () async {
+                              final now = DateTime.now();
+                              final firstDate = DateTime(2020);
+                              final rawInitial = DateTime.tryParse(_composerDate) ?? now;
+                              final safeInitial = rawInitial.isAfter(now)
+                                  ? now
+                                  : (rawInitial.isBefore(firstDate) ? firstDate : rawInitial);
+                              final picked = await showDatePicker(
+                                context: context,
+                                initialDate: safeInitial,
+                                firstDate: firstDate,
+                                lastDate: now,
+                              );
+                              if (picked != null && mounted) {
+                                setState(() => _composerDate = fmtIsoDate(picked));
+                              }
+                            },
                       borderRadius: BorderRadius.circular(8),
                       child: Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -581,7 +636,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                       right: 0,
                       top: 0,
                       child: InkWell(
-                        onTap: () => setState(() => _pickedImages.removeAt(idx)),
+                        onTap: _busy ? null : () => setState(() => _pickedImages.removeAt(idx)),
                         child: Container(
                           width: 20,
                           height: 20,
@@ -729,7 +784,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 3),
                     child: InkWell(
-                      onTap: () => setState(() => _manualKind = k.$1),
+                      onTap: _busy ? null : () => setState(() => _manualKind = k.$1),
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         height: 38,

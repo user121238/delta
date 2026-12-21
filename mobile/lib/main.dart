@@ -142,6 +142,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
           !_pinLocked &&
           pausedAt != null &&
           DateTime.now().difference(pausedAt).inSeconds >= 15) {
+        Navigator.of(context, rootNavigator: true).popUntil((route) => route.isFirst);
         setState(() => _pinLocked = true);
       }
 

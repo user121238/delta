@@ -4,6 +4,7 @@ import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
 import 'entry_detail_page.dart';
+import 'timeline/timeline_models.dart';
 import 'widgets/shared_widgets.dart';
 
 class SearchPage extends StatefulWidget {
@@ -27,6 +28,7 @@ class SearchPage extends StatefulWidget {
 class _SearchPageState extends State<SearchPage> {
   final _queryCtrl = TextEditingController();
   Timer? _debounce;
+  int _searchSeq = 0;
   String _kind = 'all';
   bool _loading = true;
   List<EntryItem> _results = const [];
@@ -52,14 +54,16 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _runSearch() async {
+    _debounce?.cancel();
     if (!mounted) return;
+    final seq = ++_searchSeq;
     setState(() => _loading = true);
     final list = await widget.db.searchEntries(
       _queryCtrl.text,
       kind: _kind == 'all' ? null : _kind,
       limit: 120,
     );
-    if (!mounted) return;
+    if (!mounted || seq != _searchSeq) return;
     setState(() {
       _results = list;
       _loading = false;
@@ -89,29 +93,9 @@ class _SearchPageState extends State<SearchPage> {
         _ => kInk,
       };
 
-  String _metricText(EntryItem e) {
-    if (e.kind == EntryKinds.meal && e.kcal > 0) return '${e.kcal} kcal';
-    if (e.kind == EntryKinds.workout && e.activeKcal > 0) return '${e.activeKcal} kcal';
-    if (e.kind == EntryKinds.weight && e.jin != null) return '${e.jin!.toStringAsFixed(1)} 斤';
-    if (e.sleepHours != null && e.sleepHours! > 0) return '${e.sleepHours} h';
-    return '';
-  }
-
   String _snippetText(EntryItem e) {
-    if (e.kind == EntryKinds.meal && e.mealItems.isNotEmpty) {
-      return e.mealItems.map((m) => m.name).join(' · ');
-    }
-    if (e.kind == EntryKinds.workout) {
-      final parts = <String>[
-        if (e.distanceKm != null && e.distanceKm! > 0) '${e.distanceKm!.toStringAsFixed(1)} km',
-        if (e.durationMin != null && e.durationMin! > 0) '${e.durationMin} 分钟',
-        if (e.avgHr != null && e.avgHr! > 0) '均心率 ${e.avgHr}',
-      ];
-      if (parts.isNotEmpty) return parts.join(' · ');
-    }
-    if (e.rawText.trim().isNotEmpty && e.rawText.trim() != e.summary.trim()) {
-      return e.rawText.trim();
-    }
+    final detail = formatEntryDetailLine(e);
+    if (detail.isNotEmpty) return detail;
     return e.aiComment.trim();
   }
 
@@ -148,15 +132,18 @@ class _SearchPageState extends State<SearchPage> {
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
               prefixIcon: const Icon(Icons.search_rounded, size: 19, color: kMuted),
-              suffixIcon: query.isNotEmpty
-                  ? IconButton(
-                      onPressed: () {
-                        _queryCtrl.clear();
-                        _runSearch();
-                      },
-                      icon: const Icon(Icons.close_rounded, size: 17, color: kMuted),
-                    )
-                  : null,
+              suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _queryCtrl,
+                builder: (_, val, _) => val.text.trim().isNotEmpty
+                    ? IconButton(
+                        onPressed: () {
+                          _queryCtrl.clear();
+                          _runSearch();
+                        },
+                        icon: const Icon(Icons.close_rounded, size: 17, color: kMuted),
+                      )
+                    : const SizedBox.shrink(),
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
@@ -235,36 +222,41 @@ class _SearchPageState extends State<SearchPage> {
           ),
           const Divider(height: 1, color: kHairline),
 
-          if (query.isEmpty)
-            Container(
-              width: double.infinity,
-              color: kCanvas,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final kw in _quickKeywords)
-                    InkWell(
-                      onTap: () {
-                        _queryCtrl.text = kw;
-                        _queryCtrl.selection = TextSelection.collapsed(offset: kw.length);
-                        _runSearch();
-                      },
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: kSurface,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: kHairline),
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: _queryCtrl,
+            builder: (_, val, _) {
+              if (val.text.trim().isNotEmpty) return const SizedBox.shrink();
+              return Container(
+                width: double.infinity,
+                color: kCanvas,
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final kw in _quickKeywords)
+                      InkWell(
+                        onTap: () {
+                          _queryCtrl.text = kw;
+                          _queryCtrl.selection = TextSelection.collapsed(offset: kw.length);
+                          _runSearch();
+                        },
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: kSurface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: kHairline),
+                          ),
+                          child: Text(kw, style: const TextStyle(fontSize: 12, color: kSub)),
                         ),
-                        child: Text(kw, style: const TextStyle(fontSize: 12, color: kSub)),
                       ),
-                    ),
-                ],
-              ),
-            ),
+                  ],
+                ),
+              );
+            },
+          ),
 
           Expanded(
             child: _loading
@@ -292,7 +284,7 @@ class _SearchPageState extends State<SearchPage> {
                           final timeStr = entry.occurredAt.length >= 16
                               ? entry.occurredAt.substring(11, 16)
                               : '';
-                          final metric = _metricText(entry);
+                          final (metric, _) = formatEntryMetric(entry);
                           final snippet = _snippetText(entry);
 
                           return Material(

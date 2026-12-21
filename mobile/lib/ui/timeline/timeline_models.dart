@@ -56,7 +56,7 @@ Map<String, DayRollup> computeDailyRollups(List<EntryItem> entries) {
       } else if (e.kind == EntryKinds.workout) {
         burn += e.activeKcal;
         workoutEntry ??= e;
-      } else if (e.kind == EntryKinds.weight && weightJin == null && e.jin != null) {
+      } else if (e.kind == EntryKinds.weight && weightJin == null && e.jin != null && e.jin! > 0) {
         weightJin = e.jin;
       }
     }

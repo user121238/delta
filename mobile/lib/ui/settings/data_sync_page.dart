@@ -80,17 +80,31 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
         });
         showAppToast(context, '同步服务器配置已保存');
       }
+    } catch (e) {
+      if (mounted) {
+        showAppToast(context, '保存失败: $e', isError: true);
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
+  static bool _isValidHttpUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty;
+  }
+
   Future<void> _syncServer({required bool pull}) async {
+    if (_busy) return;
+    final url = _serverUrl.trim();
+    final pin = _serverPin.trim();
+    if (!_isValidHttpUrl(url)) {
+      showAppToast(context, '请先配置合法的 http(s) 服务器地址', isError: true);
+      return;
+    }
     setState(() => _busy = true);
     showAppToast(context, pull ? '正在从家庭服务器拉取并合并…' : '正在打包上传至家庭服务器合并…');
     try {
-      final url = _serverUrl.trim();
-      final pin = _serverPin.trim();
       if (pull) {
         final res = await BackupService.pullFromServer(
           serverUrl: url,
@@ -98,18 +112,17 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
           db: widget.db,
           media: widget.media,
         );
-        _lastSyncAt = AppDb.nowSqlStamp();
+        final nextSyncAt = AppDb.nowSqlStamp();
         await widget.db.saveSyncConfig(
-          SyncConfig(serverUrl: url, pin: pin, lastSyncAt: _lastSyncAt),
+          SyncConfig(serverUrl: url, pin: pin, lastSyncAt: nextSyncAt),
         );
+        if (!mounted) return;
+        setState(() => _lastSyncAt = nextSyncAt);
         widget.onDataChanged();
-        if (mounted) {
-          setState(() {});
-          showAppToast(
-            context,
-            '已从服务器合并：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图',
-          );
-        }
+        showAppToast(
+          context,
+          '已从服务器合并：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图',
+        );
       } else {
         final res = await BackupService.pushToServer(
           serverUrl: url,
@@ -117,18 +130,17 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
           db: widget.db,
           media: widget.media,
         );
-        _lastSyncAt = AppDb.nowSqlStamp();
+        final nextSyncAt = AppDb.nowSqlStamp();
         await widget.db.saveSyncConfig(
-          SyncConfig(serverUrl: url, pin: pin, lastSyncAt: _lastSyncAt),
+          SyncConfig(serverUrl: url, pin: pin, lastSyncAt: nextSyncAt),
         );
+        if (!mounted) return;
+        setState(() => _lastSyncAt = nextSyncAt);
         widget.onDataChanged();
-        if (mounted) {
-          setState(() {});
-          showAppToast(
-            context,
-            '已推送至家庭服务器：新增 ${res['importedEntries'] ?? 0} 条记录、${res['importedMediaFiles'] ?? 0} 张图',
-          );
-        }
+        showAppToast(
+          context,
+          '已推送至家庭服务器：新增 ${res['importedEntries'] ?? 0} 条记录、${res['importedMediaFiles'] ?? 0} 张图',
+        );
       }
     } catch (e) {
       if (mounted) {
@@ -220,6 +232,7 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
   }
 
   Future<void> _exportZip({required bool includeAiConfig}) async {
+    if (_busy) return;
     setState(() => _busy = true);
     showAppToast(
       context,
@@ -232,7 +245,11 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
         includeAiConfig: includeAiConfig,
       );
       final tempDir = await getTemporaryDirectory();
-      final name = 'delta-backup-${localTodayIso().replaceAll('-', '')}.zip';
+      final now = DateTime.now();
+      final stamp =
+          '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}'
+          '-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
+      final name = 'delta-backup-$stamp.zip';
       final outFile = File(p.join(tempDir.path, name));
       await outFile.writeAsBytes(zipBytes, flush: true);
 
@@ -324,13 +341,15 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
   }
 
   Future<void> _importBackup({required bool replaceExisting}) async {
+    if (_busy) return;
     if (replaceExisting) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: const Text('整库覆盖恢复？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           content: const Text(
-            '覆盖导入会清空本机现有记录并替换为备份文件中的数据，确认继续？',
+            '覆盖导入会清空并替换本机全部记录、对话、个人档案、身体标签与饮水数据；'
+            '若备份中包含 AI 配置，也将整份替换本机全部 AI 供应商与 API Key。确认继续？',
             style: TextStyle(fontSize: 13, color: kSub),
           ),
           actions: [
@@ -343,7 +362,7 @@ class _DataSyncBackupSubPageState extends State<DataSyncBackupSubPage> {
           ],
         ),
       );
-      if (confirmed != true) return;
+      if (confirmed != true || !mounted) return;
     }
 
     setState(() => _busy = true);
@@ -520,8 +539,16 @@ class _ServerConfigEditSubPageState extends State<_ServerConfigEditSubPage> {
   }
 
   void _save() {
+    final url = _urlCtrl.text.trim();
+    if (url.isNotEmpty) {
+      final uri = Uri.tryParse(url);
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+        showAppToast(context, '服务器地址须为合法的 http(s) 地址', isError: true);
+        return;
+      }
+    }
     Navigator.of(context).pop<_ServerConfigResult>((
-      url: _urlCtrl.text.trim(),
+      url: url,
       pin: _pinCtrl.text.trim(),
     ));
   }
