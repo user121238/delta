@@ -488,12 +488,15 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       },
       child: Scaffold(
         backgroundColor: kCanvas,
-        body: SafeArea(
-          bottom: false,
-          child: Column(
-            children: [
-              Expanded(
-                child: IndexedStack(
+        extendBody: true,
+        body: Stack(
+          children: [
+            SafeArea(
+              bottom: false,
+              child: Column(
+                children: [
+                  Expanded(
+                    child: IndexedStack(
                   index: _tabIndex,
                   children: [
                     TimelinePage(
@@ -574,79 +577,93 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-
-        bottomNavigationBar: Container(
-          decoration: BoxDecoration(
-            color: kCanvas,
-            border: Border(top: BorderSide(color: kHairline)),
-          ),
-          child: SafeArea(
-            top: false,
-            child: SizedBox(
-              height: 64,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  _navTabItem(
-                    index: 0,
-                    icon: Icons.access_time_outlined,
-                    activeIcon: Icons.access_time_filled,
-                    label: '时间线',
-                  ),
-                  _navTabItem(
-                    index: 1,
-                    icon: Icons.bar_chart_outlined,
-                    activeIcon: Icons.bar_chart_rounded,
-                    label: '趋势',
-                  ),
-                  Expanded(
-                    child: InkWell(
-                      onTap: _triggerRecordSheet,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Container(
-                            width: 48,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: kInk,
-                              borderRadius: BorderRadius.circular(9),
-                            ),
-                            child: Icon(Icons.add_rounded, size: 18, color: kOnInk),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '记一笔',
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.0,
-                              fontWeight: _tabIndex == 0 ? FontWeight.w600 : FontWeight.w500,
-                              color: _tabIndex == 0 ? kInk : kMuted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  _navTabItem(
-                    index: 2,
-                    icon: Icons.chat_bubble_outline_rounded,
-                    activeIcon: Icons.chat_bubble_rounded,
-                    label: 'AI 复盘',
-                  ),
-                  _navTabItem(
-                    index: 3,
-                    icon: Icons.settings_outlined,
-                    activeIcon: Icons.settings_rounded,
-                    label: '设置',
-                  ),
                 ],
               ),
             ),
-          ),
+            if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                !(_tabIndex == 0 && _monthCalendarOpen))
+              Positioned(
+                left: 20,
+                right: 20,
+                bottom: 16 + MediaQuery.paddingOf(context).bottom,
+                child: Container(
+                  height: 64,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  decoration: BoxDecoration(
+                    color: kNavBg,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.22),
+                        blurRadius: 28,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      _navTabItem(
+                        index: 0,
+                        icon: Icons.access_time_outlined,
+                        activeIcon: Icons.access_time_filled,
+                        label: '时间线',
+                      ),
+                      _navTabItem(
+                        index: 1,
+                        icon: Icons.bar_chart_outlined,
+                        activeIcon: Icons.bar_chart_rounded,
+                        label: '趋势',
+                      ),
+                      Tooltip(
+                        message: '记一笔',
+                        child: GestureDetector(
+                          onTap: _triggerRecordSheet,
+                          behavior: HitTestBehavior.opaque,
+                          child: AnimatedOpacity(
+                            duration: const Duration(milliseconds: 160),
+                            opacity: _tabIndex == 0 ? 1.0 : 0.90,
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: kAmberAccent,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: kAmberAccent.withValues(alpha: 0.36),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: const Icon(
+                                Icons.add_rounded,
+                                size: 24,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      _navTabItem(
+                        index: 2,
+                        icon: Icons.chat_bubble_outline_rounded,
+                        activeIcon: Icons.chat_bubble_rounded,
+                        label: 'AI 复盘',
+                      ),
+                      _navTabItem(
+                        index: 3,
+                        icon: Icons.settings_outlined,
+                        activeIcon: Icons.settings_rounded,
+                        label: '设置',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -659,33 +676,27 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     required String label,
   }) {
     final active = _tabIndex == index;
-    return Expanded(
-      child: InkWell(
+    return Tooltip(
+      message: label,
+      child: GestureDetector(
         onTap: () => setState(() => _tabIndex = index),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SizedBox(
-              height: 28,
-              child: Center(
-                child: Icon(
-                  active ? activeIcon : icon,
-                  size: 22,
-                  color: active ? kInk : kMuted,
-                ),
-              ),
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(
+            color: active ? kNavFg : Colors.transparent,
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: Icon(
+              active ? activeIcon : icon,
+              size: 22,
+              color: active ? kNavBg : kNavFg.withValues(alpha: 0.58),
             ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                height: 1.0,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? kInk : kMuted,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

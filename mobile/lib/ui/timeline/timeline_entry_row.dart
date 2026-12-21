@@ -47,8 +47,8 @@ class TimelineEntryRow extends StatelessWidget {
     return Container(
       decoration: isHighlighted
           ? BoxDecoration(
-              color: kSurface,
-              borderRadius: BorderRadius.circular(12),
+              color: kBackdrop,
+              borderRadius: BorderRadius.circular(16),
             )
           : null,
       child: InkWell(
@@ -95,7 +95,10 @@ class TimelineEntryRow extends StatelessWidget {
                         color: dotColor,
                         shape: BoxShape.circle,
                         boxShadow: [
-                          BoxShadow(color: kCanvas, spreadRadius: 3),
+                          BoxShadow(
+                            color: isHighlighted ? kBackdrop : kCanvas,
+                            spreadRadius: 3,
+                          ),
                         ],
                       ),
                     ),

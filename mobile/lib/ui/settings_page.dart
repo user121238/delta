@@ -263,7 +263,10 @@ class _SettingsPageState extends State<SettingsPage> {
             child: _loading
                 ? Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
                 : ListView(
-                    padding: const EdgeInsets.only(top: 4, bottom: 36),
+                    padding: EdgeInsets.only(
+                      top: 4,
+                      bottom: 108 + MediaQuery.paddingOf(context).bottom,
+                    ),
                     children: [
                       settingsGroupHeader('档案与智能'),
                       settingsGroupedContainer(

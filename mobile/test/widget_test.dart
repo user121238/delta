@@ -9,7 +9,7 @@ import 'package:delta_mobile/data/media_store.dart';
 import 'package:delta_mobile/models/delta_models.dart';
 import 'package:delta_mobile/ui/search_page.dart';
 import 'package:delta_mobile/ui/settings_page.dart';
-import 'package:delta_mobile/ui/timeline/week_calendar_strip.dart';
+import 'package:delta_mobile/ui/timeline/month_calendar_overlay.dart';
 import 'package:delta_mobile/ui/timeline_page.dart';
 import 'package:delta_mobile/ui/trends_page.dart';
 import 'package:delta_mobile/ui/widgets/shared_widgets.dart';
@@ -195,16 +195,20 @@ void main() {
       ),
     );
 
-    // 0a. Tapping future day in current week (when today is not Sunday) is blocked.
+    // 0a. Tapping future day in bottom-sheet month calendar (when today is not Sunday) is blocked.
     if (todayDt.weekday < 7) {
+      hostSetState(() => monthCalendarOpen = true);
+      await tester.pumpAndSettle();
       final tomorrowDay = '${todayDt.add(const Duration(days: 1)).day}';
       final tomorrowFinder = find.descendant(
-        of: find.byType(WeekCalendarStrip),
+        of: find.byType(MonthCalendarOverlay),
         matching: find.text(tomorrowDay),
       );
       await tester.tap(tomorrowFinder.first);
       await tester.pumpAndSettle();
       expect(selectedDate, today);
+      hostSetState(() => monthCalendarOpen = false);
+      await tester.pumpAndSettle();
     }
 
     // 0b. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
@@ -250,16 +254,16 @@ void main() {
     expect(find.text('饮食详情'), findsNothing);
 
     // 0e. Flinging left on Hero today is blocked (no future swipe).
-    await tester.fling(find.text('空腹体重'), const Offset(-450, 0), 1200);
+    await tester.fling(find.textContaining('剩余热量额度'), const Offset(-450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, today);
 
     // 1a. Fling right on Hero PageView -> previous day with data (yesterday), then earlier.
-    await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
+    await tester.fling(find.textContaining('剩余热量额度'), const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, yesterday);
 
-    await tester.fling(find.text('空腹体重'), const Offset(450, 0), 1200);
+    await tester.fling(find.textContaining('剩余热量额度'), const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, earlier);
 
@@ -291,7 +295,12 @@ void main() {
     expect(find.text('${todayDt.year}年${todayDt.month}月'), findsNWidgets(2));
 
     final prevMonth = DateTime(todayDt.year, todayDt.month - 1);
-    await tester.tap(find.byIcon(Icons.chevron_left_rounded));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(MonthCalendarOverlay),
+        matching: find.byIcon(Icons.chevron_left_rounded),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(calendarMonth, prevMonth);
     expect(find.text('${prevMonth.year}年${prevMonth.month}月'), findsNWidgets(2));

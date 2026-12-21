@@ -24,41 +24,43 @@ void rebuildWidgetTree(BuildContext context) {
   }
 }
 
-Color get kCanvas => _deltaIsDark ? const Color(0xFF16171A) : const Color(0xFFFFFFFF);
-Color get kInk => _deltaIsDark ? const Color(0xFFF3F4F6) : const Color(0xFF111111);
-Color get kOnInk => _deltaIsDark ? const Color(0xFF0E0F12) : const Color(0xFFFFFFFF);
-Color get kSub => _deltaIsDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
-Color get kMuted => _deltaIsDark ? const Color(0xFF6E7480) : const Color(0xFF9CA3AF);
-Color get kHairline => _deltaIsDark ? const Color(0xFF2A2D34) : const Color(0xFFEBECEF);
-Color get kSurface => _deltaIsDark ? const Color(0xFF202227) : const Color(0xFFF7F8FA);
-Color get kBackdrop => _deltaIsDark ? const Color(0xFF0C0D0F) : const Color(0xFFF2F3F5);
+Color get kCanvas => _deltaIsDark ? const Color(0xFF171513) : const Color(0xFFF7F4EF);
+Color get kInk => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFF2C241E);
+Color get kOnInk => _deltaIsDark ? const Color(0xFF171513) : const Color(0xFFFBF9F6);
+Color get kSub => _deltaIsDark ? const Color(0xFFA59A8F) : const Color(0xFF746960);
+Color get kMuted => _deltaIsDark ? const Color(0xFF756B62) : const Color(0xFF9D9287);
+Color get kHairline => _deltaIsDark ? const Color(0xFF2E2924) : const Color(0xFFE2D9CE);
+Color get kSurface => _deltaIsDark ? const Color(0xFF24201C) : const Color(0xFFEAE3D9);
+Color get kBackdrop => _deltaIsDark ? const Color(0xFF0E0D0C) : const Color(0xFFEFEAE2);
 
 // Backwards-compatible aliases
 Color get kPaper => kSurface;
 Color get kBorder => kHairline;
 
-// Semantic accents (tuned for crisp legibility on both light & dark surfaces and white button labels)
-Color get kAmberAccent => _deltaIsDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706);
-Color get kCobaltAccent => _deltaIsDark ? const Color(0xFF3B82F6) : const Color(0xFF2563EB);
-Color get kEmeraldAccent => _deltaIsDark ? const Color(0xFF059669) : const Color(0xFF059669);
-Color get kIndigoAccent => _deltaIsDark ? const Color(0xFF6366F1) : const Color(0xFF4F46E5);
-Color get kDanger => _deltaIsDark ? const Color(0xFFEF4444) : const Color(0xFFDC2626);
+// Semantic accents (warm oatmeal & warm charcoal organic minimalism)
+Color get kAmberAccent => _deltaIsDark ? const Color(0xFFE07B52) : const Color(0xFFC96A42);
+Color get kCobaltAccent => _deltaIsDark ? const Color(0xFF6B96B8) : const Color(0xFF4A6E8A);
+Color get kEmeraldAccent => _deltaIsDark ? const Color(0xFF68A377) : const Color(0xFF4B7A58);
+Color get kIndigoAccent => _deltaIsDark ? const Color(0xFF8E84B8) : const Color(0xFF635A8C);
+Color get kDanger => _deltaIsDark ? const Color(0xFFE06C5A) : const Color(0xFFB84A39);
 
-// Semantic soft badge & chart tokens
-Color get kAmberSoftBg => _deltaIsDark ? const Color(0xFF261F10) : const Color(0xFFFFFBEB);
-Color get kDraftBg => _deltaIsDark ? const Color(0xFF2E2411) : const Color(0xFFFEF3C7);
-Color get kDraftFg => _deltaIsDark ? const Color(0xFFFBBF24) : const Color(0xFF92400E);
-Color get kDraftBorder => _deltaIsDark ? const Color(0xFF5C4315) : const Color(0xFFFDE68A);
-Color get kHighSodiumBg => _deltaIsDark ? const Color(0xFF2E1419) : const Color(0xFFFFF1F2);
-Color get kChartMuted => _deltaIsDark ? const Color(0xFF3E424C) : const Color(0xFFD1D5DB);
-Color get kSelectedSubAccent => _deltaIsDark ? const Color(0xFF60A5FA) : const Color(0xFF38BDF8);
-Color get kSelectedBg => _deltaIsDark ? const Color(0xFF2A3140) : const Color(0xFF111111);
-Color get kOnSelected => _deltaIsDark ? const Color(0xFFF3F4F6) : const Color(0xFFFFFFFF);
-Color get kSelectedBorder => _deltaIsDark ? const Color(0xFF4B5563) : const Color(0xFF111111);
-Color get kSettingsIconBg => _deltaIsDark ? const Color(0xFF232730) : const Color(0xFFF3F4F6);
-Color get kSettingsIconFg => _deltaIsDark ? const Color(0xFFD1D5DB) : const Color(0xFF374151);
-Color get kTooltipBg => _deltaIsDark ? const Color(0xFF242830) : const Color(0xFFF3F4F6);
-Color get kTooltipBorder => _deltaIsDark ? const Color(0xFF383E4A) : const Color(0xFFE5E7EB);
+// Semantic soft badge, floating capsule nav & chart tokens
+Color get kAmberSoftBg => _deltaIsDark ? const Color(0xFF291F19) : const Color(0xFFF5E9E0);
+Color get kDraftBg => _deltaIsDark ? const Color(0xFF30221A) : const Color(0xFFF5E7DC);
+Color get kDraftFg => _deltaIsDark ? const Color(0xFFE8926E) : const Color(0xFF9E4D2B);
+Color get kDraftBorder => _deltaIsDark ? const Color(0xFF573828) : const Color(0xFFE7CCB9);
+Color get kHighSodiumBg => _deltaIsDark ? const Color(0xFF301C19) : const Color(0xFFF6E5E2);
+Color get kChartMuted => _deltaIsDark ? const Color(0xFF453E38) : const Color(0xFFC9BEB2);
+Color get kSelectedSubAccent => _deltaIsDark ? const Color(0xFFC96A42) : const Color(0xFFE07B52);
+Color get kSelectedBg => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFF2C241E);
+Color get kOnSelected => _deltaIsDark ? const Color(0xFF171513) : const Color(0xFFFBF9F6);
+Color get kSelectedBorder => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFF2C241E);
+Color get kSettingsIconBg => _deltaIsDark ? const Color(0xFF24201C) : const Color(0xFFEAE3D9);
+Color get kSettingsIconFg => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFF2C241E);
+Color get kTooltipBg => _deltaIsDark ? const Color(0xFF24201C) : const Color(0xFFEAE3D9);
+Color get kTooltipBorder => _deltaIsDark ? const Color(0xFF2E2924) : const Color(0xFFE2D9CE);
+Color get kNavBg => _deltaIsDark ? const Color(0xFF2A2521) : const Color(0xFF2C241E);
+Color get kNavFg => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFFFBF9F6);
 
 // App-wide typography routing:
 // 1. JetBrainsMonoDigits maps only U+0030-0039 -> metrics, timestamps, calendars, charts.

@@ -54,13 +54,27 @@ class MonthCalendarOverlay extends StatelessWidget {
         activeRollup.entryCount > 0;
 
     final atMinMonth = currentMonthIndex <= 0;
-    return Container(
-      decoration: BoxDecoration(color: kCanvas),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: BoxDecoration(color: kCanvas),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: kHairline,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
             child: Row(
               children: [
                 InkWell(
@@ -398,6 +412,7 @@ class MonthCalendarOverlay extends StatelessWidget {
           ),
         ],
       ),
+    ),
     );
   }
 

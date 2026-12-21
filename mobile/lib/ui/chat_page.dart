@@ -659,7 +659,14 @@ class _ChatPageState extends State<ChatPage> {
         ),
 
         Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            10,
+            16,
+            MediaQuery.viewInsetsOf(context).bottom > 0
+                ? 12
+                : 96 + MediaQuery.paddingOf(context).bottom,
+          ),
           decoration: BoxDecoration(
             color: kCanvas,
             border: Border(top: BorderSide(color: kHairline)),

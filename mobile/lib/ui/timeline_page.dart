@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../data/app_db.dart';
 import '../data/daily_poems.dart';
 import '../data/media_store.dart';
+import '../data/solar_terms.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
 import 'entry_detail_page.dart';
@@ -12,7 +13,6 @@ import 'timeline/record_composer_sheet.dart';
 import 'timeline/timeline_entry_row.dart';
 import 'timeline/timeline_models.dart';
 import 'timeline/weather_sheet.dart';
-import 'timeline/week_calendar_strip.dart';
 import 'widgets/shared_widgets.dart';
 
 class TimelinePage extends StatefulWidget {
@@ -78,10 +78,8 @@ class TimelinePage extends StatefulWidget {
 class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderStateMixin {
   static const List<String> _kindOrder = ['all', 'meal', 'workout', 'weight', 'note'];
   static const List<String> _kindLabels = ['全部', '饮食', '运动', '体重', '随记'];
-  static final DateTime _utcEpochMonday = DateTime.utc(2020, 1, 6);
 
   final Map<String, GlobalKey> _cardKeys = {};
-  late final PageController _weekPageCtrl;
   late final PageController _dayPageCtrl;
   late PageController _monthPageCtrl;
   late final TabController _filterTabCtrl;
@@ -92,26 +90,14 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   final Set<String> _pinnedEmptyDates = {};
   Map<String, List<String>> _localBodyTags = {};
 
-  bool _syncingWeekPage = false;
   bool _syncingDayPage = false;
   bool _syncingMonthPage = false;
-  int _weekSyncToken = 0;
   int _daySyncToken = 0;
   int _monthSyncToken = 0;
 
   bool _busy = false;
   String? _progressText;
-
-  int _weekIndexForDate(String dateKey) {
-    final anchor = DateTime.tryParse(dateKey) ?? DateTime.now();
-    final utc = DateTime.utc(anchor.year, anchor.month, anchor.day);
-    final monday = utc.subtract(Duration(days: utc.weekday - 1));
-    final diff = monday.difference(_utcEpochMonday).inDays ~/ 7;
-    return diff < 0 ? 0 : diff;
-  }
-
-  DateTime _mondayForWeekIndex(int weekIndex) =>
-      _utcEpochMonday.add(Duration(days: weekIndex * 7));
+  bool _poemBannerExpanded = true;
 
   int _dayPageIndexForDate(String dateKey) {
     if (_navigableDates.isEmpty) return 0;
@@ -191,7 +177,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     _rebuildRollupCache();
     final activeDate =
         widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
-    _weekPageCtrl = PageController(initialPage: _weekIndexForDate(activeDate));
     _dayPageCtrl = PageController(initialPage: _dayPageIndexForDate(activeDate));
     _monthPageCtrl = PageController(
       initialPage: _monthIndex(widget.calendarMonth.year, widget.calendarMonth.month),
@@ -242,20 +227,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       });
     }
     if (widget.selectedDate != oldWidget.selectedDate && widget.selectedDate != 'all') {
-      final targetWeek = _weekIndexForDate(widget.selectedDate);
-      if (_weekPageCtrl.hasClients && (_weekPageCtrl.page?.round() ?? targetWeek) != targetWeek) {
-        final token = ++_weekSyncToken;
-        _syncingWeekPage = true;
-        _weekPageCtrl
-            .animateToPage(
-              targetWeek,
-              duration: const Duration(milliseconds: 280),
-              curve: Curves.easeOutCubic,
-            )
-            .whenComplete(() {
-          if (token == _weekSyncToken) _syncingWeekPage = false;
-        });
-      }
       final targetDay = _dayPageIndexForDate(widget.selectedDate);
       if (_dayPageCtrl.hasClients && (_dayPageCtrl.page?.round() ?? targetDay) != targetDay) {
         final token = ++_daySyncToken;
@@ -322,7 +293,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   @override
   void dispose() {
-    _weekPageCtrl.dispose();
     _dayPageCtrl.dispose();
     _monthPageCtrl.dispose();
     _filterTabCtrl
@@ -562,29 +532,14 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     }
   }
 
-  void _onWeekPageChanged(int pageIdx, String activeDateKey, String today) {
-    if (_syncingWeekPage) return;
-    final anchor = DateTime.tryParse(activeDateKey) ?? DateTime.now();
-    final todayParsed = DateTime.tryParse(today) ?? DateTime.now();
-    final todayUtc = DateTime.utc(todayParsed.year, todayParsed.month, todayParsed.day);
-    final monday = _mondayForWeekIndex(pageIdx);
-    final anchorIdx = (anchor.weekday - 1).clamp(0, 6);
-    String? pickDate;
-    final preferredDt = monday.add(Duration(days: anchorIdx));
-    if (!preferredDt.isAfter(todayUtc)) {
-      pickDate = fmtIsoDate(preferredDt);
-    } else {
-      for (var d = 6; d >= 0; d--) {
-        final candidateDt = monday.add(Duration(days: d));
-        if (!candidateDt.isAfter(todayUtc)) {
-          pickDate = fmtIsoDate(candidateDt);
-          break;
-        }
-      }
-    }
-    if (pickDate != null && pickDate != widget.selectedDate) {
-      widget.onSelectDate(pickDate);
-    }
+  void _stepSelectedDate(int deltaDays) {
+    final today = localTodayIso();
+    final baseStr = widget.selectedDate == 'all' ? today : widget.selectedDate;
+    final base = DateTime.tryParse(baseStr) ?? DateTime.now();
+    final target = DateTime(base.year, base.month, base.day + deltaDays);
+    final targetKey = fmtIsoDate(target);
+    if (targetKey.compareTo(today) > 0) return;
+    widget.onSelectDate(targetKey);
   }
 
   @override
@@ -603,149 +558,318 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     final activeDateKey = widget.selectedDate == 'all' ? today : widget.selectedDate;
     final activeRollup = _rollups[activeDateKey] ?? const DayRollup();
     final headerMonthText = '${widget.calendarMonth.year}年${widget.calendarMonth.month}月';
+    final activeWeather = widget.dailyWeather[activeDateKey];
+    final activeSolarTerm = getSolarTermForIsoDate(activeDateKey);
+    final activePoem = widget.dailyPoemEnabled
+        ? pickDailyPoem(activeDateKey, weatherCondition: activeWeather?.condition)
+        : null;
+    final dateHeading = widget.selectedDate == 'all'
+        ? '全部历史日期'
+        : formatDayHeading(activeDateKey);
 
-    return Column(
+    return Stack(
       children: [
-        Container(
+        Column(
+          children: [
+            Container(
           color: kCanvas,
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 8),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const DeltaLogoBadge(size: 24),
-              const SizedBox(width: 8),
-              Text(
-                'Delta',
-                style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.3,
-                  color: kInk,
-                ),
+              // Title row: Brand + Month pill + circular action buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Delta · 轻迹',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                              color: kInk,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        InkWell(
+                          onTap: () => widget.onToggleMonthCalendar(null),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: kSurface,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  headerMonthText,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: kInk,
+                                    fontFeatures: kTabularFigures,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                AnimatedRotation(
+                                  turns: widget.monthCalendarOpen ? 0.5 : 0.0,
+                                  duration: const Duration(milliseconds: 200),
+                                  child: Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: kSub,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  if (widget.dailyPoemEnabled) ...[
+                    InkWell(
+                      onTap: () => setState(() => _poemBannerExpanded = !_poemBannerExpanded),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: kSurface,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          _poemBannerExpanded
+                              ? Icons.menu_book_rounded
+                              : Icons.menu_book_outlined,
+                          size: 18,
+                          color: kInk,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (widget.onOpenSearch != null)
+                    InkWell(
+                      onTap: widget.onOpenSearch,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: kSurface,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(Icons.search_rounded, size: 20, color: kInk),
+                      ),
+                    ),
+                ],
               ),
-              const SizedBox(width: 5),
-              Text(
-                '轻迹',
-                style: TextStyle(fontSize: 13, color: kMuted),
-              ),
-              Expanded(
-                child: Center(
-                  child: InkWell(
-                    onTap: () => widget.onToggleMonthCalendar(null),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              const SizedBox(height: 5),
+              // Subtitle row: Date · weather (clickable) · solar term + right quick "今天"/pending pill
+              Row(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          if (widget.selectedDate != 'all')
+                            InkWell(
+                              onTap: () => _stepSelectedDate(-1),
+                              borderRadius: BorderRadius.circular(6),
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 4, top: 2, bottom: 2),
+                                child: Icon(Icons.chevron_left_rounded, size: 17, color: kSub),
+                              ),
+                            ),
+                          GestureDetector(
+                            onTap: () => widget.onToggleMonthCalendar(null),
+                            behavior: HitTestBehavior.opaque,
+                            child: Text(
+                              dateHeading,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: kSub,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          ),
+                          if (widget.selectedDate != 'all')
+                            InkWell(
+                              onTap: activeDateKey.compareTo(today) >= 0
+                                  ? null
+                                  : () => _stepSelectedDate(1),
+                              borderRadius: BorderRadius.circular(6),
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 4, top: 2, bottom: 2),
+                                child: Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 17,
+                                  color: activeDateKey.compareTo(today) >= 0
+                                      ? kHairline
+                                      : kSub,
+                                ),
+                              ),
+                            ),
+                          if (activeWeather != null) ...[
+                            Text(' · ', style: TextStyle(fontSize: 12.5, color: kMuted)),
+                            GestureDetector(
+                              onTap: () => _handleTapWeather(activeDateKey),
+                              behavior: HitTestBehavior.opaque,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    weatherIconFor(activeWeather.condition, activeWeather.label),
+                                    size: 13,
+                                    color: kSub,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    activeWeather.displayText,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: kSub,
+                                      fontFeatures: kTabularFigures,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (activeSolarTerm != null) ...[
+                            Text(' · ', style: TextStyle(fontSize: 12.5, color: kMuted)),
+                            Text(
+                              activeSolarTerm.name,
+                              style: TextStyle(fontSize: 12.5, color: kAmberAccent),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (widget.selectedDate != today) ...[
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: () => widget.onSelectDate(today),
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: kSurface,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '回到今天',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: kInk,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ] else if (widget.pendingAiCount > 0) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: kAmberSoftBg,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
-                            headerMonthText,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: kInk,
-                              fontFeatures: kTabularFigures,
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: kAmberAccent,
+                              shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 3),
-                          AnimatedRotation(
-                            turns: widget.monthCalendarOpen ? 0.5 : 0.0,
-                            duration: const Duration(milliseconds: 200),
-                            child: Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 16,
-                              color: kMuted,
+                          const SizedBox(width: 4),
+                          Text(
+                            '${widget.pendingAiCount} 待解析',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: kAmberAccent,
+                              fontFeatures: kTabularFigures,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
+                  ],
+                ],
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (widget.selectedDate != today)
-                    InkWell(
-                      onTap: () => widget.onSelectDate(today),
-                      borderRadius: BorderRadius.circular(999),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: kSurface,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: kHairline),
-                        ),
-                        child: Text(
-                          '今天',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: kInk,
-                          ),
-                        ),
-                      ),
-                    )
-                  else if (widget.pendingAiCount > 0)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
+              // Daily poem lightweight single-line pill banner
+              if (activePoem != null && _poemBannerExpanded) ...[
+                const SizedBox(height: 10),
+                InkWell(
+                  onTap: () => _copyPoem(activePoem),
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: kBackdrop,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Row(
                       children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: kAmberAccent,
-                            shape: BoxShape.circle,
+                        Expanded(
+                          child: Text(
+                            '「${activePoem.text}」',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: kProseFontFamily,
+                              fontFamilyFallback: kProseFontFallback,
+                              fontSize: 12.5,
+                              color: kSub,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 4),
+                        const SizedBox(width: 8),
                         Text(
-                          '${widget.pendingAiCount}',
+                          activePoem.author,
                           style: TextStyle(
+                            fontFamily: kProseFontFamily,
+                            fontFamilyFallback: kProseFontFallback,
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: kAmberAccent,
-                            fontFeatures: kTabularFigures,
+                            color: kMuted,
                           ),
                         ),
                       ],
                     ),
-                  if (widget.onOpenSearch != null) ...[
-                    const SizedBox(width: 4),
-                    IconButton(
-                      onPressed: widget.onOpenSearch,
-                      tooltip: '搜索记录',
-                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                      padding: EdgeInsets.zero,
-                      icon: Icon(Icons.search_rounded, size: 21, color: kInk),
-                    ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         Expanded(
-          child: Stack(
-            children: [
-              NestedScrollView(
+          child: NestedScrollView(
           headerSliverBuilder: (hdrCtx, innerBoxIsScrolled) => [
             SliverToBoxAdapter(
               child: Column(
                 children: [
-                  WeekCalendarStrip(
-                    controller: _weekPageCtrl,
-                    itemCount: _weekIndexForDate(today) + 1,
-                    rollups: _rollups,
-                    selectedDate: widget.selectedDate,
-                    activeDateKey: activeDateKey,
-                    today: today,
-                    mondayForWeekIndex: _mondayForWeekIndex,
-                    onPageChanged: (idx) => _onWeekPageChanged(idx, activeDateKey, today),
-                    onSelectDate: widget.onSelectDate,
-                  ),
+                  const SizedBox(height: 4),
                   SizedBox(
-                    height: 260,
+                    height: 256,
                     child: PageView.builder(
                       controller: _dayPageCtrl,
                       itemCount: _navigableDates.length,
@@ -919,28 +1043,31 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             ],
           ),
         ),
+        ),
+        ],
+        ),
         if (widget.monthCalendarOpen)
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => widget.onToggleMonthCalendar(false),
-              child: Container(color: Colors.black.withValues(alpha: 0.22)),
+              child: Container(color: Colors.black.withValues(alpha: 0.24)),
             ),
           ),
         if (widget.monthCalendarOpen)
           Positioned(
-            top: 0,
+            bottom: 0,
             left: 0,
             right: 0,
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+                maxHeight: MediaQuery.sizeOf(context).height * 0.80,
               ),
               child: Material(
                 color: kCanvas,
-                elevation: 10,
-                shadowColor: const Color(0x24000000),
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
+                elevation: 16,
+                shadowColor: const Color(0x38000000),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                 clipBehavior: Clip.antiAlias,
                 child: SingleChildScrollView(
                   child: MonthCalendarOverlay(
@@ -973,9 +1100,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             ),
           ),
       ],
-    ),
-        ),
-      ],
     );
   }
 
@@ -989,24 +1113,18 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             handle: NestedScrollView.sliverOverlapAbsorberHandleFor(tabCtx),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              108 + MediaQuery.paddingOf(context).bottom,
+            ),
             sliver: SliverToBoxAdapter(
               child: entries.isEmpty
                   ? _buildEmptyTimeline()
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        widget.selectedDate == 'all'
-                            ? _buildGroupedAllDaysStream(entries, kind)
-                            : _buildDayStream(entries, kind),
-                        if (widget.dailyPoemEnabled)
-                          _buildPoemColophon(
-                            widget.selectedDate == 'all'
-                                ? localTodayIso()
-                                : widget.selectedDate,
-                          ),
-                      ],
-                    ),
+                  : widget.selectedDate == 'all'
+                      ? _buildGroupedAllDaysStream(entries, kind)
+                      : _buildDayStream(entries, kind),
             ),
           ),
         ],
@@ -1014,99 +1132,20 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     );
   }
 
-  Widget _buildPoemColophon(String dateKey) {
-    final weather = widget.dailyWeather[dateKey];
-    final poem = pickDailyPoem(dateKey, weatherCondition: weather?.condition);
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 32, 12, 12),
-      child: GestureDetector(
-        onTap: () => _copyPoem(poem),
-        onLongPress: () => _copyPoem(poem),
-        behavior: HitTestBehavior.opaque,
-        child: Column(
-          children: [
-            Container(width: 24, height: 1, color: kHairline),
-            const SizedBox(height: 14),
-            Text(
-              poem.text,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.6,
-                letterSpacing: 0.8,
-                color: kSub,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '— ${poem.author}',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 11.5,
-                letterSpacing: 0.4,
-                color: kMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildEmptyTimeline() {
-    final dateKey = widget.selectedDate == 'all' ? localTodayIso() : widget.selectedDate;
-    final poem = widget.dailyPoemEnabled
-        ? pickDailyPoem(dateKey, weatherCondition: widget.dailyWeather[dateKey]?.condition)
-        : null;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 42),
       child: Column(
         children: [
-          if (poem != null) ...[
-            GestureDetector(
-              onTap: () => _copyPoem(poem),
-              onLongPress: () => _copyPoem(poem),
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Column(
-                  children: [
-                    Text(
-                      poem.text,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        height: 1.6,
-                        letterSpacing: 0.8,
-                        color: kSub,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '— ${poem.author}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 11.5, color: kMuted),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '点击底部 + 记一笔',
-              style: TextStyle(fontSize: 12.5, color: kMuted.withValues(alpha: 0.85)),
-            ),
-          ] else ...[
-            Text(
-              '当日暂无此类记录',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: kSub),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '点击底部「+ 记一笔」快速录入或让 AI 拆解',
-              style: TextStyle(fontSize: 13, color: kMuted),
-            ),
-          ],
+          Text(
+            '当日暂无此类记录',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: kSub),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '点击底部「+ 记一笔」快速录入或让 AI 拆解',
+            style: TextStyle(fontSize: 13, color: kMuted),
+          ),
           if (widget.selectedDate != 'all' && widget.entries.isNotEmpty) ...[
             const SizedBox(height: 14),
             OutlinedButton(
@@ -1218,43 +1257,65 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   });
 
   @override
-  double get minExtent => 46;
+  double get minExtent => 50;
 
   @override
-  double get maxExtent => 46;
+  double get maxExtent => 50;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     return Container(
-      height: 46,
-      padding: const EdgeInsets.only(left: 10, right: 20),
+      height: 50,
+      padding: const EdgeInsets.fromLTRB(16, 8, 20, 8),
       decoration: BoxDecoration(
         color: kCanvas,
-        border: Border(bottom: BorderSide(color: kHairline)),
+        border: Border(bottom: BorderSide(color: kHairline.withValues(alpha: 0.7))),
       ),
       child: Row(
         children: [
           Expanded(
-            child: TabBar(
-              controller: controller,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              indicatorColor: kInk,
-              indicatorWeight: 2,
-              indicatorSize: TabBarIndicatorSize.label,
-              dividerColor: Colors.transparent,
-              overlayColor: WidgetStateProperty.all(Colors.transparent),
-              labelColor: kInk,
-              unselectedLabelColor: kMuted,
-              labelPadding: const EdgeInsets.symmetric(horizontal: 10),
-              labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-              unselectedLabelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-              onTap: onTapTab,
-              tabs: [
-                for (final label in labels) Tab(height: 44, text: label),
-              ],
+            child: AnimatedBuilder(
+              animation: controller,
+              builder: (_, _) => SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (var i = 0; i < labels.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () {
+                          controller.animateTo(i);
+                          onTapTab(i);
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 160),
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: controller.index == i ? kInk : kBackdrop,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            labels[i],
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.1,
+                              fontWeight: controller.index == i
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: controller.index == i ? kOnInk : kSub,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
           ),
+          const SizedBox(width: 10),
           Text(
             '$count 条',
             style: TextStyle(

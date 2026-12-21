@@ -129,7 +129,7 @@ class _TrendsPageState extends State<TrendsPage> {
         ),
         Expanded(
           child: ListView(
-            padding: const EdgeInsets.only(bottom: 40),
+            padding: EdgeInsets.only(bottom: 108 + MediaQuery.paddingOf(context).bottom),
             children: [
         // 1. 今日能量账本
         Container(
