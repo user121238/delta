@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:delta_mobile/data/china_regions.dart';
 import 'package:delta_mobile/data/daily_poems.dart';
 import 'package:delta_mobile/models/delta_models.dart';
 import 'package:delta_mobile/services/weather_service.dart';
@@ -107,5 +109,69 @@ void main() {
     expect(w.label, '阴');
     expect(w.condition, WeatherConditions.cold); // tempMin 11 <= 13
     expect(w.displayText, '12° 阴');
+  });
+
+  test('WeatherService prefers Nominatim for Chinese districts and deduplicates results',
+      () async {
+    final mockClient = MockClient((req) async {
+      if (req.url.host == 'nominatim.openstreetmap.org') {
+        return http.Response.bytes(
+          utf8.encode(jsonEncode([
+            {
+              'name': '白云区',
+              'display_name': '白云区, 广州市, 广东省, 中国',
+              'lat': '23.1606324',
+              'lon': '113.2678950',
+            },
+            {
+              'name': '白云区',
+              'display_name': '白云区, 贵阳市, 贵州省, 中国',
+              'lat': '26.7383299',
+              'lon': '106.6756083',
+            },
+            {
+              'name': '白云区',
+              'display_name': '白云区, 贵阳市, 贵州省, 中国',
+              'lat': '26.6817444',
+              'lon': '106.6192162',
+            },
+          ])),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      fail('Should not fall back when Nominatim returns results');
+    });
+
+    final cities = await WeatherService.searchCities('白云', client: mockClient);
+    expect(cities.length, 2);
+    expect(cities[0].name, '白云区');
+    expect(cities[0].subtitle, '广州市 · 广东省');
+    expect(cities[0].latitude, closeTo(23.1606, 0.001));
+    expect(cities[1].name, '白云区');
+    expect(cities[1].subtitle, '贵阳市 · 贵州省');
+  });
+
+  test('offline china_regions.json loads all 34 provinces and matches 白云/广州白云区 instantly',
+      () {
+    final raw = File('assets/data/china_regions.json').readAsStringSync();
+    final provinces = ChinaRegions.parseJson(raw);
+    expect(provinces.length, 34);
+
+    final gd = provinces.firstWhere((p) => p.name == '广东省');
+    final gz = gd.cities.firstWhere((c) => c.name == '广州市');
+    final baiyun = gz.districts.firstWhere((d) => d.name == '白云区');
+    expect(baiyun.latitude, closeTo(23.1643, 0.01));
+    expect(baiyun.longitude, closeTo(113.2794, 0.01));
+
+    // Confirm no bogus zero coordinates exist anywhere in the bundled dataset.
+    for (final p in provinces) {
+      for (final c in p.cities) {
+        for (final d in c.districts) {
+          expect(d.latitude, inInclusiveRange(15.0, 55.0));
+          expect(d.longitude, inInclusiveRange(70.0, 140.0));
+        }
+      }
+    }
   });
 }

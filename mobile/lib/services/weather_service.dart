@@ -42,15 +42,88 @@ class WeatherService {
   }) async {
     final clean = query.trim();
     if (clean.isEmpty) return const [];
+    final httpClient = client ?? _defaultClient;
+
+    // Prefer OpenStreetMap Nominatim for accurate Chinese district/county lookup
+    // (e.g. searching "白云" resolves "白云区 · 广州市 · 广东省", which GeoNames misses).
+    try {
+      final osmResults = await _searchCitiesNominatim(clean, httpClient);
+      if (osmResults.isNotEmpty) return osmResults;
+    } catch (_) {
+      // Fall back to Open-Meteo geocoding if Nominatim is unreachable or rate-limited.
+    }
+
+    return _searchCitiesOpenMeteo(clean, httpClient);
+  }
+
+  static Future<List<WeatherCityOption>> _searchCitiesNominatim(
+    String query,
+    http.Client client,
+  ) async {
+    final uri = Uri.https('nominatim.openstreetmap.org', '/search', {
+      'q': query,
+      'format': 'jsonv2',
+      'addressdetails': '1',
+      'accept-language': 'zh-CN',
+      'limit': '10',
+    });
+    final resp = await client.get(
+      uri,
+      headers: const {
+        'User-Agent': 'DeltaLightTrack/1.2 (local-first weather city search)',
+      },
+    ).timeout(const Duration(seconds: 8));
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw Exception('城市搜索失败 (${resp.statusCode})');
+    }
+    final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+    if (decoded is! List) return const [];
+
+    final out = <WeatherCityOption>[];
+    final seen = <String>{};
+    for (final item in decoded) {
+      if (item is! Map) continue;
+      final name = (item['name'] ?? '').toString().trim();
+      final lat = double.tryParse((item['lat'] ?? '').toString());
+      final lon = double.tryParse((item['lon'] ?? '').toString());
+      if (name.isEmpty || lat == null || lon == null) continue;
+
+      final displayName = (item['display_name'] ?? '').toString();
+      final parts = <String>[];
+      for (final rawSeg in displayName.split(',')) {
+        final seg = rawSeg.trim();
+        if (seg.isEmpty || seg == name || seg == '中国') continue;
+        if (RegExp(r'^\d+$').hasMatch(seg)) continue;
+        if (!parts.contains(seg)) {
+          parts.add(seg);
+        }
+        if (parts.length >= 3) break;
+      }
+      final subtitle = parts.join(' · ');
+      final dedupeKey = '$name|$subtitle';
+      if (!seen.add(dedupeKey)) continue;
+
+      out.add(WeatherCityOption(
+        name: name,
+        subtitle: subtitle,
+        latitude: lat,
+        longitude: lon,
+      ));
+    }
+    return out;
+  }
+
+  static Future<List<WeatherCityOption>> _searchCitiesOpenMeteo(
+    String query,
+    http.Client client,
+  ) async {
     final uri = Uri.https('geocoding-api.open-meteo.com', '/v1/search', {
-      'name': clean,
-      'count': '6',
+      'name': query,
+      'count': '10',
       'language': 'zh',
       'format': 'json',
     });
-    final resp = await (client ?? _defaultClient)
-        .get(uri)
-        .timeout(const Duration(seconds: 8));
+    final resp = await client.get(uri).timeout(const Duration(seconds: 8));
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
       throw Exception('城市搜索失败 (${resp.statusCode})');
     }
@@ -59,21 +132,28 @@ class WeatherService {
     final rawResults = decoded['results'];
     if (rawResults is! List) return const [];
     final out = <WeatherCityOption>[];
+    final seen = <String>{};
     for (final item in rawResults) {
       if (item is! Map) continue;
       final name = (item['name'] ?? '').toString().trim();
       final lat = (item['latitude'] as num?)?.toDouble();
       final lon = (item['longitude'] as num?)?.toDouble();
       if (name.isEmpty || lat == null || lon == null) continue;
+      final admin2 = (item['admin2'] ?? '').toString().trim();
       final admin1 = (item['admin1'] ?? '').toString().trim();
       final country = (item['country'] ?? '').toString().trim();
-      final parts = [
-        if (admin1.isNotEmpty && admin1 != name) admin1,
-        if (country.isNotEmpty && country != '中国') country,
-      ];
+      final parts = <String>[];
+      for (final seg in [admin2, admin1, if (country != '中国') country]) {
+        if (seg.isNotEmpty && seg != name && !parts.contains(seg)) {
+          parts.add(seg);
+        }
+      }
+      final subtitle = parts.join(' · ');
+      final dedupeKey = '$name|$subtitle';
+      if (!seen.add(dedupeKey)) continue;
       out.add(WeatherCityOption(
         name: name,
-        subtitle: parts.join(' · '),
+        subtitle: subtitle,
         latitude: lat,
         longitude: lon,
       ));
