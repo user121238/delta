@@ -504,6 +504,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         .where((e) => e.status == EntryStatuses.draft)
         .map((e) => e.id)
         .toList();
+    final hasAnyWeight = _weightSnapshotForDate(widget.selectedDate).$1 != null;
 
     return Column(
       children: [
@@ -605,11 +606,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               child: Column(
                 children: [
                   SizedBox(
-                    height: () {
-                      final ts = MediaQuery.textScalerOf(context).scale(10) / 10.0;
-                      final extra = ts > 1.0 ? (ts - 1.0) * 155.0 : 0.0;
-                      return 236.0 + extra;
-                    }(),
+                    height: HeroBand.preferredHeight(context, hasWeight: hasAnyWeight),
                     child: PageView.builder(
                       controller: _dayPageCtrl,
                       itemCount: _navigableDates.length,

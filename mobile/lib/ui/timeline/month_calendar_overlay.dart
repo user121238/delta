@@ -386,9 +386,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
                                           fontFeatures: kTabularFigures,
-                                          color: activeRollup.weightDelta! <= 0
-                                              ? kEmeraldAccent
-                                              : kMuted,
+                                          color: weightDeltaColor(activeRollup.weightDelta!),
                                         ),
                                       ),
                                     ],

@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '1.1.0';
-const String kAppBuildNumber = '5';
+const String kAppVersion = '1.2.0';
+const String kAppBuildNumber = '6';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,31 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '1.2.0',
+    date: '2026-12-22',
+    summary: '暖燕麦有机视觉重构、AI 重算纠错优先修复、全局字号与体重单位切换、底部弹窗统一与设置重排。',
+    sections: [
+      ChangelogSection(
+        title: '新功能与体验',
+        items: [
+          '暖燕麦有机 UI 与底部弹窗日历：全面升级配色与留白节奏；保留传统底栏与居中圆形「+」记一笔入口；月历改为原生 Modal BottomSheet，精简顶部栏并移除「查看全部历史日期」。',
+          '全局字号大小与体重单位（斤/kg）：设置页新增「字体大小」（支持实时预览、滑杆与 5 档预设）和「体重单位」切换（底层与备份保持统一换算，UI 与滚轮选择器自动适配）。',
+          '运动折算额度升级为 0–100% 选择器：替代原有三档分段开关，支持 5% 步进滚轮与键盘任意整数输入。',
+          '首页卡片与趋势页精修：Hero 卡片重构为日期/天气右上角对齐、剩余热量与百分比圆环分置两端、活动轨迹与体重独立行（体重上升红/下降绿）；剩余热量明细、百分比含义与趋势解释统一收进轻点 Tooltip；每日一诗移至时间线底部。',
+          '统一滚轮选择器弹窗样式：全部数值/小数滚轮弹窗统一为暖燕麦 BottomSheet 样式（拖拽条、左侧标题、键盘切换与底部等宽取消/确定按钮），共用单条高亮背景。',
+        ],
+      ),
+      ChangelogSection(
+        title: '修复与清理',
+        items: [
+          '修复 AI 重算忽略手动纠错的问题：重算时优先携带编辑后实时快照与变更清单，支持「附带原图 / 只按文字重算」切换，避免退回旧的错误识别结果。',
+          '设置页分组重排与文案去工程化：精简开发术语与冗长提示，按「个人与记录 / 显示与氛围 / AI 与数据 / 关于」重新归类。',
+          '移除废弃周历组件与冗余颜色常量，补充偏好、换算、小屏大字号 Hero 与 AI 重算单元测试。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '1.1.0',
     date: '2026-12-21',

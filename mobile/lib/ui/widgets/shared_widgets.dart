@@ -36,6 +36,47 @@ String formatWeight(double jin, {int decimals = 1, bool space = true}) =>
 String formatWeightDeltaNum(double deltaJin, {int decimals = 1}) =>
     jinToDisplayWeight(deltaJin).abs().toStringAsFixed(decimals);
 
+Color weightDeltaColor(double delta) =>
+    delta < 0 ? kEmeraldAccent : (delta > 0 ? kDanger : kMuted);
+
+class DeltaPrefsScope extends InheritedWidget {
+  final bool isDark;
+  final String weightUnit;
+  final double fontScale;
+
+  const DeltaPrefsScope({
+    super.key,
+    required this.isDark,
+    required this.weightUnit,
+    required this.fontScale,
+    required super.child,
+  });
+
+  static DeltaPrefsScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<DeltaPrefsScope>();
+
+  @override
+  bool updateShouldNotify(DeltaPrefsScope oldWidget) =>
+      oldWidget.isDark != isDark ||
+      oldWidget.weightUnit != weightUnit ||
+      oldWidget.fontScale != fontScale;
+}
+
+Widget deltaTapTooltip({
+  required String message,
+  required Widget child,
+  double? verticalOffset,
+}) {
+  return Tooltip(
+    triggerMode: TooltipTriggerMode.tap,
+    showDuration: const Duration(seconds: 4),
+    preferBelow: true,
+    verticalOffset: verticalOffset,
+    message: message,
+    child: child,
+  );
+}
+
 void rebuildWidgetTree(BuildContext context) {
   void visit(Element el) {
     el.markNeedsBuild();
@@ -81,8 +122,6 @@ Color get kSettingsIconBg => _deltaIsDark ? const Color(0xFF24201C) : const Colo
 Color get kSettingsIconFg => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFF2C241E);
 Color get kTooltipBg => _deltaIsDark ? const Color(0xFF24201C) : const Color(0xFFEAE3D9);
 Color get kTooltipBorder => _deltaIsDark ? const Color(0xFF2E2924) : const Color(0xFFE2D9CE);
-Color get kNavBg => _deltaIsDark ? const Color(0xFF2A2521) : const Color(0xFF2C241E);
-Color get kNavFg => _deltaIsDark ? const Color(0xFFF3ECE4) : const Color(0xFFFBF9F6);
 
 // App-wide typography routing:
 // 1. JetBrainsMonoDigits maps only U+0030-0039 -> metrics, timestamps, calendars, charts.
@@ -617,8 +656,13 @@ Future<int?> showIosIntWheelPicker(
   required String unit,
   bool initialKeyboardMode = false,
 }) {
-  return showCupertinoModalPopup<int>(
+  return showModalBottomSheet<int>(
     context: context,
+    isScrollControlled: true,
+    backgroundColor: kCanvas,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
     builder: (ctx) => _IosIntWheelSheet(
       title: title,
       initialValue: initialValue,
@@ -641,8 +685,13 @@ Future<double?> showIosDecimalWheelPicker(
   List<int> decimals = const [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
   bool initialKeyboardMode = false,
 }) {
-  return showCupertinoModalPopup<double>(
+  return showModalBottomSheet<double>(
     context: context,
+    isScrollControlled: true,
+    backgroundColor: kCanvas,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
     builder: (ctx) => _IosDecimalWheelSheet(
       title: title,
       initialValue: initialValue,
@@ -770,28 +819,43 @@ class _IosIntWheelSheetState extends State<_IosIntWheelSheet> {
               decimal: false,
               onSubmitted: _confirm,
             )
-          : CupertinoPicker(
-              scrollController: _ctrl,
-              itemExtent: 40,
-              useMagnifier: true,
-              magnification: 1.08,
-              squeeze: 1.15,
-              onSelectedItemChanged: (idx) => setState(() => _selectedIdx = idx),
+          : Stack(
+              alignment: Alignment.center,
               children: [
-                for (final v in _values)
-                  Center(
-                    child: Text(
-                      '$v ${widget.unit}',
-                      style: TextStyle(
-                        fontFamily: kAppFontFamily,
-                        fontFamilyFallback: kAppFontFallback,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w500,
-                        color: kInk,
-                        fontFeatures: kTabularFigures,
-                      ),
+                IgnorePointer(
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: kSurface,
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
+                ),
+                CupertinoPicker(
+                  scrollController: _ctrl,
+                  itemExtent: 40,
+                  useMagnifier: true,
+                  magnification: 1.06,
+                  squeeze: 1.15,
+                  selectionOverlay: const SizedBox.shrink(),
+                  onSelectedItemChanged: (idx) => setState(() => _selectedIdx = idx),
+                  children: [
+                    for (final v in _values)
+                      Center(
+                        child: Text(
+                          '$v ${widget.unit}',
+                          style: TextStyle(
+                            fontFamily: kAppFontFamily,
+                            fontFamilyFallback: kAppFontFallback,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w500,
+                            color: kInk,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ],
             ),
     );
@@ -936,83 +1000,99 @@ class _IosDecimalWheelSheetState extends State<_IosDecimalWheelSheet> {
               decimal: true,
               onSubmitted: _confirm,
             )
-          : Row(
+          : Stack(
+              alignment: Alignment.center,
               children: [
-                const SizedBox(width: 24),
-                Expanded(
-                  flex: 2,
-                  child: CupertinoPicker.builder(
-                    scrollController: _wholeCtrl,
-                    itemExtent: 40,
-                    useMagnifier: true,
-                    magnification: 1.08,
-                    squeeze: 1.15,
-                    childCount: wholeCount,
-                    onSelectedItemChanged: (idx) => setState(() => _wholeIdx = idx),
-                    itemBuilder: (_, idx) => Center(
-                      child: Text(
-                        '${widget.minWhole + idx}',
-                        style: TextStyle(
-                          fontFamily: kAppFontFamily,
-                          fontFamilyFallback: kAppFontFallback,
-                          fontSize: 21,
-                          fontWeight: FontWeight.w600,
-                          color: kInk,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
+                IgnorePointer(
+                  child: Container(
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: kSurface,
+                      borderRadius: BorderRadius.circular(12),
                     ),
                   ),
                 ),
-                Text(
-                  '.',
-                  style: TextStyle(
-                    fontFamily: kAppFontFamily,
-                    fontFamilyFallback: kAppFontFallback,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: kInk,
-                  ),
-                ),
-                Expanded(
-                  flex: 1,
-                  child: CupertinoPicker(
-                    scrollController: _decCtrl,
-                    itemExtent: 40,
-                    useMagnifier: true,
-                    magnification: 1.08,
-                    squeeze: 1.15,
-                    onSelectedItemChanged: (idx) => setState(() => _decIdx = idx),
-                    children: [
-                      for (final d in widget.decimals)
-                        Center(
+                Row(
+                  children: [
+                    const SizedBox(width: 24),
+                    Expanded(
+                      flex: 2,
+                      child: CupertinoPicker.builder(
+                        scrollController: _wholeCtrl,
+                        itemExtent: 40,
+                        useMagnifier: true,
+                        magnification: 1.06,
+                        squeeze: 1.15,
+                        selectionOverlay: const SizedBox.shrink(),
+                        childCount: wholeCount,
+                        onSelectedItemChanged: (idx) => setState(() => _wholeIdx = idx),
+                        itemBuilder: (_, idx) => Center(
                           child: Text(
-                            '$d',
+                            '${widget.minWhole + idx}',
                             style: TextStyle(
                               fontFamily: kAppFontFamily,
                               fontFamilyFallback: kAppFontFallback,
                               fontSize: 21,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w600,
                               color: kInk,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(right: 28),
-                  child: Text(
-                    widget.unit,
-                    style: TextStyle(
-                      fontFamily: kAppFontFamily,
-                      fontFamilyFallback: kAppFontFallback,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: kSub,
+                      ),
                     ),
-                  ),
+                    Text(
+                      '.',
+                      style: TextStyle(
+                        fontFamily: kAppFontFamily,
+                        fontFamilyFallback: kAppFontFallback,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: kInk,
+                      ),
+                    ),
+                    Expanded(
+                      flex: 1,
+                      child: CupertinoPicker(
+                        scrollController: _decCtrl,
+                        itemExtent: 40,
+                        useMagnifier: true,
+                        magnification: 1.06,
+                        squeeze: 1.15,
+                        selectionOverlay: const SizedBox.shrink(),
+                        onSelectedItemChanged: (idx) => setState(() => _decIdx = idx),
+                        children: [
+                          for (final d in widget.decimals)
+                            Center(
+                              child: Text(
+                                '$d',
+                                style: TextStyle(
+                                  fontFamily: kAppFontFamily,
+                                  fontFamilyFallback: kAppFontFallback,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w500,
+                                  color: kInk,
+                                  fontFeatures: kTabularFigures,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 28),
+                      child: Text(
+                        widget.unit,
+                        style: TextStyle(
+                          fontFamily: kAppFontFamily,
+                          fontFamilyFallback: kAppFontFallback,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                          color: kSub,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -1036,17 +1116,14 @@ class _IosWheelKeyboardInput extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
-          decoration: BoxDecoration(
-            color: kSurface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kHairline),
-          ),
-          child: Row(
-            children: [
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+        decoration: BoxDecoration(
+          color: kSurface,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Row(
+          children: [
               Expanded(
                 child: TextField(
                   controller: controller,
@@ -1068,19 +1145,18 @@ class _IosWheelKeyboardInput extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              Text(
-                unit,
-                style: TextStyle(
-                  fontFamily: kAppFontFamily,
-                  fontFamilyFallback: kAppFontFallback,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  color: kSub,
-                ),
+            const SizedBox(width: 10),
+            Text(
+              unit,
+              style: TextStyle(
+                fontFamily: kAppFontFamily,
+                fontFamilyFallback: kAppFontFallback,
+                fontSize: 16,
+                fontWeight: FontWeight.w500,
+                color: kSub,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1104,72 +1180,100 @@ class _IosWheelContainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Material(
-        color: kCanvas,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        clipBehavior: Clip.antiAlias,
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                height: 48,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + bottomInset),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
                 decoration: BoxDecoration(
-                  color: kSurface,
-                  border: Border(bottom: BorderSide(color: kHairline)),
-                ),
-                child: Row(
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
-                    ),
-                    Expanded(
-                      child: Center(
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w600,
-                            color: kInk,
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: onToggleKeyboard,
-                      tooltip: keyboardMode ? '切回滚轮' : '切换键盘',
-                      icon: Icon(
-                        keyboardMode
-                            ? Icons.tune_rounded
-                            : Icons.keyboard_alt_outlined,
-                        size: 19,
-                        color: kSub,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: onConfirm,
-                      child: Text(
-                        '确定',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: kCobaltAccent,
-                        ),
-                      ),
-                    ),
-                  ],
+                  color: kHairline,
+                  borderRadius: BorderRadius.circular(999),
                 ),
               ),
-              SizedBox(height: keyboardMode ? 120 : 220, child: child),
-            ],
-          ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: onToggleKeyboard,
+                  tooltip: keyboardMode ? '切回滚轮' : '切换键盘',
+                  visualDensity: VisualDensity.compact,
+                  style: IconButton.styleFrom(
+                    backgroundColor: kSurface,
+                    foregroundColor: kSub,
+                    minimumSize: const Size(34, 34),
+                    padding: const EdgeInsets.all(7),
+                  ),
+                  icon: Icon(
+                    keyboardMode
+                        ? Icons.tune_rounded
+                        : Icons.keyboard_alt_outlined,
+                    size: 18,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            SizedBox(height: keyboardMode ? 112 : 204, child: child),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: kSub,
+                      side: BorderSide(color: kHairline),
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('取消'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: onConfirm,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kInk,
+                      foregroundColor: kOnInk,
+                      minimumSize: const Size(0, 44),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      '确定',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

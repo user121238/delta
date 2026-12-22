@@ -238,112 +238,25 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
     );
   }
 
-  String _exerciseRatioLabel(double ratio) {
-    if (ratio <= 0.05) return '0% 不吃回';
-    if ((ratio - 0.5).abs() <= 0.05) return '50% 稳健';
-    if (ratio >= 0.95) return '100% 全吃回';
-    return '${(ratio * 100).round()}%';
-  }
-
-  Widget _exerciseRatioRow() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 13, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              settingsIosIconTile(Icons.directions_bike_rounded, kEmeraldAccent),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  '运动消耗折算额度',
-                  style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w500,
-                    color: kInk,
-                  ),
-                ),
-              ),
-              Text(
-                _exerciseRatioLabel(_profile.exerciseBonusRatio),
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: kCobaltAccent,
-                  fontFeatures: kTabularFigures,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: kSurface,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Row(
-              children: [
-                for (final opt in const [
-                  (0.0, '0% 不吃回'),
-                  (0.5, '50% 稳健'),
-                  (1.0, '100% 全吃回'),
-                ])
-                  Expanded(
-                    child: InkWell(
-                      onTap: _busy
-                          ? null
-                          : () {
-                              if ((_profile.exerciseBonusRatio - opt.$1).abs() >= 0.01) {
-                                _saveField(
-                                  (cur) => cur.copyWith(exerciseBonusRatio: opt.$1),
-                                  '已切换运动折算：${opt.$2}',
-                                );
-                              }
-                            },
-                      borderRadius: BorderRadius.circular(8),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 160),
-                        padding: const EdgeInsets.symmetric(vertical: 7),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: (_profile.exerciseBonusRatio - opt.$1).abs() < 0.01
-                              ? kCanvas
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          boxShadow: (_profile.exerciseBonusRatio - opt.$1).abs() < 0.01
-                              ? const [
-                                  BoxShadow(
-                                    color: Color(0x14000000),
-                                    blurRadius: 3,
-                                    offset: Offset(0, 1),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Text(
-                          opt.$2,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: (_profile.exerciseBonusRatio - opt.$1).abs() < 0.01
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: (_profile.exerciseBonusRatio - opt.$1).abs() < 0.01
-                                ? kInk
-                                : kSub,
-                            fontFeatures: kTabularFigures,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
+  Future<void> _pickExerciseBonusRatio() async {
+    final currentPct = (_profile.exerciseBonusRatio * 100).round().clamp(0, 100);
+    final picked = await showIosIntWheelPicker(
+      context,
+      title: '运动消耗折算额度',
+      initialValue: currentPct,
+      min: 0,
+      max: 100,
+      step: 5,
+      unit: '%',
     );
+    if (picked == null || !mounted) return;
+    final nextRatio = picked / 100.0;
+    if ((nextRatio - _profile.exerciseBonusRatio).abs() >= 0.005) {
+      await _saveField(
+        (cur) => cur.copyWith(exerciseBonusRatio: nextRatio),
+        '已更新运动折算 $picked%',
+      );
+    }
   }
 
   Widget _genderRow() {
@@ -451,7 +364,13 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 onTap: _pickDailyBudget,
               ),
               Divider(height: 1, indent: 56, color: kHairline),
-              _exerciseRatioRow(),
+              _pickerItemRow(
+                icon: Icons.directions_bike_rounded,
+                iconBg: kEmeraldAccent,
+                label: '运动消耗折算额度',
+                valueText: '${(_profile.exerciseBonusRatio * 100).round()}%',
+                onTap: _pickExerciseBonusRatio,
+              ),
             ],
           ),
 

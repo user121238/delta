@@ -109,10 +109,7 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
     if (_weightUnit == clean && isWeightUnitKg == (clean == 'kg')) return;
     _weightUnit = clean;
     setDeltaWeightUnit(clean);
-    setState(() {});
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) rebuildWidgetTree(context);
-    });
+    _applyAndRebuild();
   }
 
   ThemeData _buildTheme(Brightness brightness) {
@@ -187,6 +184,31 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
       dialogTheme: DialogThemeData(backgroundColor: kCanvas),
       datePickerTheme: DatePickerThemeData(backgroundColor: kCanvas),
       timePickerTheme: TimePickerThemeData(backgroundColor: kCanvas),
+      tooltipTheme: TooltipThemeData(
+        showDuration: const Duration(seconds: 4),
+        preferBelow: true,
+        margin: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: kInk,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.16),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        textStyle: TextStyle(
+          fontFamily: kProseFontFamily,
+          fontFamilyFallback: kProseFontFallback,
+          fontSize: 12,
+          height: 1.45,
+          color: kOnInk,
+          fontFeatures: kTabularFigures,
+        ),
+      ),
     );
     setDeltaDarkMode(prev);
     return data;
@@ -205,9 +227,14 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
       themeMode: _themeMode,
       builder: (context, child) {
         final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(textScaler: TextScaler.linear(_fontScale)),
-          child: child ?? const SizedBox.shrink(),
+        return DeltaPrefsScope(
+          isDark: isDeltaDarkMode,
+          weightUnit: _weightUnit,
+          fontScale: _fontScale,
+          child: MediaQuery(
+            data: mq.copyWith(textScaler: TextScaler.linear(_fontScale)),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
       home: DeltaHomeShell(

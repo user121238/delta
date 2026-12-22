@@ -481,10 +481,15 @@ void main() {
     await _settleDb(tester, ms: 100);
     expect(find.text('2,088 kcal'), findsOneWidget);
 
-    await tester.tap(find.text('100% 全吃回').first);
+    await tester.tap(find.text('运动消耗折算额度'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('切换键盘'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, '75');
+    await tester.tap(find.text('确定'));
     await _settleDb(tester, ms: 100);
     final savedProfile = await tester.runAsync(() => db.getProfile());
-    expect(savedProfile?.exerciseBonusRatio, 1.0);
+    expect(savedProfile?.exerciseBonusRatio, 0.75);
     expect(savedProfile?.dailyCalorieBudget, 2088);
     expect(changedCount, greaterThanOrEqualTo(3));
 
@@ -603,9 +608,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('关于 Delta'));
     await tester.pumpAndSettle();
-    expect(find.text('v1.1.0 (Build 5)'), findsOneWidget);
+    expect(find.text('v1.2.0 (Build 6)'), findsOneWidget);
     expect(find.text('最新'), findsOneWidget);
-    expect(find.textContaining('浅色 / 深色双主题与跟随系统'), findsOneWidget);
+    expect(find.textContaining('全局字号大小与体重单位'), findsOneWidget);
     expect(find.textContaining('交互重构：读写分离与容器分层'), findsNothing);
 
     await tester.ensureVisible(find.text('v1.0.2'));

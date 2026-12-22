@@ -203,7 +203,7 @@ class _TrendsPageState extends State<TrendsPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              _infoTooltip(
+              deltaTapTooltip(
                 message:
                     '基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal'
                     ' + 运动加成 ${(today.workoutKcal * effectiveProfile.exerciseBonusRatio).round()} kcal（折算 $bonusPct%）',
@@ -248,7 +248,7 @@ class _TrendsPageState extends State<TrendsPage> {
 
               if (today.hasHighSodium) ...[
                 const SizedBox(height: 14),
-                _infoTooltip(
+                deltaTapTooltip(
                   message: '高钠容易暂时储水，明早称重若微涨属正常波动，多喝温水即可。',
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -301,7 +301,7 @@ class _TrendsPageState extends State<TrendsPage> {
                               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
                             ),
                             const SizedBox(width: 5),
-                            _infoTooltip(
+                            deltaTapTooltip(
                               message: '7日均线用于平滑单日波动；拟合速率按当前时间窗内的体重线性回归估算。',
                               child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
                             ),
@@ -510,7 +510,7 @@ class _TrendsPageState extends State<TrendsPage> {
                               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
                             ),
                             const SizedBox(width: 5),
-                            _infoTooltip(
+                            deltaTapTooltip(
                               message:
                                   '深柱为摄入，蓝柱为运动。\n虚线为基础预算 ${formatCommaInt(widget.dailyBudgetKcal)} kcal，运动按 $bonusPct% 折算加成。',
                               child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
@@ -565,40 +565,6 @@ class _TrendsPageState extends State<TrendsPage> {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _infoTooltip({
-    required String message,
-    required Widget child,
-  }) {
-    return Tooltip(
-      triggerMode: TooltipTriggerMode.tap,
-      showDuration: const Duration(seconds: 4),
-      preferBelow: true,
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: kInk,
-        borderRadius: BorderRadius.circular(10),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      textStyle: TextStyle(
-        fontFamily: kProseFontFamily,
-        fontFamilyFallback: kProseFontFallback,
-        fontSize: 12,
-        height: 1.45,
-        color: kOnInk,
-        fontFeatures: kTabularFigures,
-      ),
-      message: message,
-      child: child,
     );
   }
 
@@ -767,7 +733,7 @@ class _TrendsPageState extends State<TrendsPage> {
   Widget _buildPaceStrip(WeeklySummary weekly) {
     final rate = weekly.weeklyRateJin!;
     final arrow = rate <= 0 ? '↓' : '↑';
-    final rateColor = rate <= 0 ? kEmeraldAccent : kAmberAccent;
+    final rateColor = weightDeltaColor(rate);
     final eta = weekly.estimatedGoalDate;
     final etaShort = eta != null && eta.length >= 10 ? eta.substring(5) : eta;
 
@@ -809,7 +775,7 @@ class _TrendsPageState extends State<TrendsPage> {
     final maText = ma == null
         ? '--'
         : '${ma <= 0 ? '↓' : '↑'}${formatWeightDeltaNum(ma)} $weightUnitLabel';
-    final maColor = ma == null ? kMuted : (ma <= 0 ? kEmeraldAccent : kAmberAccent);
+    final maColor = ma == null ? kMuted : weightDeltaColor(ma);
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
