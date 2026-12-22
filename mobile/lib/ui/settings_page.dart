@@ -140,74 +140,59 @@ class _SettingsPageState extends State<SettingsPage> {
       };
 
   Future<void> _openThemePicker() async {
-    final picked = await showModalBottomSheet<ThemeMode>(
+    final picked = await showDeltaBottomSheet<ThemeMode>(
       context: context,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '外观主题',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '可选择固定浅色/深色，或随系统自动切换',
-                style: TextStyle(fontSize: 12, color: kSub),
-              ),
-              const SizedBox(height: 10),
-              for (final opt in const [
-                (ThemeMode.system, '跟随系统', Icons.brightness_auto_outlined),
-                (ThemeMode.light, '浅色模式', Icons.light_mode_outlined),
-                (ThemeMode.dark, '深色模式', Icons.dark_mode_outlined),
-              ])
-                InkWell(
-                  onTap: () => Navigator.pop(ctx, opt.$1),
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
-                    child: Row(
-                      children: [
-                        Icon(opt.$3, size: 19, color: kInk),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            opt.$2,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: _themeMode == opt.$1 ? FontWeight.w600 : FontWeight.w400,
-                              color: kInk,
-                            ),
+      isScrollControlled: false,
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '外观主题',
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: palette.ink),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '可选择固定浅色/深色，或随系统自动切换',
+              style: TextStyle(fontSize: 12, color: palette.sub),
+            ),
+            const SizedBox(height: 10),
+            for (final opt in const [
+              (ThemeMode.system, '跟随系统', Icons.brightness_auto_outlined),
+              (ThemeMode.light, '浅色模式', Icons.light_mode_outlined),
+              (ThemeMode.dark, '深色模式', Icons.dark_mode_outlined),
+            ])
+              InkWell(
+                onTap: () => Navigator.pop(ctx, opt.$1),
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+                  child: Row(
+                    children: [
+                      Icon(opt.$3, size: 19, color: palette.ink),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          opt.$2,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: _themeMode == opt.$1 ? FontWeight.w600 : FontWeight.w400,
+                            color: palette.ink,
                           ),
                         ),
-                        if (_themeMode == opt.$1)
-                          Icon(Icons.check_rounded, size: 19, color: kCobaltAccent),
-                      ],
-                    ),
+                      ),
+                      if (_themeMode == opt.$1)
+                        Icon(Icons.check_rounded, size: 19, color: palette.cobaltAccent),
+                    ],
                   ),
                 ),
-            ],
-          ),
-        ),
-      ),
+              ),
+          ],
+        );
+      },
     );
     if (picked == null || !mounted || picked == _themeMode) return;
     final settingStr = switch (picked) {
@@ -243,179 +228,159 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _openFontScalePicker() async {
     var draft = _fontScale;
-    final picked = await showModalBottomSheet<double>(
+    final picked = await showDeltaBottomSheet<double>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       builder: (ctx) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) {
+          final palette = DeltaPalette.of(sheetCtx);
           final nearestIdx = _fontScalePresets.indexWhere((p) => (draft - p.$1).abs() < 0.03);
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: kHairline,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                    ),
+                  Text(
+                    '字体大小',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: palette.ink),
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Text(
-                        '字体大小',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
-                      ),
-                      const Spacer(),
-                      Text(
-                        '${_fontScaleLabel(draft)} · ${(draft * 100).round()}%',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: kAmberAccent,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  // Live preview card scaled only inside the preview box
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: kSurface,
-                      borderRadius: BorderRadius.circular(14),
+                  const Spacer(),
+                  Text(
+                    '${_fontScaleLabel(draft)} · ${(draft * 100).round()}%',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: palette.amberAccent,
+                      fontFeatures: kTabularFigures,
                     ),
-                    child: MediaQuery(
-                      data: MediaQuery.of(sheetCtx).copyWith(
-                        textScaler: TextScaler.linear(draft),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '12月22日 · 今天',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: kInk,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '午餐 · 卤鸡腿米饭  520 kcal',
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: kSub,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Text(
-                              '「明月松间照，清泉石上流」· 王维',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontFamily: kProseFontFamily,
-                                fontFamilyFallback: kProseFontFallback,
-                                fontSize: 11.5,
-                                color: kMuted,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  SliderTheme(
-                    data: SliderTheme.of(sheetCtx).copyWith(
-                      activeTrackColor: kInk,
-                      inactiveTrackColor: kHairline,
-                      thumbColor: kAmberAccent,
-                      overlayColor: kAmberAccent.withValues(alpha: 0.16),
-                    ),
-                    child: Slider(
-                      value: draft.clamp(0.90, 1.38),
-                      min: 0.90,
-                      max: 1.38,
-                      divisions: 16,
-                      onChanged: (v) => setSheetState(() => draft = double.parse(v.toStringAsFixed(2))),
-                    ),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      for (var i = 0; i < _fontScalePresets.length; i++)
-                        GestureDetector(
-                          onTap: () => setSheetState(() => draft = _fontScalePresets[i].$1),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 140),
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: nearestIdx == i ? kInk : kSurface,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              _fontScalePresets[i].$2,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: nearestIdx == i ? FontWeight.w600 : FontWeight.w400,
-                                color: nearestIdx == i ? kOnInk : kSub,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: kSub,
-                            side: BorderSide(color: kHairline),
-                            minimumSize: const Size(0, 44),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('取消'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () => Navigator.pop(ctx, draft),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: kInk,
-                            foregroundColor: kOnInk,
-                            minimumSize: const Size(0, 44),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                          ),
-                          child: const Text('应用', style: TextStyle(fontWeight: FontWeight.w600)),
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              // Live preview card scaled only inside the preview box
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: MediaQuery(
+                  data: MediaQuery.of(sheetCtx).copyWith(
+                    textScaler: TextScaler.linear(draft),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '12月22日 · 今天',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: palette.ink,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '午餐 · 卤鸡腿米饭  520 kcal',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: palette.sub,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          '「明月松间照，清泉石上流」· 王维',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: kProseFontFamily,
+                            fontFamilyFallback: kProseFontFallback,
+                            fontSize: 11.5,
+                            color: palette.muted,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              SliderTheme(
+                data: SliderTheme.of(sheetCtx).copyWith(
+                  activeTrackColor: palette.ink,
+                  inactiveTrackColor: palette.hairline,
+                  thumbColor: palette.amberAccent,
+                  overlayColor: palette.amberAccent.withValues(alpha: 0.16),
+                ),
+                child: Slider(
+                  value: draft.clamp(0.90, 1.38),
+                  min: 0.90,
+                  max: 1.38,
+                  divisions: 16,
+                  onChanged: (v) => setSheetState(() => draft = double.parse(v.toStringAsFixed(2))),
+                ),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  for (var i = 0; i < _fontScalePresets.length; i++)
+                    GestureDetector(
+                      onTap: () => setSheetState(() => draft = _fontScalePresets[i].$1),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: nearestIdx == i ? palette.ink : palette.surface,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          _fontScalePresets[i].$2,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: nearestIdx == i ? FontWeight.w600 : FontWeight.w400,
+                            color: nearestIdx == i ? palette.onInk : palette.sub,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.sub,
+                        side: BorderSide(color: palette.hairline),
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('取消'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => Navigator.pop(ctx, draft),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: palette.ink,
+                        foregroundColor: palette.onInk,
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: const Text('应用', style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           );
         },
       ),
@@ -433,71 +398,56 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openWeightUnitPicker() async {
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showDeltaBottomSheet<String>(
       context: context,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '体重单位',
-                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '仅影响显示与输入，历史记录会自动换算',
-                style: TextStyle(fontSize: 12, color: kSub),
-              ),
-              const SizedBox(height: 10),
-              for (final opt in const [
-                ('jin', '斤'),
-                ('kg', '公斤 (kg)'),
-              ])
-                InkWell(
-                  onTap: () => Navigator.pop(ctx, opt.$1),
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            opt.$2,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: _weightUnit == opt.$1 ? FontWeight.w600 : FontWeight.w400,
-                              color: kInk,
-                            ),
+      isScrollControlled: false,
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '体重单位',
+              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: palette.ink),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '仅影响显示与输入，历史记录会自动换算',
+              style: TextStyle(fontSize: 12, color: palette.sub),
+            ),
+            const SizedBox(height: 10),
+            for (final opt in const [
+              ('jin', '斤'),
+              ('kg', '公斤 (kg)'),
+            ])
+              InkWell(
+                onTap: () => Navigator.pop(ctx, opt.$1),
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          opt.$2,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: _weightUnit == opt.$1 ? FontWeight.w600 : FontWeight.w400,
+                            color: palette.ink,
                           ),
                         ),
-                        if (_weightUnit == opt.$1)
-                          Icon(Icons.check_rounded, size: 19, color: kCobaltAccent),
-                      ],
-                    ),
+                      ),
+                      if (_weightUnit == opt.$1)
+                        Icon(Icons.check_rounded, size: 19, color: palette.cobaltAccent),
+                    ],
                   ),
                 ),
-            ],
-          ),
-        ),
-      ),
+              ),
+          ],
+        );
+      },
     );
     if (picked == null || !mounted || picked == _weightUnit) return;
     try {

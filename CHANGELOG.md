@@ -2,6 +2,19 @@
 
 本项目版本号遵循语义化版本规范（由 `mobile/pubspec.yaml` 定义并在 GitHub Actions 构建时自动发布对应 Release）。
 
+## [1.2.1] - 2026-12-22
+
+Delta · 轻迹 1.2.1 发布：聚焦安全性、流式备份与底层模块加固。
+
+### 安全性与稳定性
+- **PIN 锁升级为 PBKDF2-HMAC-SHA256**：随机 16 字节 CSPRNG 盐、60,000 轮迭代与常量时间比对；保留旧版单轮 SHA-256 校验并在解锁成功后自动无感升级。
+- **流式 ZIP 备份编解码**：新增 `exportZipToFile` / `importBackupFile`，基于 `archive_io` 文件流在 `Isolate.run()` 中直接磁盘读写，避免大量照片导致 OOM。
+- **`providerKeys` 按供应商 `id` 隔离**：引入 `id:<providerId>` 键槽位（兼容旧版归一化 URL 兜底），共享同一中转端点的多个供应商互不覆盖 Key。
+
+### 架构与测试
+- **模块拆解与弹窗去重**：将 `shared_widgets.dart` 拆分为 `delta_theme.dart`（新增 `ThemeExtension<DeltaPalette>`）、`wheel_pickers.dart`（新增通用 `showDeltaBottomSheet<T>()`）与 `shared_widgets.dart`；重构设置页三个内联弹窗去除重复样板代码。
+- **文档与测试补齐**：同步更新 `README.md` 与 `mobile/README.md`；新增 `hardening_and_detail_test.dart`，覆盖 PBKDF2、供应商 Key 隔离、流式 ZIP 往返、`DeltaPalette` 及 `EntryDetailPage` 编辑保存（全量 `32/32` 通过）。
+
 ## [1.2.0] - 2026-12-22
 
 Delta · 轻迹 1.2.0 发布：暖燕麦有机视觉重构、AI 重算纠错优先修复、全局字号与体重单位切换、统一 BottomSheet 选择器与设置精修。

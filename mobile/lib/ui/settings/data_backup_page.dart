@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import '../../data/app_db.dart';
 import '../../data/backup_service.dart';
+import '../../models/delta_models.dart';
 import '../widgets/shared_widgets.dart';
 import '../../data/media_store.dart';
 import 'settings_shared.dart';
@@ -153,12 +154,6 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
       '正在打包备份…',
     );
     try {
-      final zipBytes = await BackupService.exportZipBytes(
-        widget.db,
-        widget.media,
-        includeAiConfig: includeAiConfig,
-      );
-      final latestBackup = await widget.db.getLastBackupAt();
       final tempDir = await getTemporaryDirectory();
       final now = DateTime.now();
       final stamp =
@@ -166,7 +161,13 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
           '-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}';
       final name = 'delta-backup-$stamp.zip';
       final outFile = File(p.join(tempDir.path, name));
-      await outFile.writeAsBytes(zipBytes, flush: true);
+      final zipLength = await BackupService.exportZipToFile(
+        widget.db,
+        widget.media,
+        outputPath: outFile.path,
+        includeAiConfig: includeAiConfig,
+      );
+      final latestBackup = await widget.db.getLastBackupAt();
 
       await SharePlus.instance.share(
         ShareParams(files: [XFile(outFile.path)], text: 'Delta 轻迹备份'),
@@ -174,7 +175,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
       widget.onDataChanged();
       if (mounted) {
         setState(() => _lastBackupAt = latestBackup);
-        showAppToast(context, '备份已生成（${(zipBytes.length / 1024).round()} KB）');
+        showAppToast(context, '备份已生成（${(zipLength / 1024).round()} KB）');
       }
     } catch (e) {
       if (mounted) {
@@ -296,15 +297,26 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
         allowedExtensions: const ['zip', 'json'],
       );
       if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-
-      final res = await BackupService.importBackupBytes(
-        bytes: bytes,
-        fileName: picked.name,
-        db: widget.db,
-        media: widget.media,
-        replaceExisting: replaceExisting,
-      );
+      final pickedPath = picked.path;
+      final ImportResult res;
+      if (pickedPath != null && pickedPath.isNotEmpty && File(pickedPath).existsSync()) {
+        res = await BackupService.importBackupFile(
+          file: File(pickedPath),
+          fileName: picked.name,
+          db: widget.db,
+          media: widget.media,
+          replaceExisting: replaceExisting,
+        );
+      } else {
+        final bytes = await picked.readAsBytes();
+        res = await BackupService.importBackupBytes(
+          bytes: bytes,
+          fileName: picked.name,
+          db: widget.db,
+          media: widget.media,
+          replaceExisting: replaceExisting,
+        );
+      }
       widget.onDataChanged();
       if (mounted) {
         final aiMsg = res.aiConfigImported

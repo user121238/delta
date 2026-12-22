@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '1.2.0';
-const String kAppBuildNumber = '6';
+const String kAppVersion = '1.2.1';
+const String kAppBuildNumber = '7';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,29 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '1.2.1',
+    date: '2026-12-22',
+    summary: '架构加固与性能安全升级：PBKDF2 PIN 哈希、流式 ZIP 备份、providerKeys 按 ID 隔离及 ThemeExtension 色板拆解。',
+    sections: [
+      ChangelogSection(
+        title: '安全性与稳定性',
+        items: [
+          'PIN 锁哈希升级为 PBKDF2-HMAC-SHA256：采用随机 16 字节盐与 60,000 轮迭代加常量时间比对，解锁时自动将旧版 SHA-256 哈希无感升级。',
+          '流式 ZIP 备份编解码：基于文件流在后台 Isolate 直接读写 .zip 与照片，避免大量高清图片导入导出时内存暴涨。',
+          'AI 供应商 Key 按 ID 隔离：同端点多个自定义或预设供应商互不覆盖 Key，删除单个供应商不再误删共享端点其他配置（兼容旧版 URL 索引）。',
+        ],
+      ),
+      ChangelogSection(
+        title: '架构与测试',
+        items: [
+          '拆分 shared_widgets.dart 为 delta_theme.dart（ThemeExtension<DeltaPalette>）、wheel_pickers.dart（通用 showDeltaBottomSheet）与 shared_widgets.dart，并消除设置页重复弹窗模板。',
+          '补充 PBKDF2、providerKeys 隔离、流式 ZIP 往返、DeltaPalette 插值及 EntryDetailPage 编辑保存测试（共 32 项通过）。',
+          '同步更新根目录与移动端 README 文档至 v1.2.1。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '1.2.0',
     date: '2026-12-22',

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/delta_models.dart';
@@ -962,6 +963,69 @@ class AppDb {
         return updatedOptions;
       });
 
+  static const String _pinHashPrefix = 'pbkdf2-sha256';
+  static const int _pinPbkdf2Iterations = 60000;
+  static const int _pinSaltBytes = 16;
+  static const int _pinKeyBytes = 32;
+
+  static bool isLegacyPinHash(String storedHash) =>
+      !storedHash.startsWith('$_pinHashPrefix\$');
+
+  static Uint8List _pbkdf2HmacSha256({
+    required Uint8List password,
+    required Uint8List salt,
+    required int iterations,
+    required int keyLength,
+  }) {
+    final hmac = Hmac(sha256, password);
+    final hashLen = 32;
+    final numBlocks = (keyLength + hashLen - 1) ~/ hashLen;
+    final out = Uint8List(numBlocks * hashLen);
+    final blockInput = Uint8List(salt.length + 4)..setRange(0, salt.length, salt);
+
+    for (var block = 1; block <= numBlocks; block++) {
+      blockInput[salt.length] = (block >> 24) & 0xff;
+      blockInput[salt.length + 1] = (block >> 16) & 0xff;
+      blockInput[salt.length + 2] = (block >> 8) & 0xff;
+      blockInput[salt.length + 3] = block & 0xff;
+
+      var u = hmac.convert(blockInput).bytes;
+      final t = Uint8List.fromList(u);
+      for (var i = 1; i < iterations; i++) {
+        u = hmac.convert(u).bytes;
+        for (var j = 0; j < hashLen; j++) {
+          t[j] ^= u[j];
+        }
+      }
+      out.setRange((block - 1) * hashLen, block * hashLen, t);
+    }
+    return Uint8List.sublistView(out, 0, keyLength);
+  }
+
+  static bool _constantTimeEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i];
+    }
+    return diff == 0;
+  }
+
+  static String hashPin(String pin, {int iterations = _pinPbkdf2Iterations}) {
+    final clean = pin.trim();
+    final rng = Random.secure();
+    final salt = Uint8List.fromList(
+      List<int>.generate(_pinSaltBytes, (_) => rng.nextInt(256)),
+    );
+    final dk = _pbkdf2HmacSha256(
+      password: Uint8List.fromList(utf8.encode(clean)),
+      salt: salt,
+      iterations: iterations,
+      keyLength: _pinKeyBytes,
+    );
+    return '$_pinHashPrefix\$$iterations\$${base64Url.encode(salt)}\$${base64Url.encode(dk)}';
+  }
+
   Future<String?> getLocalPinHash() => _getSetting('pin_hash');
 
   Future<void> saveLocalPin(String? pin) async {
@@ -969,8 +1033,7 @@ class AppDb {
     if (clean.isEmpty) {
       await db.delete('settings', where: 'key = ?', whereArgs: ['pin_hash']);
     } else {
-      final hash = sha256.convert(utf8.encode('delta-mobile-pin:$clean')).toString();
-      await _setSetting('pin_hash', hash);
+      await _setSetting('pin_hash', hashPin(clean));
     }
   }
 
@@ -984,8 +1047,29 @@ class AppDb {
       _setSetting('pin_auto_lock', enabled ? 'true' : 'false');
 
   bool verifyPin(String candidate, String storedHash) {
-    final hash = sha256.convert(utf8.encode('delta-mobile-pin:${candidate.trim()}')).toString();
-    return hash == storedHash;
+    final clean = candidate.trim();
+    if (storedHash.startsWith('$_pinHashPrefix\$')) {
+      final parts = storedHash.split('\$');
+      if (parts.length != 4) return false;
+      final iterations = int.tryParse(parts[1]);
+      if (iterations == null || iterations < 1000) return false;
+      try {
+        final salt = base64Url.decode(parts[2]);
+        final expected = base64Url.decode(parts[3]);
+        final actual = _pbkdf2HmacSha256(
+          password: Uint8List.fromList(utf8.encode(clean)),
+          salt: salt,
+          iterations: iterations,
+          keyLength: expected.length,
+        );
+        return _constantTimeEquals(actual, expected);
+      } catch (_) {
+        return false;
+      }
+    }
+    // Legacy single-round SHA-256 fallback (auto-upgraded to PBKDF2 on unlock).
+    final legacyHash = sha256.convert(utf8.encode('delta-mobile-pin:$clean')).toString();
+    return _constantTimeEquals(utf8.encode(legacyHash), utf8.encode(storedHash));
   }
 
   Future<int> countPendingAiEntries() async {
@@ -1675,9 +1759,7 @@ class AppDb {
         '${AiConfig.normalizeEndpoint(local.baseUrl)}|${local.model.trim()}',
       for (final p in kAiPresets)
         if (!local.hiddenPresetIds.contains(p.id) &&
-            (local.providerKeys[AiConfig.normalizeEndpoint(p.baseUrl)] ?? '')
-                .trim()
-                .isNotEmpty)
+            local.keyForPreset(p).isNotEmpty)
           '${AiConfig.normalizeEndpoint(p.baseUrl)}|${p.model.trim()}',
     };
 
@@ -1703,14 +1785,13 @@ class AppDb {
 
     for (final p in incoming.customProviders) {
       final norm = AiConfig.normalizeEndpoint(p.baseUrl);
-      final key = p.apiKey.trim().isNotEmpty
-          ? p.apiKey.trim()
-          : (incoming.providerKeys[norm] ?? '').trim();
+      final key = incoming.keyForPreset(p);
       final sig = '$norm|${p.model.trim()}';
       final title = allocateTitle(p.title, signature: sig);
+      final newId = 'custom_import_${nowMs}_${seq++}';
       mergedCustom.add(
         AiPreset(
-          id: 'custom_import_${nowMs}_${seq++}',
+          id: newId,
           title: title,
           baseUrl: p.baseUrl,
           model: p.model,
@@ -1721,7 +1802,7 @@ class AppDb {
         ),
       );
       if (key.isNotEmpty) {
-        mergedKeys.putIfAbsent(norm, () => key);
+        mergedKeys[AiConfig.keySlotForProviderId(newId)] = key;
       }
       localSignatures.add(sig);
       addedProviders++;
@@ -1733,9 +1814,7 @@ class AppDb {
     final activeSig = '$activeNorm|$activeModel';
     final alreadyInIncomingCustom = incoming.customProviders.any((p) {
       final pNorm = AiConfig.normalizeEndpoint(p.baseUrl);
-      final pKey = p.apiKey.trim().isNotEmpty
-          ? p.apiKey.trim()
-          : (incoming.providerKeys[pNorm] ?? '').trim();
+      final pKey = incoming.keyForPreset(p);
       return pNorm == activeNorm && p.model.trim() == activeModel && pKey == activeKey;
     });
 
@@ -1744,22 +1823,26 @@ class AppDb {
           .where((p) =>
               AiConfig.normalizeEndpoint(p.baseUrl) == activeNorm && p.model.trim() == activeModel)
           .firstOrNull;
-      final existingKeyEmpty = (mergedKeys[activeNorm] ?? '').trim().isEmpty;
+      final existingKeyEmpty = matchingDefault != null
+          ? local.keyForPreset(matchingDefault).isEmpty &&
+              (mergedKeys[AiConfig.keySlotForProviderId(matchingDefault.id)] ?? '').trim().isEmpty
+          : (mergedKeys[activeNorm] ?? '').trim().isEmpty;
 
       if (matchingDefault != null &&
           !local.hiddenPresetIds.contains(matchingDefault.id) &&
           existingKeyEmpty &&
           !localSignatures.contains(activeSig)) {
-        mergedKeys[activeNorm] = activeKey;
+        mergedKeys[AiConfig.keySlotForProviderId(matchingDefault.id)] = activeKey;
         localSignatures.add(activeSig);
         addedProviders++;
       } else {
         final baseTitle = matchingDefault?.title ??
             '${Uri.tryParse(incoming.baseUrl)?.host.isNotEmpty == true ? Uri.parse(incoming.baseUrl).host : '导入端点'} · $activeModel';
         final title = allocateTitle(baseTitle, signature: activeSig);
+        final newId = 'custom_import_${nowMs}_${seq++}';
         mergedCustom.add(
           AiPreset(
-            id: 'custom_import_${nowMs}_${seq++}',
+            id: newId,
             title: title,
             baseUrl: incoming.baseUrl.trim(),
             model: activeModel,
@@ -1769,16 +1852,29 @@ class AppDb {
             apiKey: activeKey,
           ),
         );
-        mergedKeys.putIfAbsent(activeNorm, () => activeKey);
+        mergedKeys[AiConfig.keySlotForProviderId(newId)] = activeKey;
         localSignatures.add(activeSig);
         addedProviders++;
       }
     }
 
     for (final kv in incoming.providerKeys.entries) {
-      final norm = AiConfig.normalizeEndpoint(kv.key);
+      final rawKey = kv.key.trim();
       final key = kv.value.trim();
-      if (norm.isEmpty || key.isEmpty) continue;
+      if (rawKey.isEmpty || key.isEmpty) continue;
+      if (AiConfig.isProviderIdKey(rawKey)) {
+        // Already imported custom provider keys above; only copy default preset id slots
+        // when empty locally so two providers sharing a URL stay isolated.
+        final presetId = rawKey.substring(AiConfig.providerIdKeyPrefix.length);
+        final isDefaultPreset = kAiPresets.any((p) => p.id == presetId);
+        if (isDefaultPreset && (mergedKeys[rawKey] ?? '').trim().isEmpty) {
+          mergedKeys[rawKey] = key;
+          addedProviders++;
+        }
+        continue;
+      }
+      final norm = AiConfig.normalizeEndpoint(rawKey);
+      if (norm.isEmpty) continue;
       if ((mergedKeys[norm] ?? '').trim().isEmpty) {
         mergedKeys[norm] = key;
         addedProviders++;

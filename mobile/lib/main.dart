@@ -172,6 +172,7 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
         },
       ),
       colorScheme: scheme,
+      extensions: [brightness == Brightness.dark ? DeltaPalette.dark : DeltaPalette.light],
       chipTheme: ChipThemeData(
         backgroundColor: kCanvas,
         selectedColor: kInk,
@@ -807,7 +808,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     final hash = _pinHash;
                     if (db == null || hash == null) return;
                     if (db.verifyPin(_pinInputCtrl.text, hash)) {
+                      final enteredPin = _pinInputCtrl.text;
                       _pinInputCtrl.clear();
+                      if (AppDb.isLegacyPinHash(hash)) {
+                        await db.saveLocalPin(enteredPin);
+                        final upgraded = await db.getLocalPinHash();
+                        if (mounted && upgraded != null) _pinHash = upgraded;
+                      }
                       await _reloadAll();
                       unawaited(_refreshWeatherSilently());
                       if (mounted) {

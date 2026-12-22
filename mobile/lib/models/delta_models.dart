@@ -614,11 +614,52 @@ class AiConfig {
     return trimmed.replaceAll(RegExp(r'/+$'), '').toLowerCase();
   }
 
+  static const String providerIdKeyPrefix = 'id:';
+
+  static String keySlotForProviderId(String id) => '$providerIdKeyPrefix${id.trim()}';
+
+  static bool isProviderIdKey(String key) => key.startsWith(providerIdKeyPrefix);
+
+  static String? findPresetId({
+    required String baseUrl,
+    required String model,
+    List<AiPreset> customProviders = const [],
+  }) {
+    final norm = normalizeEndpoint(baseUrl);
+    final m = model.trim();
+    if (norm.isEmpty || m.isEmpty) return null;
+    for (final p in customProviders) {
+      if (normalizeEndpoint(p.baseUrl) == norm && p.model.trim() == m) {
+        return p.id;
+      }
+    }
+    for (final p in kAiPresets) {
+      if (normalizeEndpoint(p.baseUrl) == norm && p.model.trim() == m) {
+        return p.id;
+      }
+    }
+    return null;
+  }
+
+  String keyForPreset(AiPreset preset) {
+    if (preset.apiKey.trim().isNotEmpty) return preset.apiKey.trim();
+    final idKey = (providerKeys[keySlotForProviderId(preset.id)] ?? '').trim();
+    if (idKey.isNotEmpty) return idKey;
+    return (providerKeys[normalizeEndpoint(preset.baseUrl)] ?? '').trim();
+  }
+
   ({String baseUrl, String apiKey, String model}) resolveRoute(bool hasImages) {
     final normPrimary = normalizeEndpoint(baseUrl);
+    final matchedId = findPresetId(
+      baseUrl: baseUrl,
+      model: model,
+      customProviders: customProviders,
+    );
+    final idPrimaryKey =
+        matchedId != null ? (providerKeys[keySlotForProviderId(matchedId)] ?? '').trim() : '';
     final resolvedPrimaryKey = apiKey.trim().isNotEmpty
         ? apiKey.trim()
-        : (providerKeys[normPrimary] ?? '');
+        : (idPrimaryKey.isNotEmpty ? idPrimaryKey : (providerKeys[normPrimary] ?? ''));
 
     if (hasImages && visionModel.trim().isNotEmpty) {
       final vUrl = visionBaseUrl.trim().isNotEmpty ? visionBaseUrl.trim() : baseUrl.trim();
@@ -637,10 +678,14 @@ class AiConfig {
     final mappedKeys = <String, String>{};
     if (rawKeys is Map) {
       for (final entry in rawKeys.entries) {
-        final nk = normalizeEndpoint(entry.key.toString());
+        final rawKey = entry.key.toString().trim();
         final val = entry.value.toString().trim();
-        if (nk.isNotEmpty && val.isNotEmpty) {
-          mappedKeys[nk] = val;
+        if (rawKey.isEmpty || val.isEmpty) continue;
+        if (isProviderIdKey(rawKey)) {
+          mappedKeys[rawKey] = val;
+        } else {
+          final nk = normalizeEndpoint(rawKey);
+          if (nk.isNotEmpty) mappedKeys[nk] = val;
         }
       }
     }
@@ -648,12 +693,7 @@ class AiConfig {
     final key = (json['apiKey'] ?? '').toString();
     final vUrl = (json['visionBaseUrl'] ?? '').toString();
     final vKey = (json['visionApiKey'] ?? '').toString();
-    if (bUrl.isNotEmpty && key.trim().isNotEmpty) {
-      mappedKeys[normalizeEndpoint(bUrl)] = key.trim();
-    }
-    if (vUrl.isNotEmpty && vKey.trim().isNotEmpty) {
-      mappedKeys[normalizeEndpoint(vUrl)] = vKey.trim();
-    }
+    final modelStr = (json['model'] ?? 'sensenova-6.9-flash').toString();
 
     final rawCustom = json['customProviders'];
     final parsedCustom = <AiPreset>[];
@@ -665,9 +705,31 @@ class AiConfig {
               preset.baseUrl.trim().isNotEmpty &&
               preset.model.trim().isNotEmpty) {
             parsedCustom.add(preset);
+            if (preset.apiKey.trim().isNotEmpty) {
+              mappedKeys.putIfAbsent(
+                keySlotForProviderId(preset.id),
+                () => preset.apiKey.trim(),
+              );
+            }
           }
         }
       }
+    }
+
+    if (bUrl.isNotEmpty && key.trim().isNotEmpty) {
+      final matchedId = findPresetId(
+        baseUrl: bUrl,
+        model: modelStr,
+        customProviders: parsedCustom,
+      );
+      if (matchedId != null) {
+        mappedKeys[keySlotForProviderId(matchedId)] = key.trim();
+      } else {
+        mappedKeys[normalizeEndpoint(bUrl)] = key.trim();
+      }
+    }
+    if (vUrl.isNotEmpty && vKey.trim().isNotEmpty) {
+      mappedKeys[normalizeEndpoint(vUrl)] = vKey.trim();
     }
 
     final rawHidden = json['hiddenPresetIds'];
@@ -682,7 +744,7 @@ class AiConfig {
     return AiConfig(
       baseUrl: bUrl,
       apiKey: key,
-      model: (json['model'] ?? 'sensenova-6.9-flash').toString(),
+      model: modelStr,
       visionBaseUrl: vUrl,
       visionApiKey: vKey,
       visionModel: (json['visionModel'] ?? '').toString(),

@@ -65,10 +65,29 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
     _hiddenPresetIds = List<String>.from(widget.initialAi.hiddenPresetIds);
   }
 
+  String _readKeyForPreset(AiPreset preset) {
+    if (preset.apiKey.trim().isNotEmpty) return preset.apiKey.trim();
+    final byId = (_providerKeys[AiConfig.keySlotForProviderId(preset.id)] ?? '').trim();
+    if (byId.isNotEmpty) return byId;
+    return (_providerKeys[AiConfig.normalizeEndpoint(preset.baseUrl)] ?? '').trim();
+  }
+
   void _stashCurrentKeys() {
-    final curNorm = AiConfig.normalizeEndpoint(_baseUrl);
-    if (curNorm.isNotEmpty && _apiKey.trim().isNotEmpty) {
-      _providerKeys[curNorm] = _apiKey.trim();
+    final trimmedKey = _apiKey.trim();
+    if (trimmedKey.isNotEmpty) {
+      final activeId = AiConfig.findPresetId(
+        baseUrl: _baseUrl,
+        model: _model,
+        customProviders: _customProviders,
+      );
+      if (activeId != null) {
+        _providerKeys[AiConfig.keySlotForProviderId(activeId)] = trimmedKey;
+      } else {
+        final curNorm = AiConfig.normalizeEndpoint(_baseUrl);
+        if (curNorm.isNotEmpty) {
+          _providerKeys[curNorm] = trimmedKey;
+        }
+      }
     }
     final curVNorm = AiConfig.normalizeEndpoint(_visionBaseUrl);
     if (curVNorm.isNotEmpty && _visionKey.trim().isNotEmpty) {
@@ -79,10 +98,8 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
   Future<void> _selectAndSavePreset(AiPreset preset) async {
     if (_busy) return;
     _stashCurrentKeys();
-    final nextNorm = AiConfig.normalizeEndpoint(preset.baseUrl);
     final nextVNorm = AiConfig.normalizeEndpoint(preset.visionBaseUrl);
-    final nextKey =
-        preset.apiKey.trim().isNotEmpty ? preset.apiKey.trim() : (_providerKeys[nextNorm] ?? '');
+    final nextKey = _readKeyForPreset(preset);
 
     setState(() {
       _baseUrl = preset.baseUrl;
@@ -152,9 +169,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
     if (_isPresetActive(preset)) {
       return _apiKey.trim().isNotEmpty;
     }
-    if (preset.apiKey.trim().isNotEmpty) return true;
-    final norm = AiConfig.normalizeEndpoint(preset.baseUrl);
-    return (_providerKeys[norm] ?? '').trim().isNotEmpty;
+    return _readKeyForPreset(preset).isNotEmpty;
   }
 
   Future<void> _persistConfig({String? statusMessage}) async {
@@ -209,10 +224,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
   }
 
   Future<void> _openProviderEditPage({AiPreset? existing}) async {
-    final existingNorm = existing != null ? AiConfig.normalizeEndpoint(existing.baseUrl) : '';
-    final initialKey = existing != null && existing.apiKey.trim().isNotEmpty
-        ? existing.apiKey
-        : (existingNorm.isNotEmpty ? (_providerKeys[existingNorm] ?? '') : '');
+    final initialKey = existing != null ? _readKeyForPreset(existing) : '';
 
     final result = await Navigator.of(context).push<AiPreset>(
       MaterialPageRoute(
@@ -224,11 +236,11 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
     );
     if (result == null || !mounted) return;
 
-    final norm = AiConfig.normalizeEndpoint(result.baseUrl);
-    if (norm.isNotEmpty &&
-        result.apiKey.trim().isNotEmpty &&
-        (_providerKeys[norm] ?? '').trim().isEmpty) {
-      _providerKeys[norm] = result.apiKey.trim();
+    final idSlot = AiConfig.keySlotForProviderId(result.id);
+    if (result.apiKey.trim().isNotEmpty) {
+      _providerKeys[idSlot] = result.apiKey.trim();
+    } else {
+      _providerKeys.remove(idSlot);
     }
     setState(() {
       final idx = _customProviders.indexWhere((p) => p.id == result.id);
@@ -269,9 +281,18 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
     if (result == null || !mounted) return;
     final normPrimary = AiConfig.normalizeEndpoint(result.baseUrl);
     final normVision = AiConfig.normalizeEndpoint(result.visionBaseUrl);
+    final matchedId = AiConfig.findPresetId(
+      baseUrl: result.baseUrl,
+      model: result.model,
+      customProviders: _customProviders,
+    );
     setState(() {
-      if (prevApiKey.isNotEmpty && result.apiKey.trim().isEmpty && normPrimary.isNotEmpty) {
-        _providerKeys.remove(normPrimary);
+      if (prevApiKey.isNotEmpty && result.apiKey.trim().isEmpty) {
+        if (matchedId != null) {
+          _providerKeys.remove(AiConfig.keySlotForProviderId(matchedId));
+        } else if (normPrimary.isNotEmpty) {
+          _providerKeys.remove(normPrimary);
+        }
         _customProviders = _customProviders.map((p) {
           if (AiConfig.normalizeEndpoint(p.baseUrl) == normPrimary &&
               p.model.trim() == result.model.trim()) {
@@ -320,12 +341,10 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       if (wasActive) {
         if (remaining.isNotEmpty) {
           final next = remaining.first;
-          final nextNorm = AiConfig.normalizeEndpoint(next.baseUrl);
           final nextVNorm = AiConfig.normalizeEndpoint(next.visionBaseUrl);
           _baseUrl = next.baseUrl;
           _model = next.model;
-          _apiKey =
-              next.apiKey.trim().isNotEmpty ? next.apiKey.trim() : (_providerKeys[nextNorm] ?? '');
+          _apiKey = _readKeyForPreset(next);
           _visionBaseUrl = next.visionBaseUrl;
           _visionModel = next.visionModel;
           _visionKey = nextVNorm.isNotEmpty ? (_providerKeys[nextVNorm] ?? '') : '';
@@ -340,6 +359,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
         _connOk = null;
         _connMessage = null;
       }
+      _providerKeys.remove(AiConfig.keySlotForProviderId(preset.id));
       final stillUsed = remaining.any(
         (p) =>
             AiConfig.normalizeEndpoint(p.baseUrl) == norm ||
