@@ -100,7 +100,7 @@ String formatWorkoutMetaText(EntryItem w, int totalBurn) {
     return ('${entry.activeKcal} kcal', kCobaltAccent);
   }
   if (entry.kind == EntryKinds.weight && entry.jin != null) {
-    return ('${entry.jin!.toStringAsFixed(1)} 斤', kIndigoAccent);
+    return (formatWeight(entry.jin!), kIndigoAccent);
   }
   if (entry.sleepHours != null && entry.sleepHours! > 0) {
     return ('${entry.sleepHours} h', kInk);

@@ -74,7 +74,7 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
         widget.onPinChanged();
         if (mounted) {
           setState(() => _hasPin = true);
-          showAppToast(context, '本机 PIN 隐私锁已更新');
+          showAppToast(context, '密码锁已更新');
         }
       } catch (e) {
         if (mounted) showAppToast(context, '保存失败: $e', isError: true);
@@ -109,7 +109,7 @@ class _SecuritySubPageState extends State<SecuritySubPage> {
           widget.onPinChanged();
           if (mounted) {
             setState(() => _hasPin = false);
-            showAppToast(context, '已关闭本机 PIN 隐私锁');
+            showAppToast(context, '已关闭密码锁');
           }
         } catch (e) {
           if (mounted) showAppToast(context, '保存失败: $e', isError: true);

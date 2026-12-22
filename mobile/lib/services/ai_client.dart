@@ -342,19 +342,38 @@ $_sharedEntrySchema
     required EntryItem existing,
     String? rawTextOverride,
     String? hint,
+    List<String> userEdits = const [],
     List<String> imageDataUrls = const [],
+    http.Client? client,
   }) async {
+    final trimmedHint = hint?.trim() ?? '';
+    final hasUserCorrection = userEdits.isNotEmpty || trimmedHint.isNotEmpty;
+    final requirementText = trimmedHint.isNotEmpty
+        ? trimmedHint
+        : (userEdits.isNotEmpty
+            ? '用户已在编辑页手动修正了上述字段或明细，请严格基于修正后的内容与明细重新计算热量、营养素和点评，严禁退回旧识别结果。'
+            : '请重新核对图片与食材分量，给出更准确的卡路里、蛋白质和明细。');
+    final editsBlock = userEdits.isEmpty
+        ? ''
+        : '\n【本次手动修正项（最高优先级，必须保留并以此为准）】\n${userEdits.map((e) => '- $e').join('\n')}\n';
+
     final effectiveInput = '''
-【待重算记录】
+【待重算记录（当前编辑态）】
 - 日期: ${existing.occurredDate}
 - 类型: ${existing.kind}
 - 当前标题: ${existing.summary}
 - 原始描述: ${rawTextOverride ?? existing.rawText}
 - 当前指标: ${jsonEncode(existing.payload)}
-- 用户修正/重算要求: ${(hint == null || hint.trim().isEmpty) ? '请重新核对图片与食材分量，给出更准确的卡路里、蛋白质和明细。' : hint}
+$editsBlock- 用户修正/重算要求: $requirementText
 ''';
 
-    final prepared = await _prepareMultimodalInput(config, effectiveInput, imageDataUrls);
+    final prepared = await _prepareMultimodalInput(
+      config,
+      effectiveInput,
+      imageDataUrls,
+      imagesAreSecondary: hasUserCorrection,
+      client: client,
+    );
     final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
     if (route.apiKey.isEmpty) {
       throw StateError('未配置 AI API Key，请先在设置中填写。');
@@ -367,8 +386,14 @@ $snapshot
 
 $_sharedDomainRules
 
+【纠错优先级铁律（必须严格遵守）】
+1. 用户手动修改的标题、原始描述、食物明细、核心指标、“本次手动修正项”及“用户修正/重算要求”是最高优先级事实来源，严禁退回或改回旧的误识别内容。
+2. 附带图片或视觉模型 OCR 结果仅用于补充用户未提及的分量/烹饪方式/遗漏项；凡与用户修正冲突的食物名称、食材种类、运动类型或数值，必须严格以用户修正为准。
+3. 若用户修改了食物名称/明细但未手改热量或三大营养素，请依据修正后的食物与分量重新估算 `kcal`、`protein_g`、`carbs_g`、`fat_g`、`items` 与 `ai_comment`；若用户已明确修改某个单品或指标数值，请尊重该数值并同步更新汇总。
+4. 若用户仅要求局部调整（如“米饭只吃一半”），请保留其余未提及的正确项。
+
 【任务】
-根据用户的修正要求（以及原图/原文），**重新计算这一条记录**的 `summary`、`payload`（包括明细 `items` 与总热量 `kcal`）和 `ai_comment`。
+根据上述当前编辑态、手动修正项与修正要求（以及必要的辅助图片信息），**重新计算这一条记录**的 `summary`、`payload`（包括明细 `items` 与总热量 `kcal`）和 `ai_comment`。
 只输出 1 条更新后的条目放入 `entries` 数组。
 
 【输出格式：严格输出合法 JSON 对象】
@@ -391,6 +416,7 @@ $_sharedEntrySchema
       model: route.model,
       messages: messages,
       wantJsonObject: prepared.remainingImages.isEmpty,
+      client: client,
     );
     final parsed = _parseJsonResponse(
       raw,
@@ -491,7 +517,9 @@ $_sharedEntrySchema
     AiConfig config,
     String? userText,
     List<String> imageDataUrls, {
+    bool imagesAreSecondary = false,
     void Function(String status)? onProgress,
+    http.Client? client,
   }) async {
     if (imageDataUrls.isEmpty) {
       return (effectiveText: userText ?? '', remainingImages: const <String>[]);
@@ -505,8 +533,9 @@ $_sharedEntrySchema
 
     if (!useTwoStageOcr) {
       onProgress?.call('正在识别 ${imageDataUrls.length} 张图片…');
-      final header =
-          '本次共附带 ${imageDataUrls.length} 张图片（按顺序编号为 图0 ~ 图${imageDataUrls.length - 1}），请按各自所属事件拆分 entries 并填写对应的 media_indexes。';
+      final header = imagesAreSecondary
+          ? '【重要】本次附带 ${imageDataUrls.length} 张图片（图0 ~ 图${imageDataUrls.length - 1}），仅作辅助核对；若与用户手动修正项或修正要求冲突，必须严格以用户修正为准，严禁退回旧识别结果。'
+          : '本次共附带 ${imageDataUrls.length} 张图片（按顺序编号为 图0 ~ 图${imageDataUrls.length - 1}），请按各自所属事件拆分 entries 并填写对应的 media_indexes。';
       final combined =
           (userText == null || userText.trim().isEmpty) ? header : '$header\n$userText';
       return (effectiveText: combined, remainingImages: imageDataUrls);
@@ -531,7 +560,9 @@ $_sharedEntrySchema
         futures.add(() async {
           final promptText = (userText == null || userText.trim().isEmpty)
               ? '这是【图$imageIdx】，请提取图中食物或运动数字指标：'
-              : '这是【图$imageIdx】（用户整体附言：$userText），请提取这张图中的客观信息：';
+              : (imagesAreSecondary
+                  ? '这是【图$imageIdx】。用户正在纠错重算，请结合以下说明提取图中对应的分量/烹饪方式/遗漏项（不要否定用户的纠错）：\n$userText'
+                  : '这是【图$imageIdx】（用户整体附言：$userText），请提取这张图中的客观信息：');
           final text = await _callChatCompletions(
             baseUrl: vis.baseUrl,
             apiKey: vis.apiKey,
@@ -541,6 +572,7 @@ $_sharedEntrySchema
               _buildUserMessage(promptText, [imageDataUrls[imageIdx]]),
             ],
             wantJsonObject: false,
+            client: client,
           );
           results[imageIdx] = '【图$imageIdx 识别结果】\n${text.trim()}';
           completed++;
@@ -552,12 +584,22 @@ $_sharedEntrySchema
 
     final userEcho =
         (userText == null || userText.trim().isEmpty) ? '' : '用户原话：$userText\n';
-    final combined = '''
-本次共上传 ${imageDataUrls.length} 张图片（编号 0 ~ ${imageDataUrls.length - 1}）。请根据每张图的内容拆分 entries，并为每条填写对应的 `media_indexes`（例如某餐只对应图0填 [0]，某次运动对应图2填 [2]）。
-$userEcho[视觉模型(${vis.model})逐图识别结果]
+    final ocrHeader = imagesAreSecondary
+        ? '[原图辅助 OCR（视觉模型：${vis.model}，仅供参考，可能存在误识别；若与用户手动修正项或修正要求冲突，必须严格以用户修正为准）]'
+        : '[视觉模型(${vis.model})逐图识别结果]';
+    final combined = imagesAreSecondary
+        ? '''
+$userEcho
+$ocrHeader
 ${results.join('\n\n')}
 '''
-        .trim();
+            .trim()
+        : '''
+本次共上传 ${imageDataUrls.length} 张图片（编号 0 ~ ${imageDataUrls.length - 1}）。请根据每张图的内容拆分 entries，并为每条填写对应的 `media_indexes`（例如某餐只对应图0填 [0]，某次运动对应图2填 [2]）。
+$userEcho$ocrHeader
+${results.join('\n\n')}
+'''
+            .trim();
 
     return (effectiveText: combined, remainingImages: const <String>[]);
   }
@@ -568,7 +610,9 @@ ${results.join('\n\n')}
     required String model,
     required List<Map<String, dynamic>> messages,
     required bool wantJsonObject,
+    http.Client? client,
   }) async {
+    final httpClient = client ?? _httpClient;
     var endpoint = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     if (!endpoint.toLowerCase().endsWith('/chat/completions')) {
       endpoint = '$endpoint/chat/completions';
@@ -581,7 +625,7 @@ ${results.join('\n\n')}
       if (wantJsonObject) 'response_format': {'type': 'json_object'},
     };
 
-    var resp = await _httpClient
+    var resp = await httpClient
         .post(
           Uri.parse(endpoint),
           headers: {
@@ -594,7 +638,7 @@ ${results.join('\n\n')}
 
     if (resp.statusCode == 400 && wantJsonObject) {
       body.remove('response_format');
-      resp = await _httpClient
+      resp = await httpClient
           .post(
             Uri.parse(endpoint),
             headers: {

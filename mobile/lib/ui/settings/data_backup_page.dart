@@ -91,12 +91,12 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
               ),
               const SizedBox(height: 14),
               Text(
-                '导出离线备份 (.zip)',
+                '导出备份',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kInk),
               ),
               const SizedBox(height: 4),
               Text(
-                '可按需决定是否在备份中打包 AI 供应商与 API Key',
+                '选择是否一并备份 AI 配置和密钥',
                 style: TextStyle(fontSize: 12, color: kSub),
               ),
               const SizedBox(height: 16),
@@ -113,7 +113,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: const Text(
-                    '仅导出记录与图片（不含 AI 密钥）',
+                    '只导出记录和图片（更安全）',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -133,7 +133,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: const Text(
-                    '含 AI 配置与密钥一并导出',
+                    '连同 AI 配置一起导出',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -150,7 +150,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
     setState(() => _busy = true);
     showAppToast(
       context,
-      includeAiConfig ? '正在打包完整备份（含图片与 AI 配置）…' : '正在打包离线备份（含图片，不含 AI 密钥）…',
+      '正在打包备份…',
     );
     try {
       final zipBytes = await BackupService.exportZipBytes(
@@ -174,7 +174,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
       widget.onDataChanged();
       if (mounted) {
         setState(() => _lastBackupAt = latestBackup);
-        showAppToast(context, '已生成 $name（${(zipBytes.length / 1024).round()} KB）');
+        showAppToast(context, '备份已生成（${(zipBytes.length / 1024).round()} KB）');
       }
     } catch (e) {
       if (mounted) {
@@ -211,12 +211,12 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
               ),
               const SizedBox(height: 14),
               Text(
-                '导入备份文件 (.zip / .json)',
+                '导入备份',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kInk),
               ),
               const SizedBox(height: 4),
               Text(
-                '增量合并会自动跳过重复项；整库覆盖会替换全部本机记录',
+                '合并会跳过重复记录；覆盖会替换本机全部数据',
                 style: TextStyle(fontSize: 12, color: kSub),
               ),
               const SizedBox(height: 16),
@@ -233,7 +233,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: const Text(
-                    '增量合并导入（推荐）',
+                    '合并导入（推荐）',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -253,7 +253,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
                   child: const Text(
-                    '整库覆盖恢复（危险）',
+                    '覆盖恢复',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -271,10 +271,9 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('整库覆盖恢复？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          title: const Text('确认覆盖全部数据？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
           content: Text(
-            '覆盖导入会清空并替换本机全部记录、对话、个人档案与身体标签数据；'
-            '若备份中包含 AI 配置，也将整份替换本机全部 AI 供应商与 API Key。确认继续？',
+            '将清空并替换本机所有记录、对话、档案与标签。如果备份里含 AI 配置，也会一并替换。',
             style: TextStyle(fontSize: 13, color: kSub),
           ),
           actions: [
@@ -313,8 +312,8 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
             : '';
         showAppToast(
           context,
-          '导入完成：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图$aiMsg'
-          '${res.skippedDuplicates > 0 ? '（跳过重复 ${res.skippedDuplicates} 条）' : ''}',
+          '导入完成：新增 ${res.importedEntries} 条记录、${res.importedMessages} 条对话、${res.importedMediaFiles} 张图片$aiMsg'
+          '${res.skippedDuplicates > 0 ? '，跳过重复 ${res.skippedDuplicates} 条' : ''}',
         );
       }
     } catch (e) {
@@ -365,7 +364,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                           Text(
                             _lastBackupAt.isNotEmpty
                                 ? '上次导出：$_lastBackupAt'
-                                : '所有数据仅存于本机 SQLite，建议定期导出 .zip 备份',
+                                : '数据仅保存在这台手机，建议偶尔导出备份',
                             style: TextStyle(
                               fontSize: 12,
                               color: kMuted,
@@ -380,17 +379,17 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
               ),
             ],
           ),
-          settingsGroupHeader('离线备份 (.zip / .json)'),
+          settingsGroupHeader('备份与恢复'),
           settingsGroupedContainer(
             children: [
               settingsNavRow(
-                title: '导出 .zip 离线备份',
+                title: '导出备份',
                 trailing: Icon(Icons.download_outlined, size: 18, color: kMuted),
                 onTap: _busy ? null : _openExportModeSheet,
               ),
               Divider(height: 1, indent: 16, color: kHairline),
               settingsNavRow(
-                title: '合并 / 覆盖导入',
+                title: '导入备份',
                 trailing: Icon(Icons.upload_file_outlined, size: 18, color: kMuted),
                 onTap: _busy ? null : _openImportModeSheet,
               ),
@@ -399,7 +398,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
           Padding(
             padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text(
-              '离线导出默认不包含 AI API Key 与本机 PIN 锁；导入旧版含同步字段的备份时会自动兼容忽略。',
+              '导出默认不含 AI 密钥和密码锁，分享给别人更放心。',
               style: TextStyle(fontSize: 12, height: 1.45, color: kMuted),
             ),
           ),

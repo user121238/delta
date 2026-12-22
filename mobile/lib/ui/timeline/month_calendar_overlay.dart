@@ -5,6 +5,163 @@ import '../widgets/shared_widgets.dart';
 import 'timeline_models.dart';
 import 'weather_sheet.dart';
 
+Future<void> showMonthCalendarSheet({
+  required BuildContext context,
+  required DateTime initialMonth,
+  required Map<String, DayRollup> rollups,
+  required Map<String, DailyWeather> dailyWeather,
+  required String initialSelectedDate,
+  required String today,
+  required ValueChanged<DateTime> onChangeCalendarMonth,
+  required ValueChanged<String> onSelectDate,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: kCanvas,
+    barrierColor: Colors.black.withValues(alpha: 0.32),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    builder: (sheetCtx) => _MonthCalendarSheetBody(
+      initialMonth: initialMonth,
+      rollups: rollups,
+      dailyWeather: dailyWeather,
+      initialSelectedDate: initialSelectedDate,
+      today: today,
+      onChangeCalendarMonth: onChangeCalendarMonth,
+      onSelectDate: onSelectDate,
+    ),
+  );
+}
+
+class _MonthCalendarSheetBody extends StatefulWidget {
+  final DateTime initialMonth;
+  final Map<String, DayRollup> rollups;
+  final Map<String, DailyWeather> dailyWeather;
+  final String initialSelectedDate;
+  final String today;
+  final ValueChanged<DateTime> onChangeCalendarMonth;
+  final ValueChanged<String> onSelectDate;
+
+  const _MonthCalendarSheetBody({
+    required this.initialMonth,
+    required this.rollups,
+    required this.dailyWeather,
+    required this.initialSelectedDate,
+    required this.today,
+    required this.onChangeCalendarMonth,
+    required this.onSelectDate,
+  });
+
+  @override
+  State<_MonthCalendarSheetBody> createState() => _MonthCalendarSheetBodyState();
+}
+
+class _MonthCalendarSheetBodyState extends State<_MonthCalendarSheetBody> {
+  late PageController _pageCtrl;
+  late DateTime _month;
+  late String _selectedDate;
+  bool _syncingPage = false;
+  int _syncToken = 0;
+
+  int _monthIndex(int year, int month) {
+    final idx = (year - 2020) * 12 + (month - 1);
+    return idx < 0 ? 0 : idx;
+  }
+
+  DateTime _monthFromIndex(int index) {
+    final y = 2020 + (index ~/ 12);
+    final m = (index % 12) + 1;
+    return DateTime(y, m);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _month = DateTime(widget.initialMonth.year, widget.initialMonth.month);
+    _selectedDate = widget.initialSelectedDate;
+    _pageCtrl = PageController(initialPage: _monthIndex(_month.year, _month.month));
+  }
+
+  @override
+  void dispose() {
+    _pageCtrl.dispose();
+    super.dispose();
+  }
+
+  void _changeMonth(DateTime nextMonth) {
+    final targetIdx = _monthIndex(nextMonth.year, nextMonth.month);
+    setState(() => _month = DateTime(nextMonth.year, nextMonth.month));
+    widget.onChangeCalendarMonth(_month);
+    if (_pageCtrl.hasClients && (_pageCtrl.page?.round() ?? targetIdx) != targetIdx) {
+      final token = ++_syncToken;
+      _syncingPage = true;
+      _pageCtrl
+          .animateToPage(
+            targetIdx,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        if (token == _syncToken) _syncingPage = false;
+      });
+    }
+  }
+
+  void _selectDate(String dateKey) {
+    setState(() {
+      _selectedDate = dateKey;
+      final parsed = DateTime.tryParse(dateKey);
+      if (parsed != null) {
+        _month = DateTime(parsed.year, parsed.month);
+      }
+    });
+    widget.onSelectDate(dateKey);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final todayParsed = DateTime.tryParse(widget.today) ?? DateTime.now();
+    final activeDateKey = _selectedDate;
+    final activeRollup = widget.rollups[activeDateKey] ?? const DayRollup();
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
+      child: SingleChildScrollView(
+        child: MonthCalendarOverlay(
+          controller: _pageCtrl,
+          calendarMonth: _month,
+          maxMonthIndex: _monthIndex(todayParsed.year, todayParsed.month),
+          currentMonthIndex: _monthIndex(_month.year, _month.month),
+          monthFromIndex: _monthFromIndex,
+          rollups: widget.rollups,
+          dailyWeather: widget.dailyWeather,
+          selectedDate: _selectedDate,
+          activeDateKey: activeDateKey,
+          activeRollup: activeRollup,
+          today: widget.today,
+          onChangeCalendarMonth: _changeMonth,
+          onMonthPageChanged: (pageIdx) {
+            if (_syncingPage) return;
+            final nextM = _monthFromIndex(pageIdx);
+            if (nextM.year != _month.year || nextM.month != _month.month) {
+              setState(() => _month = nextM);
+              widget.onChangeCalendarMonth(nextM);
+            }
+          },
+          onSelectDate: _selectDate,
+          onClose: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+  }
+}
+
 class MonthCalendarOverlay extends StatelessWidget {
   final PageController controller;
   final DateTime calendarMonth;
@@ -74,95 +231,54 @@ class MonthCalendarOverlay extends StatelessWidget {
             ),
             const SizedBox(height: 4),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-            child: Row(
-              children: [
-                InkWell(
-                  onTap: atMinMonth ? null : () => onChangeCalendarMonth(DateTime(year, month - 1)),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      Icons.chevron_left_rounded,
-                      size: 18,
-                      color: atMinMonth ? kHairline : kSub,
+              padding: const EdgeInsets.fromLTRB(12, 4, 16, 6),
+              child: Row(
+                children: [
+                  InkWell(
+                    onTap: atMinMonth ? null : () => onChangeCalendarMonth(DateTime(year, month - 1)),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.chevron_left_rounded,
+                        size: 20,
+                        color: atMinMonth ? kHairline : kSub,
+                      ),
                     ),
                   ),
-                ),
-                Flexible(
-                  child: Text(
-                    '$year年$month月',
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: kInk,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  ),
-                ),
-                InkWell(
-                  onTap: atMaxMonth ? null : () => onChangeCalendarMonth(DateTime(year, month + 1)),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: atMaxMonth ? kHairline : kSub,
-                    ),
-                  ),
-                ),
-                const Spacer(),
-                _legendDot(kCobaltAccent, '轨迹'),
-                const SizedBox(width: 8),
-                _legendBar(kCobaltAccent, '消耗'),
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: () {
-                    onSelectDate('all');
-                    onClose();
-                  },
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: selectedDate == 'all' ? kInk : kSurface,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text(
-                      '全部',
+                      '$year年$month月',
+                      maxLines: 1,
+                      softWrap: false,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600,
-                        color: selectedDate == 'all' ? kOnInk : kSub,
+                        color: kInk,
+                        fontFeatures: kTabularFigures,
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                InkWell(
-                  onTap: onClose,
-                  borderRadius: BorderRadius.circular(6),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: kSurface,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '收起',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: kSub,
+                  InkWell(
+                    onTap: atMaxMonth ? null : () => onChangeCalendarMonth(DateTime(year, month + 1)),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: atMaxMonth ? kHairline : kSub,
                       ),
                     ),
                   ),
-                ),
-              ],
+                  const Spacer(),
+                  _legendDot(kCobaltAccent, '轨迹'),
+                  const SizedBox(width: 10),
+                  _legendBar(kCobaltAccent, '消耗'),
+                ],
+              ),
             ),
-          ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
             child: Row(
@@ -253,7 +369,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                                     if (activeRollup.weightJin != null) ...[
                                       const SizedBox(width: 8),
                                       Text(
-                                        '${activeRollup.weightJin!.toStringAsFixed(1)} 斤',
+                                        formatWeight(activeRollup.weightJin!),
                                         style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w700,
@@ -265,7 +381,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                                     if (activeRollup.weightDelta != null) ...[
                                       const SizedBox(width: 6),
                                       Text(
-                                        '${activeRollup.weightDelta! <= 0 ? '↓' : '↑'}${activeRollup.weightDelta!.abs().toStringAsFixed(1)}',
+                                        '${activeRollup.weightDelta! <= 0 ? '↓' : '↑'}${formatWeightDeltaNum(activeRollup.weightDelta!)}',
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
@@ -498,7 +614,7 @@ class MonthCalendarOverlay extends StatelessWidget {
                     ],
                   ),
                   Text(
-                    r.weightJin != null ? r.weightJin!.toStringAsFixed(1) : ' ',
+                    r.weightJin != null ? formatWeightNum(r.weightJin!) : ' ',
                     style: TextStyle(
                       fontSize: 10.5,
                       height: 1.0,

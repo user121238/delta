@@ -73,9 +73,12 @@ class _TrendsPageState extends State<TrendsPage> {
     final weightDelta = (activeWeight != null && prevWeight != null)
         ? double.parse((activeWeight.weightJin - prevWeight.weightJin).toStringAsFixed(1))
         : null;
-    final weightDeltaStr = weightDelta == null
+    final weightDeltaDisplay = weightDelta == null
+        ? null
+        : double.parse(jinToDisplayWeight(weightDelta).toStringAsFixed(1));
+    final weightDeltaStr = weightDeltaDisplay == null
         ? ''
-        : ' (${weightDelta == 0 ? '±0.0' : '${weightDelta < 0 ? '↓' : '↑'}${weightDelta.abs().toStringAsFixed(1)}'})';
+        : ' (${weightDeltaDisplay == 0 ? '±0.0' : '${weightDeltaDisplay < 0 ? '↓' : '↑'}${weightDeltaDisplay.abs().toStringAsFixed(1)}'})';
     final bonusPct = (effectiveProfile.exerciseBonusRatio * 100).round();
     final todayShort = today.date.length >= 10 ? today.date.substring(5) : today.date;
 
@@ -129,7 +132,7 @@ class _TrendsPageState extends State<TrendsPage> {
         ),
         Expanded(
           child: ListView(
-            padding: EdgeInsets.only(bottom: 108 + MediaQuery.paddingOf(context).bottom),
+            padding: const EdgeInsets.only(bottom: 40),
             children: [
         // 1. 今日能量账本
         Container(
@@ -168,7 +171,7 @@ class _TrendsPageState extends State<TrendsPage> {
                       child: Padding(
                         padding: const EdgeInsets.only(right: 10),
                         child: _ledgerMetric(
-                          label: '已确认摄入',
+                          label: '摄入',
                           value: formatCommaInt(today.intakeKcal),
                           color: kInk,
                         ),
@@ -200,12 +203,24 @@ class _TrendsPageState extends State<TrendsPage> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                '今日预算 ${formatCommaInt(today.budgetKcal)} kcal（基础 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} + 运动 $bonusPct% 加成）',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: kMuted,
-                  fontFeatures: kTabularFigures,
+              _infoTooltip(
+                message:
+                    '基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal'
+                    ' + 运动加成 ${(today.workoutKcal * effectiveProfile.exerciseBonusRatio).round()} kcal（折算 $bonusPct%）',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '今日预算 ${formatCommaInt(today.budgetKcal)} kcal',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: kMuted,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(Icons.info_outline_rounded, size: 13.5, color: kMuted),
+                  ],
                 ),
               ),
               const SizedBox(height: 16),
@@ -233,16 +248,25 @@ class _TrendsPageState extends State<TrendsPage> {
 
               if (today.hasHighSodium) ...[
                 const SizedBox(height: 14),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: kAmberSoftBg,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    '今日含高钠餐食，明早称重若微涨多为储水，注意多喝温水。',
-                    style: TextStyle(fontSize: 12.5, color: kDraftFg),
+                _infoTooltip(
+                  message: '高钠容易暂时储水，明早称重若微涨属正常波动，多喝温水即可。',
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: kAmberSoftBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '今日偏咸 · 注意补水',
+                          style: TextStyle(fontSize: 12, color: kDraftFg),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(Icons.info_outline_rounded, size: 13, color: kDraftFg),
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -269,9 +293,19 @@ class _TrendsPageState extends State<TrendsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '体重趋势',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '体重趋势',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                            ),
+                            const SizedBox(width: 5),
+                            _infoTooltip(
+                              message: '7日均线用于平滑单日波动；拟合速率按当前时间窗内的体重线性回归估算。',
+                              child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 5),
                         _buildChartLegend(),
@@ -294,7 +328,7 @@ class _TrendsPageState extends State<TrendsPage> {
                           child: Text(
                             goalReached
                                 ? '已达标'
-                                : '距目标 -${diffFromTarget.toStringAsFixed(1)} 斤',
+                                : '距目标 -${formatWeight(diffFromTarget)}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -305,7 +339,7 @@ class _TrendsPageState extends State<TrendsPage> {
                         ),
                       const SizedBox(height: 4),
                       Text(
-                        '目标 ${widget.targetWeightJin.toStringAsFixed(1)} 斤',
+                        '目标 ${formatWeight(widget.targetWeightJin)}',
                         style: TextStyle(
                           fontSize: 12,
                           color: kMuted,
@@ -334,7 +368,7 @@ class _TrendsPageState extends State<TrendsPage> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    '暂无确认的体重记录，点底部「+ 记一笔」记录晨重',
+                    '暂无体重记录',
                     style: TextStyle(fontSize: 13, color: kMuted),
                   ),
                 )
@@ -355,8 +389,8 @@ class _TrendsPageState extends State<TrendsPage> {
                             border: Border.all(color: kTooltipBorder),
                           ),
                           child: Text(
-                            '${activeWeight.date.substring(5)} · 晨重 ${activeWeight.weightJin.toStringAsFixed(1)}$weightDeltaStr'
-                            '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${activeWeight.movingAvg7Jin!.toStringAsFixed(2)}' : ''}',
+                            '${activeWeight.date.substring(5)} · 晨重 ${formatWeightNum(activeWeight.weightJin)}$weightDeltaStr'
+                            '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${formatWeightNum(activeWeight.movingAvg7Jin!, decimals: 2)}' : ''}',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
@@ -412,6 +446,7 @@ class _TrendsPageState extends State<TrendsPage> {
                           targetWeightJin: widget.targetWeightJin,
                           selectedIdx: weightIdx!,
                           isDark: isDeltaDarkMode,
+                          useKg: isWeightUnitKg,
                         ),
                       ),
                     ),
@@ -467,19 +502,23 @@ class _TrendsPageState extends State<TrendsPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          '近 14 日热量节奏',
-                          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '近 14 日热量节奏',
+                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                            ),
+                            const SizedBox(width: 5),
+                            _infoTooltip(
+                              message:
+                                  '深柱为摄入，蓝柱为运动。\n虚线为基础预算 ${formatCommaInt(widget.dailyBudgetKcal)} kcal，运动按 $bonusPct% 折算加成。',
+                              child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          '深柱摄入 · 蓝柱运动 · 虚线 ${widget.dailyBudgetKcal} · 折算 ${(effectiveProfile.exerciseBonusRatio * 100).round()}%',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: kMuted,
-                            fontFeatures: kTabularFigures,
-                          ),
-                        ),
+                        const SizedBox(height: 5),
+                        _buildRhythmLegend(),
                       ],
                     ),
                   ),
@@ -524,6 +563,92 @@ class _TrendsPageState extends State<TrendsPage> {
         ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+
+  Widget _infoTooltip({
+    required String message,
+    required Widget child,
+  }) {
+    return Tooltip(
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 4),
+      preferBelow: true,
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: kInk,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      textStyle: TextStyle(
+        fontFamily: kProseFontFamily,
+        fontFamilyFallback: kProseFontFallback,
+        fontSize: 12,
+        height: 1.45,
+        color: kOnInk,
+        fontFeatures: kTabularFigures,
+      ),
+      message: message,
+      child: child,
+    );
+  }
+
+  Widget _buildRhythmLegend() {
+    return Wrap(
+      spacing: 12,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: kInk,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text('摄入', style: TextStyle(fontSize: 12, color: kMuted)),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(
+                color: kCobaltAccent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Text('运动', style: TextStyle(fontSize: 12, color: kMuted)),
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 12,
+              height: 2,
+              child: CustomPaint(painter: _HorizontalDashPainter(color: kMuted)),
+            ),
+            const SizedBox(width: 4),
+            Text('预算线', style: TextStyle(fontSize: 12, color: kMuted)),
+          ],
         ),
       ],
     );
@@ -655,7 +780,7 @@ class _TrendsPageState extends State<TrendsPage> {
             borderRadius: BorderRadius.circular(6),
           ),
           child: Text(
-            '拟合速率 $arrow${rate.abs().toStringAsFixed(2)} 斤/周',
+            '拟合速率 $arrow${jinToDisplayWeight(rate).abs().toStringAsFixed(2)} $weightUnitLabel/周',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
@@ -667,7 +792,7 @@ class _TrendsPageState extends State<TrendsPage> {
         if (etaShort != null) ...[
           const SizedBox(width: 8),
           Text(
-            '按当前节奏预计 $etaShort 达标',
+            '预计 $etaShort 达标',
             style: TextStyle(
               fontSize: 12,
               color: kSub,
@@ -683,7 +808,7 @@ class _TrendsPageState extends State<TrendsPage> {
     final ma = weekly.maDeltaJin;
     final maText = ma == null
         ? '--'
-        : '${ma <= 0 ? '↓' : '↑'}${ma.abs().toStringAsFixed(1)} 斤';
+        : '${ma <= 0 ? '↓' : '↑'}${formatWeightDeltaNum(ma)} $weightUnitLabel';
     final maColor = ma == null ? kMuted : (ma <= 0 ? kEmeraldAccent : kAmberAccent);
 
     return Container(
@@ -984,12 +1109,14 @@ class _WeightChartPainter extends CustomPainter {
   final double targetWeightJin;
   final int selectedIdx;
   final bool isDark;
+  final bool useKg;
 
   _WeightChartPainter({
     required this.points,
     required this.targetWeightJin,
     required this.selectedIdx,
     this.isDark = false,
+    this.useKg = false,
   });
 
   @override
@@ -999,10 +1126,11 @@ class _WeightChartPainter extends CustomPainter {
     const padT = 14.0;
     const padB = 18.0;
 
+    final targetVal = jinToDisplayWeight(targetWeightJin);
     final vals = <double>[
-      targetWeightJin,
-      ...points.map((p) => p.weightJin),
-      ...points.where((p) => p.movingAvg7Jin != null).map((p) => p.movingAvg7Jin!),
+      targetVal,
+      ...points.map((p) => jinToDisplayWeight(p.weightJin)),
+      ...points.where((p) => p.movingAvg7Jin != null).map((p) => jinToDisplayWeight(p.movingAvg7Jin!)),
     ];
     final rawMin = vals.reduce(min);
     final rawMax = vals.reduce(max);
@@ -1060,7 +1188,7 @@ class _WeightChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(padL - 8 - tp.width, y - tp.height / 2));
     }
 
-    final targetY = yOf(targetWeightJin);
+    final targetY = yOf(targetVal);
     _drawDashedLine(
       canvas,
       Offset(padL, targetY),
@@ -1074,7 +1202,7 @@ class _WeightChartPainter extends CustomPainter {
     final targetLabel = TextPainter(
       textDirection: TextDirection.ltr,
       text: TextSpan(
-        text: '目标 ${targetWeightJin.toStringAsFixed(1)} 斤',
+        text: '目标 ${formatWeight(targetWeightJin)}',
         style: TextStyle(
           fontFamily: kAppFontFamily,
           fontFamilyFallback: kAppFontFallback,
@@ -1098,9 +1226,9 @@ class _WeightChartPainter extends CustomPainter {
     targetLabel.paint(canvas, Offset(labelX, labelY));
 
     if (points.length >= 2) {
-      final rawPath = Path()..moveTo(xOf(0), yOf(points[0].weightJin));
+      final rawPath = Path()..moveTo(xOf(0), yOf(jinToDisplayWeight(points[0].weightJin)));
       for (var i = 1; i < points.length; i++) {
-        rawPath.lineTo(xOf(i), yOf(points[i].weightJin));
+        rawPath.lineTo(xOf(i), yOf(jinToDisplayWeight(points[i].weightJin)));
       }
       canvas.drawPath(
         rawPath,
@@ -1114,7 +1242,7 @@ class _WeightChartPainter extends CustomPainter {
     final maOffsets = <Offset>[];
     for (var i = 0; i < points.length; i++) {
       final ma = points[i].movingAvg7Jin;
-      if (ma != null) maOffsets.add(Offset(xOf(i), yOf(ma)));
+      if (ma != null) maOffsets.add(Offset(xOf(i), yOf(jinToDisplayWeight(ma))));
     }
     if (maOffsets.length >= 2) {
       final maPath = Path()..moveTo(maOffsets[0].dx, maOffsets[0].dy);
@@ -1133,7 +1261,7 @@ class _WeightChartPainter extends CustomPainter {
     }
 
     for (var i = 0; i < points.length; i++) {
-      final pt = Offset(xOf(i), yOf(points[i].weightJin));
+      final pt = Offset(xOf(i), yOf(jinToDisplayWeight(points[i].weightJin)));
       if (i == selectedIdx) {
         canvas.drawCircle(pt, 7, Paint()..color = kInk.withValues(alpha: 0.12));
       }
@@ -1169,5 +1297,6 @@ class _WeightChartPainter extends CustomPainter {
       oldDelegate.points != points ||
       oldDelegate.targetWeightJin != targetWeightJin ||
       oldDelegate.selectedIdx != selectedIdx ||
-      oldDelegate.isDark != isDark;
+      oldDelegate.isDark != isDark ||
+      oldDelegate.useKg != useKg;
 }

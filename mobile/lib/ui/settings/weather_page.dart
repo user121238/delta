@@ -170,7 +170,7 @@ class _WeatherSubPageState extends State<WeatherSubPage> {
               if (_settings.hasCity) ...[
                 Divider(height: 1, indent: 20, color: kHairline),
                 settingsNavRow(
-                  title: '今日天气快照',
+                  title: '今日天气',
                   trailing: _refreshing
                       ? SizedBox(
                           width: 16,
@@ -198,7 +198,7 @@ class _WeatherSubPageState extends State<WeatherSubPage> {
             ],
           ),
 
-          settingsGroupHeader('搜索城市（免定位权限）'),
+          settingsGroupHeader('搜索城市'),
           settingsGroupedContainer(
             children: [
               Padding(
@@ -250,14 +250,7 @@ class _WeatherSubPageState extends State<WeatherSubPage> {
                   Divider(height: 1, indent: 16, color: kHairline),
                   settingsNavRow(
                     title: city.subtitle.isEmpty ? city.name : '${city.name} · ${city.subtitle}',
-                    trailing: Text(
-                      '${city.latitude.toStringAsFixed(1)}, ${city.longitude.toStringAsFixed(1)}',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: kMuted,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, size: 17, color: kMuted),
                     onTap: () => _selectCity(city),
                   ),
                 ],

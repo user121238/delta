@@ -592,6 +592,28 @@ class AppDb {
     return _setSetting('theme_mode', clean);
   }
 
+  Future<double> getFontScaleSetting() async {
+    final raw = ((await _getSetting('font_scale')) ?? '').trim();
+    final parsed = double.tryParse(raw);
+    if (parsed == null || parsed.isNaN || parsed.isInfinite) return 1.0;
+    return parsed.clamp(0.85, 1.40);
+  }
+
+  Future<void> saveFontScaleSetting(double scale) {
+    final clean = scale.clamp(0.85, 1.40);
+    return _setSetting('font_scale', clean.toStringAsFixed(2));
+  }
+
+  Future<String> getWeightUnitSetting() async {
+    final raw = ((await _getSetting('weight_unit')) ?? '').trim().toLowerCase();
+    return raw == 'kg' ? 'kg' : 'jin';
+  }
+
+  Future<void> saveWeightUnitSetting(String unit) {
+    final clean = unit.trim().toLowerCase() == 'kg' ? 'kg' : 'jin';
+    return _setSetting('weight_unit', clean);
+  }
+
   Future<WeatherSettings> getWeatherSettings() async {
     final raw = await _getSetting('weather_settings');
     if (raw == null || raw.trim().isEmpty) return const WeatherSettings();

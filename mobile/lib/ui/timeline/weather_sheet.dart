@@ -178,7 +178,7 @@ class _WeatherEditSheetState extends State<_WeatherEditSheet> {
             ),
             const SizedBox(height: 4),
             Text(
-              '手动修改后，当日自动刷新不会覆盖此记录',
+              '改过之后，今天不会再被自动覆盖',
               style: TextStyle(fontSize: 12, color: kMuted),
             ),
             const SizedBox(height: 14),

@@ -212,7 +212,7 @@ class _AboutSubPageState extends State<AboutSubPage> {
               ),
             ],
           ),
-          settingsGroupHeader('更新日志（点击展开往期版本）'),
+          settingsGroupHeader('更新日志'),
           settingsGroupedContainer(
             children: [
               for (var i = 0; i < kChangelogReleases.length; i++) ...[

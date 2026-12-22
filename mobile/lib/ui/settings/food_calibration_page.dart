@@ -469,7 +469,7 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
                     ),
                   )
                 else ...[
-                  settingsGroupHeader('已校准食物（${filtered.length} 项 · 滑动可删除）'),
+                  settingsGroupHeader('已保存的食物（${filtered.length}）'),
                   settingsGroupedContainer(
                     children: [
                       for (var i = 0; i < filtered.length; i++) ...[
@@ -542,7 +542,7 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
                   child: Text(
-                    '每次 AI 智能拆解、重算与复盘对话时，会自动优先注入关键词命中及最近更新的最多 30 项校准基准，并随离线备份导出/合并。',
+                    '常吃的食物存这里，AI 估算热量时会优先按你的数字来算。',
                     style: TextStyle(
                       fontFamily: kProseFontFamily,
                       fontFamilyFallback: kProseFontFallback,

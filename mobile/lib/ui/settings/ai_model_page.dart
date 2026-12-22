@@ -105,7 +105,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
     setState(() {
       _testingConn = true;
       _connOk = null;
-      _connMessage = '正在检测端点与鉴权…';
+      _connMessage = '正在测试连接…';
     });
     try {
       final res = await AiClient.testConnection(
@@ -197,7 +197,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
       );
       widget.onSaved();
       if (mounted) {
-        showAppToast(context, statusMessage ?? 'AI 模型配置已保存并生效');
+        showAppToast(context, statusMessage ?? '已保存');
       }
     } catch (e) {
       if (mounted) {
@@ -566,7 +566,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
               ),
             ],
           ),
-          settingsGroupHeader('当前启用配置（点击进入编辑页）'),
+          settingsGroupHeader('当前配置'),
           settingsGroupedContainer(
             children: [
               settingsReadOnlyKvRow(

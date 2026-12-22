@@ -116,7 +116,6 @@ void main() {
 
     var selectedDate = today;
     var filterKind = 'all';
-    var monthCalendarOpen = false;
     var calendarMonth = DateTime(todayDt.year, todayDt.month);
     await tester.runAsync(() async {
       await db.insertEntry(
@@ -175,9 +174,6 @@ void main() {
                   final parsed = DateTime.tryParse(d);
                   if (parsed != null) calendarMonth = DateTime(parsed.year, parsed.month);
                 }),
-                monthCalendarOpen: monthCalendarOpen,
-                onToggleMonthCalendar: (v) =>
-                    setState(() => monthCalendarOpen = v ?? !monthCalendarOpen),
                 calendarMonth: calendarMonth,
                 onChangeCalendarMonth: (m) => setState(() => calendarMonth = m),
                 highlightedEntryId: null,
@@ -195,9 +191,9 @@ void main() {
       ),
     );
 
-    // 0a. Tapping future day in bottom-sheet month calendar (when today is not Sunday) is blocked.
+    // 0a. Tapping future day in modal bottom-sheet month calendar (when today is not Sunday) is blocked.
     if (todayDt.weekday < 7) {
-      hostSetState(() => monthCalendarOpen = true);
+      await tester.tap(find.text(formatDayHeading(today)));
       await tester.pumpAndSettle();
       final tomorrowDay = '${todayDt.add(const Duration(days: 1)).day}';
       final tomorrowFinder = find.descendant(
@@ -207,8 +203,9 @@ void main() {
       await tester.tap(tomorrowFinder.first);
       await tester.pumpAndSettle();
       expect(selectedDate, today);
-      hostSetState(() => monthCalendarOpen = false);
+      await tester.tapAt(const Offset(20, 20));
       await tester.pumpAndSettle();
+      expect(find.byType(MonthCalendarOverlay), findsNothing);
     }
 
     // 0b. Toggle lightweight body-state micro tag ('晚睡') under Hero -> persists in DB & context snapshot.
@@ -288,13 +285,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(filterKind, 'meal');
 
-    // 3. Floating month calendar opens & swipes cleanly to previous month.
-    hostSetState(() => monthCalendarOpen = true);
+    // 3. Modal bottom-sheet month calendar opens from card date & switches cleanly to previous month.
+    await tester.tap(find.text(formatDayHeading(selectedDate)));
     await tester.pumpAndSettle();
-    expect(monthCalendarOpen, isTrue);
-    expect(find.text('${todayDt.year}年${todayDt.month}月'), findsNWidgets(2));
+    expect(find.byType(MonthCalendarOverlay), findsOneWidget);
+    expect(find.text('${calendarMonth.year}年${calendarMonth.month}月'), findsOneWidget);
 
-    final prevMonth = DateTime(todayDt.year, todayDt.month - 1);
+    final prevMonth = DateTime(calendarMonth.year, calendarMonth.month - 1);
     await tester.tap(
       find.descendant(
         of: find.byType(MonthCalendarOverlay),
@@ -303,7 +300,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(calendarMonth, prevMonth);
-    expect(find.text('${prevMonth.year}年${prevMonth.month}月'), findsNWidgets(2));
+    expect(find.text('${prevMonth.year}年${prevMonth.month}月'), findsOneWidget);
 
     await tester.runAsync(() => db.db.close());
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
@@ -391,29 +388,47 @@ void main() {
     await _settleDb(tester, ms: 90);
 
     expect(find.text('个人目标与偏好'), findsOneWidget);
-    expect(find.text('每日状态标签'), findsOneWidget);
+    expect(find.text('体重单位'), findsOneWidget);
     expect(find.text('食物热量校准库'), findsOneWidget);
+    expect(find.text('每日状态标签'), findsOneWidget);
+    expect(find.text('数据同步与备份'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('保存'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('AI 模型设置'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('AI 模型设置'), findsOneWidget);
     expect(find.text('数据备份与恢复'), findsOneWidget);
     expect(find.text('尚未备份'), findsOneWidget);
-    expect(find.text('数据同步与备份'), findsNothing);
     expect(find.text('回收站'), findsOneWidget);
     expect(find.text('隐私锁与安全'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
-    expect(find.text('保存'), findsNothing);
 
     // Verify backup summary formatting & overdue warning logic.
     await tester.runAsync(() async {
       await db.saveLastBackupAt('${localTodayIso()}T09:00:00');
     });
+    await tester.ensureVisible(find.text('数据备份与恢复'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('数据备份与恢复'));
     await _settleDb(tester, ms: 90);
     expect(find.text('本机备份状态'), findsOneWidget);
-    expect(find.text('导出 .zip 离线备份'), findsOneWidget);
+    expect(find.text('导出备份'), findsOneWidget);
     expect(find.text('家庭服务器（局域网 / EasyTier）'), findsNothing);
     await tester.tap(find.byTooltip('返回'));
     await _settleDb(tester, ms: 200);
     expect(find.text('今天已备份'), findsOneWidget);
+
+    // Scroll back up to BodyTagsSubPage.
+    await tester.scrollUntilVisible(
+      find.text('每日状态标签'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('每日状态标签'));
+    await tester.pumpAndSettle();
 
     // Push BodyTagsSubPage: add a new tag and edit it, verify DB persistence.
     await tester.tap(find.text('每日状态标签'));
@@ -438,9 +453,11 @@ void main() {
     await _settleDb(tester, ms: 90);
     expect(find.text('5 个'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('个人目标与偏好'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('个人目标与偏好'));
     await tester.pumpAndSettle();
-    expect(find.text('核心指标（选定即保存）'), findsOneWidget);
+    expect(find.text('核心指标'), findsOneWidget);
     expect(find.text('保存'), findsNothing);
 
     await tester.tap(find.text('每日热量预算'));
@@ -494,6 +511,13 @@ void main() {
     await _settleDb(tester, ms: 90);
     expect(find.text('132.0斤 · 2088 kcal'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('AI 模型设置'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('AI 模型设置'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('AI 模型设置'));
     await tester.pumpAndSettle();
     expect(find.text('供应商与预设（点选即切换）'), findsOneWidget);
@@ -575,9 +599,6 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('天气印记'), findsOneWidget);
-    expect(find.text('每日一诗'), findsOneWidget);
-
     await tester.ensureVisible(find.text('关于 Delta'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('关于 Delta'));
@@ -595,9 +616,16 @@ void main() {
     await tester.tap(find.byTooltip('返回'));
     await _settleDb(tester, ms: 90);
 
-    // Switch theme mode via Settings bottom sheet and verify persistence.
+    // Scroll back up to 显示与氛围 section for theme, weather, and daily poem checks.
+    await tester.scrollUntilVisible(
+      find.text('外观主题'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.text('外观主题'));
     await tester.pumpAndSettle();
+    expect(find.text('天气印记'), findsOneWidget);
+    expect(find.text('每日一诗'), findsOneWidget);
     expect(find.text('跟随系统'), findsOneWidget);
     await tester.tap(find.text('外观主题'));
     await tester.pumpAndSettle();

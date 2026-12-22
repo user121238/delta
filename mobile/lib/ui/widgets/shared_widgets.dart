@@ -14,6 +14,28 @@ void setDeltaDarkMode(bool isDark) {
   _deltaIsDark = isDark;
 }
 
+bool _deltaWeightIsKg = false;
+bool get isWeightUnitKg => _deltaWeightIsKg;
+String get weightUnitLabel => _deltaWeightIsKg ? 'kg' : '斤';
+
+void setDeltaWeightUnit(String unit) {
+  _deltaWeightIsKg = unit.trim().toLowerCase() == 'kg';
+}
+
+double jinToDisplayWeight(double jin) => _deltaWeightIsKg ? jin / 2.0 : jin;
+
+double displayWeightToJin(double displayVal) =>
+    _deltaWeightIsKg ? displayVal * 2.0 : displayVal;
+
+String formatWeightNum(double jin, {int decimals = 1}) =>
+    jinToDisplayWeight(jin).toStringAsFixed(decimals);
+
+String formatWeight(double jin, {int decimals = 1, bool space = true}) =>
+    '${formatWeightNum(jin, decimals: decimals)}${space ? ' ' : ''}$weightUnitLabel';
+
+String formatWeightDeltaNum(double deltaJin, {int decimals = 1}) =>
+    jinToDisplayWeight(deltaJin).abs().toStringAsFixed(decimals);
+
 void rebuildWidgetTree(BuildContext context) {
   void visit(Element el) {
     el.markNeedsBuild();

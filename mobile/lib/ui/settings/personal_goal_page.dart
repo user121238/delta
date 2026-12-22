@@ -101,15 +101,17 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
   }
 
   Future<void> _pickTargetWeight() async {
-    final picked = await showIosDecimalWheelPicker(
+    final pickedDisplay = await showIosDecimalWheelPicker(
       context,
       title: '选择目标体重',
-      initialValue: _profile.targetWeightJin,
-      minWhole: 60,
-      maxWhole: 300,
-      unit: '斤',
+      initialValue: jinToDisplayWeight(_profile.targetWeightJin),
+      minWhole: isWeightUnitKg ? 30 : 60,
+      maxWhole: isWeightUnitKg ? 150 : 300,
+      unit: weightUnitLabel,
     );
-    if (picked != null && picked != _profile.targetWeightJin && mounted) {
+    if (pickedDisplay == null || !mounted) return;
+    final picked = displayWeightToJin(pickedDisplay);
+    if ((picked - _profile.targetWeightJin).abs() > 0.01) {
       await _saveField(
         (cur) {
           final updated = cur.copyWith(targetWeightJin: picked);
@@ -118,7 +120,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             sedentaryTdeeKcal: updated.estimateSedentaryTdee(currentWeightJin: widget.latestWeightJin),
           );
         },
-        '已更新目标体重 ${picked.toStringAsFixed(1)} 斤',
+        '已更新目标体重 ${formatWeight(picked)}',
       );
     }
   }
@@ -181,7 +183,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
       MaterialPageRoute(
         builder: (_) => _TextEditSubPage(
           title: '编辑 AI 上下文偏好',
-          label: '自动注入每次复盘对话与餐饮拆解',
+          label: 'AI 提问和估算时会参考这些习惯',
           initialText: _profile.preferences,
           hint: '输入作息、饮食忌口或训练偏好…',
         ),
@@ -422,7 +424,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 36),
         children: [
-          settingsGroupHeader('核心指标（选定即保存）'),
+          settingsGroupHeader('核心指标'),
           settingsGroupedContainer(
             children: [
               _pickerItemRow(
@@ -437,7 +439,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 icon: Icons.monitor_weight_outlined,
                 iconBg: kIndigoAccent,
                 label: '目标体重',
-                valueText: '${_profile.targetWeightJin.toStringAsFixed(1)} 斤',
+                valueText: formatWeight(_profile.targetWeightJin),
                 onTap: _pickTargetWeight,
               ),
               Divider(height: 1, indent: 56, color: kHairline),
@@ -453,7 +455,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             ],
           ),
 
-          settingsGroupHeader('基础档案与代谢参考'),
+          settingsGroupHeader('基础档案'),
           settingsGroupedContainer(
             children: [
               _genderRow(),
@@ -485,7 +487,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '基于 Mifflin-St Jeor 公式推算，已自动注入 AI 复盘',
+                            '按身高体重年龄估算，AI 会自动参考',
                             style: TextStyle(fontSize: 11.5, color: kMuted),
                           ),
                         ],
@@ -519,7 +521,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             child: Row(
               children: [
                 Text(
-                  hasCustomMacros ? '三大营养素目标（自定义）' : '三大营养素目标（随预算自动推导）',
+                  hasCustomMacros ? '三大营养素目标' : '三大营养素目标（自动计算）',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
@@ -600,25 +602,15 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '自动注入每次复盘对话与餐饮拆解',
-                              style: TextStyle(fontSize: 12, color: kMuted),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              _profile.preferences.trim().isEmpty
-                                  ? '点击填写作息、饮食忌口或训练偏好…'
-                                  : _profile.preferences.trim(),
-                              style: TextStyle(
-                                fontSize: 15,
-                                height: 1.5,
-                                color: _profile.preferences.trim().isEmpty ? kMuted : kInk,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          _profile.preferences.trim().isEmpty
+                              ? '填写作息、饮食忌口或训练习惯，AI 会参考…'
+                              : _profile.preferences.trim(),
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.5,
+                            color: _profile.preferences.trim().isEmpty ? kMuted : kInk,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 8),

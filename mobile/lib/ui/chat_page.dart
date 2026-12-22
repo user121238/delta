@@ -214,14 +214,14 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    '已注入的实时上下文',
+                    'AI 参考的数据',
                     style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
                   ),
                 ],
               ),
               const SizedBox(height: 4),
               Text(
-                '每次提问时自动附带以下本地账本摘要，仅发往你配置的 AI 端点',
+                '提问时会附上这些今日数据，仅发送给你配置的 AI 服务',
                 style: TextStyle(fontSize: 12, color: kMuted),
               ),
               const SizedBox(height: 14),
@@ -240,7 +240,7 @@ class _ChatPageState extends State<ChatPage> {
               _ctxInfoRow(
                 '体重与 7 日均线',
                 summary?.movingAvg7Jin != null
-                    ? '均线 ${summary!.movingAvg7Jin!.toStringAsFixed(1)} 斤（目标 ${profile?.targetWeightJin.toStringAsFixed(1) ?? '--'} 斤）'
+                    ? '均线 ${formatWeight(summary!.movingAvg7Jin!)}（目标 ${profile != null ? formatWeight(profile.targetWeightJin) : '--'}）'
                     : '暂无均线数据',
               ),
               _ctxInfoRow(
@@ -255,7 +255,7 @@ class _ChatPageState extends State<ChatPage> {
                 _ctxInfoRow('今日节气', todayTerm.name),
               _ctxInfoRow(
                 '食物校准库',
-                foodCount > 0 ? '已注入 $injectedFoodCount 项（共 $foodCount 项）' : '未添加',
+                foodCount > 0 ? '参考 $injectedFoodCount / $foodCount 项' : '未添加',
               ),
             ],
           ),
@@ -308,7 +308,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final aiConfig = await widget.db.getAiConfig();
       if (aiConfig.resolveRoute(imagesToSend.isNotEmpty).apiKey.isEmpty) {
-        throw StateError('请先在设置中配置 AI API Key。');
+        throw StateError('请先去设置里配置 AI 服务');
       }
 
       final today = localTodayIso();
@@ -495,7 +495,7 @@ class _ChatPageState extends State<ChatPage> {
         .toList();
     final latestDay = dayGroups.isNotEmpty ? dayGroups.keys.last : localTodayIso();
     final maText = widget.todaySummary?.movingAvg7Jin != null
-        ? ' / 7日均线 ${widget.todaySummary!.movingAvg7Jin!.toStringAsFixed(1)}斤'
+        ? ' / 7日均线 ${formatWeight(widget.todaySummary!.movingAvg7Jin!, space: false)}'
         : '';
 
     return Column(
@@ -538,7 +538,7 @@ class _ChatPageState extends State<ChatPage> {
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
-                                '上下文已同步 · 今日账本$maText',
+                                '已同步今日数据$maText',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontSize: 12, color: kMuted),
@@ -659,14 +659,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
 
         Container(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            10,
-            16,
-            MediaQuery.viewInsetsOf(context).bottom > 0
-                ? 12
-                : 96 + MediaQuery.paddingOf(context).bottom,
-          ),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           decoration: BoxDecoration(
             color: kCanvas,
             border: Border(top: BorderSide(color: kHairline)),
@@ -1147,9 +1140,9 @@ class _ChatPageState extends State<ChatPage> {
         : item.kind == EntryKinds.workout
             ? '${item.activeKcal}'
             : item.kind == EntryKinds.weight && item.jin != null
-                ? item.jin!.toStringAsFixed(1)
+                ? formatWeightNum(item.jin!)
                 : '';
-    final metricUnit = item.kind == EntryKinds.weight ? '斤' : 'kcal';
+    final metricUnit = item.kind == EntryKinds.weight ? weightUnitLabel : 'kcal';
 
     final detailText = item.kind == EntryKinds.meal && item.mealItems.isNotEmpty
         ? item.mealItems.map((m) => m.name).join('、')

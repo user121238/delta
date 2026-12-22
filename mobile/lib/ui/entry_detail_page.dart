@@ -58,6 +58,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   double? _editSleepHours;
   late List<String> _editMediaUrls;
   final List<File> _newPickedFiles = [];
+  bool _includeExistingPhotosOnRecalc = true;
 
   @override
   void initState() {
@@ -89,6 +90,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     _editMediaUrls = List<String>.from(_entry.mediaUrls);
     _newPickedFiles.clear();
     _hintCtrl.clear();
+    _includeExistingPhotosOnRecalc = true;
   }
 
   @override
@@ -127,7 +129,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       await widget.onChanged();
       if (mounted) {
         setState(() {});
-        showAppToast(context, '已确认记录并计入账本');
+        showAppToast(context, '已确认');
       }
     } catch (e) {
       if (mounted) showAppToast(context, '确认失败: $e', isError: true);
@@ -152,7 +154,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         setState(() {});
         showAppToast(
           context,
-          updated.isHalved ? '已按双人份 ÷2 折算' : '已恢复整份记录',
+          updated.isHalved ? '已按半份计算' : '已恢复整份',
         );
       }
     } catch (e) {
@@ -234,7 +236,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     if (res == null || !mounted) return;
     showAppToast(
       context,
-      res.updatedExisting ? '已更新校准基准「${res.saved.name}」' : '已加入食物热量校准库',
+      res.updatedExisting ? '已更新「${res.saved.name}」的热量基准' : '已存为常用基准',
     );
   }
 
@@ -252,7 +254,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     if (res == null || !mounted) return;
     showAppToast(
       context,
-      res.updatedExisting ? '已更新校准基准「${res.saved.name}」' : '已加入食物热量校准库',
+      res.updatedExisting ? '已更新「${res.saved.name}」的热量基准' : '已存为常用基准',
     );
   }
 
@@ -279,45 +281,122 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     }
   }
 
+  Map<String, dynamic> _buildEditedPayload() {
+    final nextPayload = Map<String, dynamic>.from(_entry.payload);
+    if (_entry.kind == EntryKinds.meal) {
+      nextPayload['kcal'] = _editKcal;
+      nextPayload['protein_g'] = _editProtein;
+      nextPayload['carbs_g'] = _editCarbs;
+      nextPayload['fat_g'] = _editFat;
+      nextPayload['is_high_sodium'] = _editHighSodium;
+      if (_editMealItems.isNotEmpty) {
+        nextPayload['items'] = _editMealItems.map((m) => m.toJson()).toList();
+      } else {
+        nextPayload.remove('items');
+      }
+    } else if (_entry.kind == EntryKinds.workout) {
+      nextPayload['active_kcal'] = _editKcal;
+      if (_editDistanceKm != null && _editDistanceKm! > 0) {
+        nextPayload['distance_km'] = _editDistanceKm;
+      } else {
+        nextPayload.remove('distance_km');
+      }
+      if (_editDurationMin != null && _editDurationMin! > 0) {
+        nextPayload['duration_min'] = _editDurationMin;
+      } else {
+        nextPayload.remove('duration_min');
+      }
+      if (_editAvgHr != null && _editAvgHr! > 0) {
+        nextPayload['avg_hr'] = _editAvgHr;
+      } else {
+        nextPayload.remove('avg_hr');
+      }
+    } else if (_entry.kind == EntryKinds.weight) {
+      nextPayload['jin'] = double.parse(_editWeightJin.toStringAsFixed(2));
+      nextPayload['kg'] = double.parse((_editWeightJin / 2).toStringAsFixed(2));
+    } else if (_editSleepHours != null && _editSleepHours! > 0) {
+      nextPayload['sleep_hours'] = _editSleepHours;
+    } else {
+      nextPayload.remove('sleep_hours');
+    }
+    return nextPayload;
+  }
+
+  String _formatMealItemsBrief(List<MealItem> items) {
+    if (items.isEmpty) return '空';
+    return items.map((m) {
+      final amt = (m.amount != null && m.amount!.trim().isNotEmpty) ? ' ${m.amount!.trim()}' : '';
+      return '${m.name}$amt(${m.kcal}kcal)';
+    }).join('、');
+  }
+
+  List<String> _collectUserEdits(String editedSummary) {
+    final diffs = <String>[];
+    if (_editDate != _entry.occurredDate) {
+      diffs.add('日期: ${_entry.occurredDate} → $_editDate');
+    }
+    if (editedSummary != _entry.summary.trim()) {
+      diffs.add('标题摘要: 「${_entry.summary}」→「$editedSummary」');
+    }
+    if (_rawCtrl.text.trim() != _entry.rawText.trim()) {
+      diffs.add('原始描述已修改为: 「${_rawCtrl.text.trim()}」');
+    }
+    if (_entry.kind == EntryKinds.meal) {
+      final oldItems = _formatMealItemsBrief(_entry.mealItems);
+      final newItems = _formatMealItemsBrief(_editMealItems);
+      if (oldItems != newItems) {
+        diffs.add('食物明细: [$oldItems] → [$newItems]');
+      }
+      if (_editKcal != _entry.kcal) {
+        diffs.add('总热量: ${_entry.kcal} kcal → $_editKcal kcal');
+      }
+      if ((_editProtein - _entry.proteinG).abs() > 0.05) {
+        diffs.add('蛋白质: ${_entry.proteinG.toStringAsFixed(1)}g → ${_editProtein.toStringAsFixed(1)}g');
+      }
+      if ((_editCarbs - _entry.carbsG).abs() > 0.05) {
+        diffs.add('碳水: ${_entry.carbsG.toStringAsFixed(1)}g → ${_editCarbs.toStringAsFixed(1)}g');
+      }
+      if ((_editFat - _entry.fatG).abs() > 0.05) {
+        diffs.add('脂肪: ${_entry.fatG.toStringAsFixed(1)}g → ${_editFat.toStringAsFixed(1)}g');
+      }
+      if (_editHighSodium != _entry.isHighSodium) {
+        diffs.add('高钠标记: ${_entry.isHighSodium ? '是' : '否'} → ${_editHighSodium ? '是' : '否'}');
+      }
+    } else if (_entry.kind == EntryKinds.workout) {
+      if (_editKcal != _entry.activeKcal) {
+        diffs.add('活动消耗: ${_entry.activeKcal} kcal → $_editKcal kcal');
+      }
+      if (_editDistanceKm != _entry.distanceKm) {
+        diffs.add('距离: ${_entry.distanceKm ?? '无'} → ${_editDistanceKm ?? '已清空'} km');
+      }
+      if (_editDurationMin != _entry.durationMin) {
+        diffs.add('时长: ${_entry.durationMin ?? '无'} → ${_editDurationMin ?? '已清空'} 分钟');
+      }
+      if (_editAvgHr != _entry.avgHr) {
+        diffs.add('平均心率: ${_entry.avgHr ?? '无'} → ${_editAvgHr ?? '已清空'} BPM');
+      }
+    } else if (_entry.kind == EntryKinds.weight) {
+      final origJin = _entry.jin ?? widget.fallbackWeightJin ?? 140.0;
+      if ((_editWeightJin - origJin).abs() > 0.05) {
+        diffs.add('体重: ${formatWeight(origJin)} → ${formatWeight(_editWeightJin)}');
+      }
+    } else if (_editSleepHours != _entry.sleepHours) {
+      diffs.add('睡眠时长: ${_entry.sleepHours ?? '无'} → ${_editSleepHours ?? '已清空'} h');
+    }
+    if (_newPickedFiles.isNotEmpty) {
+      diffs.add('新补充了 ${_newPickedFiles.length} 张图片');
+    }
+    if (_editMediaUrls.length < _entry.mediaUrls.length) {
+      diffs.add('移除了 ${_entry.mediaUrls.length - _editMediaUrls.length} 张原图');
+    }
+    return diffs;
+  }
+
   Future<void> _saveEdits() async {
     if (_busy || _recalcBusy) return;
     setState(() => _busy = true);
     try {
-      final nextPayload = Map<String, dynamic>.from(_entry.payload);
-      if (_entry.kind == EntryKinds.meal) {
-        nextPayload['kcal'] = _editKcal;
-        nextPayload['protein_g'] = _editProtein;
-        nextPayload['carbs_g'] = _editCarbs;
-        nextPayload['fat_g'] = _editFat;
-        nextPayload['is_high_sodium'] = _editHighSodium;
-        if (_editMealItems.isNotEmpty) {
-          nextPayload['items'] = _editMealItems.map((m) => m.toJson()).toList();
-        } else {
-          nextPayload.remove('items');
-        }
-      } else if (_entry.kind == EntryKinds.workout) {
-        nextPayload['active_kcal'] = _editKcal;
-        if (_editDistanceKm != null && _editDistanceKm! > 0) {
-          nextPayload['distance_km'] = _editDistanceKm;
-        } else {
-          nextPayload.remove('distance_km');
-        }
-        if (_editDurationMin != null && _editDurationMin! > 0) {
-          nextPayload['duration_min'] = _editDurationMin;
-        } else {
-          nextPayload.remove('duration_min');
-        }
-        if (_editAvgHr != null && _editAvgHr! > 0) {
-          nextPayload['avg_hr'] = _editAvgHr;
-        } else {
-          nextPayload.remove('avg_hr');
-        }
-      } else if (_entry.kind == EntryKinds.weight) {
-        nextPayload['jin'] = double.parse(_editWeightJin.toStringAsFixed(2));
-        nextPayload['kg'] = double.parse((_editWeightJin / 2).toStringAsFixed(2));
-      } else if (_editSleepHours != null && _editSleepHours! > 0) {
-        nextPayload['sleep_hours'] = _editSleepHours;
-      }
+      final nextPayload = _buildEditedPayload();
 
       final remainingSlots = (9 - _editMediaUrls.length).clamp(0, 9);
       final newlySavedUrls = (_newPickedFiles.isNotEmpty && remainingSlots > 0)
@@ -347,7 +426,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           _editing = false;
           _resetEditStateFromEntry();
         });
-        showAppToast(context, '已更新修改');
+        showAppToast(context, '已保存');
       }
     } catch (e) {
       if (mounted) showAppToast(context, '保存失败: $e', isError: true);
@@ -364,11 +443,31 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     });
     try {
       final aiConfig = await widget.db.getAiConfig();
+      final editedPayload = _buildEditedPayload();
+      final trimmedSummary = _summaryCtrl.text.trim();
+      final editedSummary = trimmedSummary.isNotEmpty ? trimmedSummary : _entry.summary;
+      final editedEntry = EntryItem(
+        id: _entry.id,
+        occurredDate: _editDate,
+        occurredAt: '${_editDate}T$_editTime:00',
+        kind: _entry.kind,
+        rawText: _rawCtrl.text,
+        mediaUrls: _editMediaUrls,
+        summary: editedSummary,
+        payload: editedPayload,
+        aiComment: _entry.aiComment,
+        status: _entry.status,
+        createdAt: _entry.createdAt,
+      );
+      final userEdits = _collectUserEdits(editedSummary);
+      final itemNames = _editMealItems.map((m) => m.name).join(' ');
       final snap = await widget.db.buildDynamicContextSnapshot(
         localTodayIso(),
-        queryHint: '${_entry.summary} ${_rawCtrl.text}',
+        queryHint: '$editedSummary $itemNames ${_rawCtrl.text} ${_hintCtrl.text}',
       );
-      final imgs = await widget.media.loadAsDataUrls(_editMediaUrls);
+      final imgs = _includeExistingPhotosOnRecalc
+          ? await widget.media.loadAsDataUrls(_editMediaUrls)
+          : <String>[];
       for (final f in _newPickedFiles) {
         final du = await widget.media.fileToDataUrl(f);
         if (du != null) imgs.add(du);
@@ -376,9 +475,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       final rec = await AiClient.recalculateEntry(
         config: aiConfig,
         snapshot: snap,
-        existing: _entry,
+        existing: editedEntry,
         rawTextOverride: _rawCtrl.text,
         hint: _hintCtrl.text,
+        userEdits: userEdits,
         imageDataUrls: imgs,
       );
 
@@ -388,14 +488,12 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           : const <String>[];
       final combinedMedia = [..._editMediaUrls, ...newlySavedUrls];
 
-      // Preserve existing state/metadata keys (e.g. is_halved, original_payload, optional fields AI omitted).
-      final mergedPayload = Map<String, dynamic>.from(_entry.payload);
+      // Start from the user's edited payload so manual edits and deletions aren't reverted by stale _entry.payload.
+      final mergedPayload = Map<String, dynamic>.from(editedPayload);
       rec.payload.forEach((k, v) {
         if (v != null) mergedPayload[k] = v;
       });
-      final nextSummary = rec.summary.trim().isNotEmpty
-          ? rec.summary.trim()
-          : (_summaryCtrl.text.trim().isNotEmpty ? _summaryCtrl.text.trim() : _entry.summary);
+      final nextSummary = rec.summary.trim().isNotEmpty ? rec.summary.trim() : editedSummary;
 
       final updated = await widget.db.updateEntry(
         _entry.id,
@@ -418,7 +516,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           _editing = false;
           _resetEditStateFromEntry();
         });
-        showAppToast(context, '已用 AI 重新估算热量与明细');
+        showAppToast(context, '已按新内容重新估算');
       }
     } catch (e) {
       if (mounted) {
@@ -439,12 +537,14 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       final picked = await showIosDecimalWheelPicker(
         context,
         title: '选择体重',
-        initialValue: _editWeightJin,
-        minWhole: 60,
-        maxWhole: 300,
-        unit: '斤',
+        initialValue: jinToDisplayWeight(_editWeightJin),
+        minWhole: isWeightUnitKg ? 30 : 60,
+        maxWhole: isWeightUnitKg ? 150 : 300,
+        unit: weightUnitLabel,
       );
-      if (picked != null && mounted) setState(() => _editWeightJin = picked);
+      if (picked != null && mounted) {
+        setState(() => _editWeightJin = displayWeightToJin(picked));
+      }
     } else if (_entry.kind == EntryKinds.note) {
       final picked = await showIosDecimalWheelPicker(
         context,
@@ -569,8 +669,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       EntryKinds.meal => ('${_entry.kcal}', 'kcal'),
       EntryKinds.workout => ('${_entry.activeKcal}', 'kcal'),
       EntryKinds.weight => (
-          _entry.jin != null ? _entry.jin!.toStringAsFixed(1) : '--',
-          '斤',
+          _entry.jin != null ? formatWeightNum(_entry.jin!) : '--',
+          weightUnitLabel,
         ),
       _ => (
           _entry.sleepHours != null ? _entry.sleepHours!.toStringAsFixed(1) : '--',
@@ -592,7 +692,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             ),
             icon: const Icon(Icons.check_rounded, size: 17),
-            label: const Text('确认记录并计入账本',
+            label: const Text('确认记录',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
           ),
           const SizedBox(height: 12),
@@ -1013,7 +1113,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
 
   Widget _buildEditBody() {
     final primaryText = switch (_entry.kind) {
-      EntryKinds.weight => '${_editWeightJin.toStringAsFixed(1)} 斤',
+      EntryKinds.weight => formatWeight(_editWeightJin),
       EntryKinds.note => _editSleepHours != null
           ? '${_editSleepHours!.toStringAsFixed(1)} h'
           : '未记录',
@@ -1346,7 +1446,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
                       child: Text(
-                        '按明细合计更新总热量（$itemsKcalSum kcal）',
+                        '更新总热量为 $itemsKcalSum kcal',
                         style: const TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -1503,7 +1603,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                       style: TextStyle(fontSize: 13.5, color: kInk),
                       decoration: InputDecoration(
                         isDense: true,
-                        hintText: '补充说明，如：米饭只吃一半',
+                        hintText: '补充一句，如：米饭只吃一半',
                         hintStyle: TextStyle(fontSize: 12.5, color: kMuted),
                         filled: true,
                         fillColor: kSurface,
@@ -1534,6 +1634,50 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   ),
                 ],
               ),
+              if (_editMediaUrls.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                InkWell(
+                  onTap: _recalcBusy
+                      ? null
+                      : () => setState(
+                            () => _includeExistingPhotosOnRecalc = !_includeExistingPhotosOnRecalc,
+                          ),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: _includeExistingPhotosOnRecalc ? kSurface : kInk,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: _includeExistingPhotosOnRecalc ? kHairline : kInk,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _includeExistingPhotosOnRecalc
+                              ? Icons.image_outlined
+                              : Icons.text_fields_rounded,
+                          size: 13.5,
+                          color: _includeExistingPhotosOnRecalc ? kSub : kOnInk,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          _includeExistingPhotosOnRecalc
+                              ? '附带原图 (${_editMediaUrls.length})'
+                              : '只按文字重算',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: _includeExistingPhotosOnRecalc ? kSub : kOnInk,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),

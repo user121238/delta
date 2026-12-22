@@ -280,12 +280,12 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           mediaUrls: mediaUrls,
           summary: guessed.summary,
           payload: guessed.payload,
-          aiComment: '未配置 AI API Key，已按手记保存。',
+          aiComment: '未配置 AI，已直接记下。',
           status: EntryStatuses.confirmed,
         );
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
-        widget.onToast('未配置 AI Key，已直接按手记保存');
+        widget.onToast('未配置 AI，已直接保存');
         return;
       }
 
@@ -312,7 +312,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
             if (mounted) setState(() => _statusText = msg);
           },
         );
-      } catch (aiErr) {
+      } catch (_) {
         final mediaUrls = await widget.media.saveImageFiles(pickedSnapshot);
         final guessed = AiClient.guessSimpleEntry(raw);
         await widget.db.insertEntry(
@@ -323,12 +323,12 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           mediaUrls: mediaUrls,
           summary: guessed.summary,
           payload: guessed.payload,
-          aiComment: '离线/AI 暂不可用，已本地暂存：$aiErr',
+          aiComment: '暂时连不上 AI，已先帮你存下，联网后可重试。',
           status: EntryStatuses.pendingAi,
         );
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
-        widget.onToast('当前无网或 AI 失败，已暂存到待解析队列');
+        widget.onToast('暂时连不上 AI，已先存好，联网后可重试');
         return;
       }
 
@@ -341,7 +341,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
       );
       await widget.onRefresh();
       if (mounted) Navigator.pop(context);
-      widget.onToast(parsed.reply.isNotEmpty ? parsed.reply : '已拆解生成记录草稿');
+      widget.onToast(parsed.reply.isNotEmpty ? parsed.reply : '已记下，请核对一下');
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -811,7 +811,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
             maxLines: 3,
             style: TextStyle(fontSize: 16, height: 1.5, color: kInk),
             decoration: InputDecoration(
-              hintText: '像聊天一样记一笔，例如：中午食堂吃了烤鸡腿、炒青菜和半碗米饭，约 580 kcal…',
+              hintText: '吃了什么、做了什么，直接写下来…',
               hintStyle: TextStyle(fontSize: 15, color: kMuted),
               filled: true,
               fillColor: kSurface,
@@ -928,13 +928,13 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                   label: switch (_manualKind) {
                     EntryKinds.meal => '热量 (kcal)',
                     EntryKinds.workout => '活动消耗 (kcal)',
-                    EntryKinds.weight => '体重 (斤)',
+                    EntryKinds.weight => '体重 ($weightUnitLabel)',
                     _ => '睡眠小时 (可选)',
                   },
                   valueText: switch (_manualKind) {
                     EntryKinds.meal => '$_manualMealKcal kcal',
                     EntryKinds.workout => '$_manualWorkoutKcal kcal',
-                    EntryKinds.weight => '${_manualWeightJin.toStringAsFixed(1)} 斤',
+                    EntryKinds.weight => formatWeight(_manualWeightJin),
                     _ => _manualSleepHours != null
                         ? '${_manualSleepHours!.toStringAsFixed(1)} h'
                         : '选择时长',
@@ -969,12 +969,14 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                       final picked = await showIosDecimalWheelPicker(
                         context,
                         title: '选择体重',
-                        initialValue: _manualWeightJin,
-                        minWhole: 60,
-                        maxWhole: 300,
-                        unit: '斤',
+                        initialValue: jinToDisplayWeight(_manualWeightJin),
+                        minWhole: isWeightUnitKg ? 30 : 60,
+                        maxWhole: isWeightUnitKg ? 150 : 300,
+                        unit: weightUnitLabel,
                       );
-                      if (picked != null && mounted) setState(() => _manualWeightJin = picked);
+                      if (picked != null && mounted) {
+                        setState(() => _manualWeightJin = displayWeightToJin(picked));
+                      }
                     } else {
                       final picked = await showIosDecimalWheelPicker(
                         context,

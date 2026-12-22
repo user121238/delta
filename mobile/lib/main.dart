@@ -41,6 +41,8 @@ String themeModeToSetting(ThemeMode mode) => switch (mode) {
 
 class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
   ThemeMode _themeMode = ThemeMode.system;
+  double _fontScale = 1.0;
+  String _weightUnit = 'jin';
 
   @override
   void initState() {
@@ -94,6 +96,23 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
     if (_themeMode == mode) return;
     _themeMode = mode;
     _applyAndRebuild();
+  }
+
+  void _setFontScale(double scale) {
+    final clean = scale.clamp(0.85, 1.40);
+    if ((_fontScale - clean).abs() < 0.005) return;
+    setState(() => _fontScale = clean);
+  }
+
+  void _setWeightUnit(String unit) {
+    final clean = unit.trim().toLowerCase() == 'kg' ? 'kg' : 'jin';
+    if (_weightUnit == clean && isWeightUnitKg == (clean == 'kg')) return;
+    _weightUnit = clean;
+    setDeltaWeightUnit(clean);
+    setState(() {});
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) rebuildWidgetTree(context);
+    });
   }
 
   ThemeData _buildTheme(Brightness brightness) {
@@ -184,9 +203,20 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: _themeMode,
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(textScaler: TextScaler.linear(_fontScale)),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: DeltaHomeShell(
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
+        fontScale: _fontScale,
+        onFontScaleChanged: _setFontScale,
+        weightUnit: _weightUnit,
+        onWeightUnitChanged: _setWeightUnit,
       ),
     );
   }
@@ -195,11 +225,19 @@ class _DeltaAppState extends State<DeltaApp> with WidgetsBindingObserver {
 class DeltaHomeShell extends StatefulWidget {
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final double fontScale;
+  final ValueChanged<double>? onFontScaleChanged;
+  final String weightUnit;
+  final ValueChanged<String>? onWeightUnitChanged;
 
   const DeltaHomeShell({
     super.key,
     this.themeMode = ThemeMode.system,
     this.onThemeModeChanged,
+    this.fontScale = 1.0,
+    this.onFontScaleChanged,
+    this.weightUnit = 'jin',
+    this.onWeightUnitChanged,
   });
 
   @override
@@ -234,7 +272,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   String _filterKind = 'all';
   String _timelineDate = localTodayIso();
   DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month);
-  bool _monthCalendarOpen = false;
   int? _highlightedEntryId;
   int _jumpSequence = 0;
   int _openComposerSeq = 0;
@@ -292,7 +329,12 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final pinHash = await db.getLocalPinHash();
     final autoLock = await db.getAutoLockOnBackground();
     final savedTheme = parseThemeMode(await db.getThemeModeSetting());
+    final savedFontScale = await db.getFontScaleSetting();
+    final savedWeightUnit = await db.getWeightUnitSetting();
+    setDeltaWeightUnit(savedWeightUnit);
     widget.onThemeModeChanged?.call(savedTheme);
+    widget.onFontScaleChanged?.call(savedFontScale);
+    widget.onWeightUnitChanged?.call(savedWeightUnit);
 
     _db = db;
     _media = media;
@@ -397,13 +439,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     });
   }
 
-  void _toggleMonthCalendar([bool? forceState]) {
-    setState(() {
-      if (_tabIndex != 0) _tabIndex = 0;
-      _monthCalendarOpen = forceState ?? !_monthCalendarOpen;
-    });
-  }
-
   void _triggerRecordSheet() {
     setState(() {
       if (_tabIndex != 0) _tabIndex = 0;
@@ -415,9 +450,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final db = _db;
     final media = _media;
     if (db == null || media == null) return;
-    if (_monthCalendarOpen) {
-      setState(() => _monthCalendarOpen = false);
-    }
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => SearchPage(
@@ -436,7 +468,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       if (_filterKind != 'all' && _filterKind != entry.kind) {
         _filterKind = 'all';
       }
-      if (_timelineDate != 'all' && _timelineDate != entry.occurredDate) {
+      if (_timelineDate != entry.occurredDate) {
         _timelineDate = entry.occurredDate;
         final parsed = DateTime.tryParse(entry.occurredDate);
         if (parsed != null) {
@@ -444,7 +476,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         }
       }
       _tabIndex = 0;
-      _monthCalendarOpen = false;
       _highlightedEntryId = entry.id;
       _jumpSequence++;
     });
@@ -479,191 +510,173 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final today = localTodayIso();
     final pendingAiCount = _trends?.today.pendingAiCount ?? 0;
 
-    return PopScope(
-      canPop: !(_tabIndex == 0 && _monthCalendarOpen),
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _monthCalendarOpen) {
-          setState(() => _monthCalendarOpen = false);
-        }
-      },
-      child: Scaffold(
-        backgroundColor: kCanvas,
-        extendBody: true,
-        body: Stack(
+    return Scaffold(
+      backgroundColor: kCanvas,
+      body: SafeArea(
+        bottom: false,
+        child: Column(
           children: [
-            SafeArea(
-              bottom: false,
-              child: Column(
+            Expanded(
+              child: IndexedStack(
+                index: _tabIndex,
                 children: [
-                  Expanded(
-                    child: IndexedStack(
-                  index: _tabIndex,
-                  children: [
-                    TimelinePage(
-                      db: _db!,
-                      media: _media!,
-                      entries: _entries,
-                      profile: _profile,
-                      bodyTags: _bodyTags,
-                      bodyTagOptions: _bodyTagOptions,
-                      onToggleBodyTag: _toggleBodyTag,
-                      dailyWeather: _dailyWeather,
-                      weatherEnabled: _weatherSettings.enabled,
-                      dailyPoemEnabled: _dailyPoemEnabled,
-                      filterKind: _filterKind,
-                      onFilterKindChanged: (k) => setState(() => _filterKind = k),
-                      selectedDate: _timelineDate,
-                      onSelectDate: _selectTimelineDate,
-                      monthCalendarOpen: _monthCalendarOpen,
-                      onToggleMonthCalendar: _toggleMonthCalendar,
-                      calendarMonth: _calendarMonth,
-                      onChangeCalendarMonth: (m) => setState(() => _calendarMonth = m),
-                      highlightedEntryId: _highlightedEntryId,
-                      jumpSequence: _jumpSequence,
-                      openComposerSignal: _openComposerSeq,
-                      pendingAiCount: pendingAiCount,
-                      onOpenSearch: _openGlobalSearch,
-                      onRefresh: _reloadAll,
-                      onToast: _showToast,
-                    ),
-                    TrendsPage(
-                      trends: _trends ??
-                          TrendsSnapshot(
-                            today: DailySummary(
-                              date: today,
-                              intakeKcal: 0,
-                              proteinG: 0,
-                              carbsG: 0,
-                              fatG: 0,
-                              workoutKcal: 0,
-                              budgetKcal: _profile.dailyCalorieBudget,
-                              remainingKcal: _profile.dailyCalorieBudget,
-                              weightJin: null,
-                              movingAvg7Jin: null,
-                              hasHighSodium: false,
-                              draftCount: 0,
-                            ),
-                            weightPoints: const [],
-                            calorieDays: const [],
+                  TimelinePage(
+                    db: _db!,
+                    media: _media!,
+                    entries: _entries,
+                    profile: _profile,
+                    bodyTags: _bodyTags,
+                    bodyTagOptions: _bodyTagOptions,
+                    onToggleBodyTag: _toggleBodyTag,
+                    dailyWeather: _dailyWeather,
+                    weatherEnabled: _weatherSettings.enabled,
+                    dailyPoemEnabled: _dailyPoemEnabled,
+                    filterKind: _filterKind,
+                    onFilterKindChanged: (k) => setState(() => _filterKind = k),
+                    selectedDate: _timelineDate,
+                    onSelectDate: _selectTimelineDate,
+                    calendarMonth: _calendarMonth,
+                    onChangeCalendarMonth: (m) => setState(() => _calendarMonth = m),
+                    highlightedEntryId: _highlightedEntryId,
+                    jumpSequence: _jumpSequence,
+                    openComposerSignal: _openComposerSeq,
+                    pendingAiCount: pendingAiCount,
+                    onOpenSearch: _openGlobalSearch,
+                    onRefresh: _reloadAll,
+                    onToast: _showToast,
+                  ),
+                  TrendsPage(
+                    trends: _trends ??
+                        TrendsSnapshot(
+                          today: DailySummary(
+                            date: today,
+                            intakeKcal: 0,
+                            proteinG: 0,
+                            carbsG: 0,
+                            fatG: 0,
+                            workoutKcal: 0,
+                            budgetKcal: _profile.dailyCalorieBudget,
+                            remainingKcal: _profile.dailyCalorieBudget,
+                            weightJin: null,
+                            movingAvg7Jin: null,
+                            hasHighSodium: false,
+                            draftCount: 0,
                           ),
-                      targetWeightJin: _profile.targetWeightJin,
-                      dailyBudgetKcal: _profile.dailyCalorieBudget,
-                      profile: _profile,
-                      windowDays: _trendWindowDays,
-                      onWindowDaysChanged: _onChangeTrendWindow,
-                    ),
-                    ChatPage(
-                      db: _db!,
-                      media: _media!,
-                      entries: _entries,
-                      messages: _messages,
-                      todaySummary: _trends?.today,
-                      profile: _profile,
-                      bodyTags: _bodyTags,
-                      dailyWeather: _dailyWeather,
-                      onRefresh: _reloadAll,
-                      onJumpToEntry: _jumpToEntry,
-                    ),
-                    SettingsPage(
-                      db: _db!,
-                      media: _media!,
-                      latestWeightJin: _trends?.today.weightJin,
-                      themeMode: widget.themeMode,
-                      onThemeModeChanged: widget.onThemeModeChanged,
-                      onChanged: () => _reloadAll(),
-                      onLockNow: () => setState(() => _pinLocked = true),
-                      refreshSignal: _reloadSeq,
-                    ),
-                  ],
-                ),
-              ),
+                          weightPoints: const [],
+                          calorieDays: const [],
+                        ),
+                    targetWeightJin: _profile.targetWeightJin,
+                    dailyBudgetKcal: _profile.dailyCalorieBudget,
+                    profile: _profile,
+                    windowDays: _trendWindowDays,
+                    onWindowDaysChanged: _onChangeTrendWindow,
+                  ),
+                  ChatPage(
+                    db: _db!,
+                    media: _media!,
+                    entries: _entries,
+                    messages: _messages,
+                    todaySummary: _trends?.today,
+                    profile: _profile,
+                    bodyTags: _bodyTags,
+                    dailyWeather: _dailyWeather,
+                    onRefresh: _reloadAll,
+                    onJumpToEntry: _jumpToEntry,
+                  ),
+                  SettingsPage(
+                    db: _db!,
+                    media: _media!,
+                    latestWeightJin: _trends?.today.weightJin,
+                    themeMode: widget.themeMode,
+                    onThemeModeChanged: widget.onThemeModeChanged,
+                    fontScale: widget.fontScale,
+                    onFontScaleChanged: widget.onFontScaleChanged,
+                    weightUnit: widget.weightUnit,
+                    onWeightUnitChanged: widget.onWeightUnitChanged,
+                    onChanged: () => _reloadAll(),
+                    onLockNow: () => setState(() => _pinLocked = true),
+                    refreshSignal: _reloadSeq,
+                  ),
                 ],
               ),
             ),
-            if (MediaQuery.viewInsetsOf(context).bottom == 0 &&
-                !(_tabIndex == 0 && _monthCalendarOpen))
-              Positioned(
-                left: 20,
-                right: 20,
-                bottom: 16 + MediaQuery.paddingOf(context).bottom,
-                child: Container(
-                  height: 64,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: BoxDecoration(
-                    color: kNavBg,
-                    borderRadius: BorderRadius.circular(999),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.22),
-                        blurRadius: 28,
-                        offset: const Offset(0, 12),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      _navTabItem(
-                        index: 0,
-                        icon: Icons.access_time_outlined,
-                        activeIcon: Icons.access_time_filled,
-                        label: '时间线',
-                      ),
-                      _navTabItem(
-                        index: 1,
-                        icon: Icons.bar_chart_outlined,
-                        activeIcon: Icons.bar_chart_rounded,
-                        label: '趋势',
-                      ),
-                      Tooltip(
-                        message: '记一笔',
-                        child: GestureDetector(
-                          onTap: _triggerRecordSheet,
-                          behavior: HitTestBehavior.opaque,
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 160),
-                            opacity: _tabIndex == 0 ? 1.0 : 0.90,
-                            child: Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                color: kAmberAccent,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: kAmberAccent.withValues(alpha: 0.36),
-                                    blurRadius: 12,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              child: const Icon(
-                                Icons.add_rounded,
-                                size: 24,
-                                color: Colors.white,
-                              ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: kCanvas,
+          border: Border(top: BorderSide(color: kHairline)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 64,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                _navTabItem(
+                  index: 0,
+                  icon: Icons.access_time_outlined,
+                  activeIcon: Icons.access_time_filled,
+                  label: '时间线',
+                ),
+                _navTabItem(
+                  index: 1,
+                  icon: Icons.bar_chart_outlined,
+                  activeIcon: Icons.bar_chart_rounded,
+                  label: '趋势',
+                ),
+                Expanded(
+                  child: Tooltip(
+                    message: '记一笔',
+                    child: GestureDetector(
+                      onTap: _triggerRecordSheet,
+                      behavior: HitTestBehavior.opaque,
+                      child: Center(
+                        child: AnimatedOpacity(
+                          duration: const Duration(milliseconds: 160),
+                          opacity: _tabIndex == 0 ? 1.0 : 0.90,
+                          child: Container(
+                            width: 46,
+                            height: 46,
+                            decoration: BoxDecoration(
+                              color: kAmberAccent,
+                              shape: BoxShape.circle,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: kAmberAccent.withValues(alpha: 0.30),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3),
+                                ),
+                              ],
+                            ),
+                            child: const Icon(
+                              Icons.add_rounded,
+                              size: 26,
+                              color: Colors.white,
                             ),
                           ),
                         ),
                       ),
-                      _navTabItem(
-                        index: 2,
-                        icon: Icons.chat_bubble_outline_rounded,
-                        activeIcon: Icons.chat_bubble_rounded,
-                        label: 'AI 复盘',
-                      ),
-                      _navTabItem(
-                        index: 3,
-                        icon: Icons.settings_outlined,
-                        activeIcon: Icons.settings_rounded,
-                        label: '设置',
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-          ],
+                _navTabItem(
+                  index: 2,
+                  icon: Icons.chat_bubble_outline_rounded,
+                  activeIcon: Icons.chat_bubble_rounded,
+                  label: 'AI 复盘',
+                ),
+                _navTabItem(
+                  index: 3,
+                  icon: Icons.settings_outlined,
+                  activeIcon: Icons.settings_rounded,
+                  label: '设置',
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -676,27 +689,33 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     required String label,
   }) {
     final active = _tabIndex == index;
-    return Tooltip(
-      message: label,
-      child: GestureDetector(
+    return Expanded(
+      child: InkWell(
         onTap: () => setState(() => _tabIndex = index),
-        behavior: HitTestBehavior.opaque,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          width: 46,
-          height: 46,
-          decoration: BoxDecoration(
-            color: active ? kNavFg : Colors.transparent,
-            shape: BoxShape.circle,
-          ),
-          child: Center(
-            child: Icon(
-              active ? activeIcon : icon,
-              size: 22,
-              color: active ? kNavBg : kNavFg.withValues(alpha: 0.58),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              height: 28,
+              child: Center(
+                child: Icon(
+                  active ? activeIcon : icon,
+                  size: 22,
+                  color: active ? kInk : kMuted,
+                ),
+              ),
             ),
-          ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.0,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? kInk : kMuted,
+              ),
+            ),
+          ],
         ),
       ),
     );

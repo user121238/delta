@@ -23,6 +23,10 @@ class SettingsPage extends StatefulWidget {
   final int refreshSignal;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
+  final double fontScale;
+  final ValueChanged<double>? onFontScaleChanged;
+  final String weightUnit;
+  final ValueChanged<String>? onWeightUnitChanged;
 
   const SettingsPage({
     super.key,
@@ -34,6 +38,10 @@ class SettingsPage extends StatefulWidget {
     this.refreshSignal = 0,
     this.themeMode = ThemeMode.system,
     this.onThemeModeChanged,
+    this.fontScale = 1.0,
+    this.onFontScaleChanged,
+    this.weightUnit = 'jin',
+    this.onWeightUnitChanged,
   });
 
   @override
@@ -48,6 +56,8 @@ class _SettingsPageState extends State<SettingsPage> {
   List<String> _bodyTagOptions = kBodyStateTags;
   int _calibratedFoodCount = 0;
   ThemeMode _themeMode = ThemeMode.system;
+  double _fontScale = 1.0;
+  String _weightUnit = 'jin';
   WeatherSettings _weatherSettings = const WeatherSettings();
   bool _dailyPoemEnabled = true;
   bool _hasPin = false;
@@ -58,6 +68,8 @@ class _SettingsPageState extends State<SettingsPage> {
   void initState() {
     super.initState();
     _themeMode = widget.themeMode;
+    _fontScale = widget.fontScale;
+    _weightUnit = widget.weightUnit;
     _load();
   }
 
@@ -66,6 +78,12 @@ class _SettingsPageState extends State<SettingsPage> {
     super.didUpdateWidget(oldWidget);
     if (widget.themeMode != oldWidget.themeMode) {
       _themeMode = widget.themeMode;
+    }
+    if ((widget.fontScale - oldWidget.fontScale).abs() > 0.005) {
+      _fontScale = widget.fontScale;
+    }
+    if (widget.weightUnit != oldWidget.weightUnit) {
+      _weightUnit = widget.weightUnit;
     }
     if (widget.refreshSignal != oldWidget.refreshSignal) {
       _load();
@@ -85,6 +103,8 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.db.getWeatherSettings(),
       widget.db.getDailyPoemEnabled(),
       widget.db.countCalibratedFoods(),
+      widget.db.getFontScaleSetting(),
+      widget.db.getWeightUnitSetting(),
     ]);
     if (!mounted) return;
     final pinHash = results[2] as String?;
@@ -107,6 +127,8 @@ class _SettingsPageState extends State<SettingsPage> {
       _weatherSettings = results[8] as WeatherSettings;
       _dailyPoemEnabled = results[9] as bool;
       _calibratedFoodCount = results[10] as int;
+      _fontScale = results[11] as double;
+      _weightUnit = results[12] as String;
       _loading = false;
     });
   }
@@ -204,6 +226,293 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  static const List<(double, String)> _fontScalePresets = [
+    (0.90, '较小'),
+    (1.00, '标准'),
+    (1.12, '偏大'),
+    (1.25, '大号'),
+    (1.38, '超大'),
+  ];
+
+  String _fontScaleLabel(double scale) {
+    for (final p in _fontScalePresets) {
+      if ((scale - p.$1).abs() < 0.03) return p.$2;
+    }
+    return '${(scale * 100).round()}%';
+  }
+
+  Future<void> _openFontScalePicker() async {
+    var draft = _fontScale;
+    final picked = await showModalBottomSheet<double>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (sheetCtx, setSheetState) {
+          final nearestIdx = _fontScalePresets.indexWhere((p) => (draft - p.$1).abs() < 0.03);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: kHairline,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Text(
+                        '字体大小',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${_fontScaleLabel(draft)} · ${(draft * 100).round()}%',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: kAmberAccent,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Live preview card scaled only inside the preview box
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: kSurface,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: MediaQuery(
+                      data: MediaQuery.of(sheetCtx).copyWith(
+                        textScaler: TextScaler.linear(draft),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '12月22日 · 今天',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: kInk,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '午餐 · 卤鸡腿米饭  520 kcal',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: kSub,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: Text(
+                              '「明月松间照，清泉石上流」· 王维',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontFamily: kProseFontFamily,
+                                fontFamilyFallback: kProseFontFallback,
+                                fontSize: 11.5,
+                                color: kMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  SliderTheme(
+                    data: SliderTheme.of(sheetCtx).copyWith(
+                      activeTrackColor: kInk,
+                      inactiveTrackColor: kHairline,
+                      thumbColor: kAmberAccent,
+                      overlayColor: kAmberAccent.withValues(alpha: 0.16),
+                    ),
+                    child: Slider(
+                      value: draft.clamp(0.90, 1.38),
+                      min: 0.90,
+                      max: 1.38,
+                      divisions: 16,
+                      onChanged: (v) => setSheetState(() => draft = double.parse(v.toStringAsFixed(2))),
+                    ),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      for (var i = 0; i < _fontScalePresets.length; i++)
+                        GestureDetector(
+                          onTap: () => setSheetState(() => draft = _fontScalePresets[i].$1),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 140),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: nearestIdx == i ? kInk : kSurface,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              _fontScalePresets[i].$2,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: nearestIdx == i ? FontWeight.w600 : FontWeight.w400,
+                                color: nearestIdx == i ? kOnInk : kSub,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: kSub,
+                            side: BorderSide(color: kHairline),
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('取消'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.pop(ctx, draft),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: kInk,
+                            foregroundColor: kOnInk,
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: const Text('应用', style: TextStyle(fontWeight: FontWeight.w600)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (picked == null || !mounted || (picked - _fontScale).abs() < 0.005) return;
+    try {
+      await widget.db.saveFontScaleSetting(picked);
+      if (!mounted) return;
+      setState(() => _fontScale = picked);
+      widget.onFontScaleChanged?.call(picked);
+      showAppToast(context, '文字大小已设为「${_fontScaleLabel(picked)}」');
+    } catch (e) {
+      if (mounted) showAppToast(context, '保存失败: $e', isError: true);
+    }
+  }
+
+  Future<void> _openWeightUnitPicker() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kCanvas,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: kHairline,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                '体重单位',
+                style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '仅影响显示与输入，历史记录会自动换算',
+                style: TextStyle(fontSize: 12, color: kSub),
+              ),
+              const SizedBox(height: 10),
+              for (final opt in const [
+                ('jin', '斤'),
+                ('kg', '公斤 (kg)'),
+              ])
+                InkWell(
+                  onTap: () => Navigator.pop(ctx, opt.$1),
+                  borderRadius: BorderRadius.circular(10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            opt.$2,
+                            style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: _weightUnit == opt.$1 ? FontWeight.w600 : FontWeight.w400,
+                              color: kInk,
+                            ),
+                          ),
+                        ),
+                        if (_weightUnit == opt.$1)
+                          Icon(Icons.check_rounded, size: 19, color: kCobaltAccent),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (picked == null || !mounted || picked == _weightUnit) return;
+    try {
+      await widget.db.saveWeightUnitSetting(picked);
+      if (!mounted) return;
+      setDeltaWeightUnit(picked);
+      setState(() => _weightUnit = picked);
+      widget.onWeightUnitChanged?.call(picked);
+      widget.onChanged();
+      showAppToast(context, '体重单位已切换为「${picked == 'kg' ? 'kg' : '斤'}」');
+    } catch (e) {
+      if (mounted) showAppToast(context, '保存失败: $e', isError: true);
+    }
+  }
+
   Future<void> _toggleDailyPoem(bool value) async {
     try {
       await widget.db.saveDailyPoemEnabled(value);
@@ -263,12 +572,9 @@ class _SettingsPageState extends State<SettingsPage> {
             child: _loading
                 ? Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
                 : ListView(
-                    padding: EdgeInsets.only(
-                      top: 4,
-                      bottom: 108 + MediaQuery.paddingOf(context).bottom,
-                    ),
+                    padding: const EdgeInsets.only(top: 4, bottom: 36),
                     children: [
-                      settingsGroupHeader('档案与智能'),
+                      settingsGroupHeader('个人与记录'),
                       settingsGroupedContainer(
                         children: [
                           _categoryRow(
@@ -277,7 +583,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             title: '个人目标与偏好',
                             subtitle: '目标体重、代谢与每日预算',
                             trailingText:
-                                '${_profile.targetWeightJin.toStringAsFixed(1)}斤 · ${_profile.dailyCalorieBudget} kcal',
+                                '${formatWeight(_profile.targetWeightJin, space: false)} · ${_profile.dailyCalorieBudget} kcal',
                             onTap: () => _pushSubPage(
                               PersonalGoalSubPage(
                                 db: widget.db,
@@ -289,25 +595,19 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
-                            icon: Icons.label_outline_rounded,
-                            iconBg: kAmberAccent,
-                            title: '每日状态标签',
-                            subtitle: '自定义新增、编辑与删除',
-                            trailingText: '${_bodyTagOptions.length} 个',
-                            onTap: () => _pushSubPage(
-                              BodyTagsSubPage(
-                                db: widget.db,
-                                initialOptions: _bodyTagOptions,
-                                onSaved: widget.onChanged,
-                              ),
-                            ),
+                            icon: Icons.monitor_weight_outlined,
+                            iconBg: kIndigoAccent,
+                            title: '体重单位',
+                            subtitle: '在斤与公斤之间切换',
+                            trailingText: _weightUnit == 'kg' ? 'kg' : '斤',
+                            onTap: _openWeightUnitPicker,
                           ),
                           Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
                             icon: Icons.bookmark_border_rounded,
                             iconBg: kEmeraldAccent,
                             title: '食物热量校准库',
-                            subtitle: '校准常吃食物，AI 拆解优先按此换算',
+                            subtitle: '常用食物热量基准',
                             trailingText: '$_calibratedFoodCount 项',
                             onTap: () => _pushSubPage(
                               FoodCalibrationSubPage(
@@ -318,10 +618,79 @@ class _SettingsPageState extends State<SettingsPage> {
                           ),
                           Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
+                            icon: Icons.label_outline_rounded,
+                            iconBg: kAmberAccent,
+                            title: '每日状态标签',
+                            subtitle: '自定义标签',
+                            trailingText: '${_bodyTagOptions.length} 个',
+                            onTap: () => _pushSubPage(
+                              BodyTagsSubPage(
+                                db: widget.db,
+                                initialOptions: _bodyTagOptions,
+                                onSaved: widget.onChanged,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
+                      settingsGroupHeader('显示与氛围'),
+                      settingsGroupedContainer(
+                        children: [
+                          _categoryRow(
+                            icon: Icons.brightness_6_outlined,
+                            iconBg: kIndigoAccent,
+                            title: '外观主题',
+                            subtitle: '浅色、深色或跟随系统',
+                            trailingText: _themeModeLabel(_themeMode),
+                            onTap: _openThemePicker,
+                          ),
+                          Divider(height: 1, indent: 56, color: kHairline),
+                          _categoryRow(
+                            icon: Icons.text_fields_rounded,
+                            iconBg: kCobaltAccent,
+                            title: '字体大小',
+                            subtitle: '调整全局文字大小',
+                            trailingText: _fontScaleLabel(_fontScale),
+                            onTap: _openFontScalePicker,
+                          ),
+                          Divider(height: 1, indent: 56, color: kHairline),
+                          _categoryRow(
+                            icon: Icons.wb_sunny_outlined,
+                            iconBg: kAmberAccent,
+                            title: '天气印记',
+                            subtitle: '按日记录天气',
+                            trailingText: _weatherSettings.enabled && _weatherSettings.hasCity
+                                ? _weatherSettings.cityName
+                                : '未开启',
+                            onTap: () => _pushSubPage(
+                              WeatherSubPage(
+                                db: widget.db,
+                                initialSettings: _weatherSettings,
+                                onChanged: widget.onChanged,
+                              ),
+                            ),
+                          ),
+                          Divider(height: 1, indent: 56, color: kHairline),
+                          _switchRow(
+                            icon: Icons.menu_book_outlined,
+                            iconBg: kEmeraldAccent,
+                            title: '每日一诗',
+                            subtitle: '时间线底部展示',
+                            value: _dailyPoemEnabled,
+                            onChanged: _toggleDailyPoem,
+                          ),
+                        ],
+                      ),
+
+                      settingsGroupHeader('AI 与数据'),
+                      settingsGroupedContainer(
+                        children: [
+                          _categoryRow(
                             icon: Icons.auto_awesome_outlined,
                             iconBg: kIndigoAccent,
                             title: 'AI 模型设置',
-                            subtitle: hasKey ? '已配置 API Key' : '未配置 API Key',
+                            subtitle: hasKey ? '已就绪' : '未配置',
                             trailingText: aiModelTitle,
                             onTap: () => _pushSubPage(
                               AiModelSubPage(
@@ -331,17 +700,12 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                           ),
-                        ],
-                      ),
-
-                      settingsGroupHeader('数据与恢复'),
-                      settingsGroupedContainer(
-                        children: [
+                          Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
                             icon: Icons.backup_outlined,
                             iconBg: kEmeraldAccent,
                             title: '数据备份与恢复',
-                            subtitle: '离线 .zip / .json 导入与导出',
+                            subtitle: '导入与导出备份',
                             trailingText: formatBackupSummary(_lastBackupAt),
                             trailingColor: shouldWarnBackupOverdue(
                               _lastBackupAt,
@@ -364,7 +728,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             icon: Icons.delete_outline_rounded,
                             iconBg: kSub,
                             title: '回收站',
-                            subtitle: '最近删除记录可恢复',
+                            subtitle: '可恢复误删记录',
                             trailingText: '$_trashCount 条',
                             onTap: () => _pushSubPage(
                               TrashSubPage(
@@ -374,17 +738,12 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ),
                           ),
-                        ],
-                      ),
-
-                      settingsGroupHeader('安全与隐私'),
-                      settingsGroupedContainer(
-                        children: [
+                          Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
                             icon: Icons.lock_outline_rounded,
                             iconBg: kInk,
                             title: '隐私锁与安全',
-                            subtitle: 'PIN 进入与后台自动上锁',
+                            subtitle: '密码锁与自动锁定',
                             trailingText: _hasPin ? '已开启' : '未开启',
                             onTap: () => _pushSubPage(
                               SecuritySubPage(
@@ -398,49 +757,14 @@ class _SettingsPageState extends State<SettingsPage> {
                         ],
                       ),
 
-                      settingsGroupHeader('外观与关于'),
+                      const SizedBox(height: 16),
                       settingsGroupedContainer(
                         children: [
-                          _categoryRow(
-                            icon: Icons.brightness_6_outlined,
-                            iconBg: kIndigoAccent,
-                            title: '外观主题',
-                            subtitle: '浅色、深色或跟随系统自动切换',
-                            trailingText: _themeModeLabel(_themeMode),
-                            onTap: _openThemePicker,
-                          ),
-                          Divider(height: 1, indent: 56, color: kHairline),
-                          _categoryRow(
-                            icon: Icons.wb_sunny_outlined,
-                            iconBg: kAmberAccent,
-                            title: '天气印记',
-                            subtitle: '免定位权限，按日记录轻量气候戳',
-                            trailingText: _weatherSettings.enabled && _weatherSettings.hasCity
-                                ? _weatherSettings.cityName
-                                : '未开启',
-                            onTap: () => _pushSubPage(
-                              WeatherSubPage(
-                                db: widget.db,
-                                initialSettings: _weatherSettings,
-                                onChanged: widget.onChanged,
-                              ),
-                            ),
-                          ),
-                          Divider(height: 1, indent: 56, color: kHairline),
-                          _switchRow(
-                            icon: Icons.menu_book_outlined,
-                            iconBg: kEmeraldAccent,
-                            title: '每日一诗',
-                            subtitle: '纯离线精选诗句，随天气轻联动',
-                            value: _dailyPoemEnabled,
-                            onChanged: _toggleDailyPoem,
-                          ),
-                          Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
                             icon: Icons.info_outline_rounded,
                             iconBg: kSub,
                             title: '关于 Delta',
-                            subtitle: '版本号与往期更新日志',
+                            subtitle: '版本与更新日志',
                             trailingText: 'v$kAppVersion',
                             onTap: () => _pushSubPage(const AboutSubPage()),
                           ),

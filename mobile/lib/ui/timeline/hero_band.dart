@@ -1,47 +1,34 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../../data/solar_terms.dart';
 import '../../models/delta_models.dart';
 import '../widgets/shared_widgets.dart';
 import 'timeline_models.dart';
+import 'weather_sheet.dart';
 
 class RouteMicroStrip extends StatelessWidget {
   final DayRollup rollup;
-  final bool isAllMode;
+  final bool embedded;
 
   const RouteMicroStrip({
     super.key,
     required this.rollup,
-    required this.isAllMode,
+    this.embedded = false,
   });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 30,
-      margin: const EdgeInsets.symmetric(horizontal: 20),
+      height: embedded ? 28 : 30,
+      margin: embedded ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
-        color: kBackdrop,
+        color: embedded ? kCanvas.withValues(alpha: 0.72) : kBackdrop,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         children: [
-          if (isAllMode) ...[
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: kInk, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                '当前正在查看全部历史日期记录',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: kInk),
-              ),
-            ),
-          ] else if (rollup.workoutEntry != null) ...[
+          if (rollup.workoutEntry != null) ...[
             WorkoutRouteThumb(
               seed: rollup.workoutEntry!.id,
               width: 24,
@@ -78,7 +65,7 @@ class RouteMicroStrip extends StatelessWidget {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '当日暂无运动轨迹记录',
+                '今日暂无运动记录',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: kMuted),
@@ -103,6 +90,8 @@ class HeroBand extends StatelessWidget {
   final ValueChanged<String> onToggleTag;
   final DailyWeather? weather;
   final VoidCallback? onTapWeather;
+  final SolarTerm? solarTerm;
+  final VoidCallback? onTapDate;
 
   const HeroBand({
     super.key,
@@ -117,6 +106,8 @@ class HeroBand extends StatelessWidget {
     required this.onToggleTag,
     this.weather,
     this.onTapWeather,
+    this.solarTerm,
+    this.onTapDate,
   });
 
   @override
@@ -135,191 +126,310 @@ class HeroBand extends StatelessWidget {
         if (!tagOptions.contains(t)) t,
     ];
 
+    final dateHeading = formatDayHeading(activeDateKey);
+
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 6),
-      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      padding: const EdgeInsets.fromLTRB(20, 15, 20, 14),
       decoration: BoxDecoration(
         color: kSurface,
         borderRadius: BorderRadius.circular(26),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Top: Remaining kcal + 64x64 circular progress ring
+          // 1. Prominent Date (left) + Weather & Solar Term (top-right)
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Text(
-                            formatCommaInt(remaining),
-                            style: TextStyle(
-                              fontSize: 31,
-                              height: 1.05,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.6,
-                              color: remaining < 0 ? kDanger : kInk,
-                              fontFeatures: kTabularFigures,
-                            ),
+                child: GestureDetector(
+                  onTap: onTapDate,
+                  behavior: HitTestBehavior.opaque,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          dateHeading,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17.5,
+                            height: 1.15,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.3,
+                            color: kInk,
+                            fontFeatures: kTabularFigures,
                           ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'kcal',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 18,
+                        color: kSub,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (weather != null || solarTerm != null) ...[
+                const SizedBox(width: 8),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (weather != null)
+                      GestureDetector(
+                        onTap: onTapWeather,
+                        behavior: HitTestBehavior.opaque,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              weatherIconFor(weather!.condition, weather!.label),
+                              size: 13,
                               color: kSub,
-                              fontFeatures: kTabularFigures,
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      activeDateKey == today
-                          ? '今日剩余热量额度'
-                          : '${activeDateKey.substring(5)} 剩余热量额度',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: kSub,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              SizedBox(
-                width: 64,
-                height: 64,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    CustomPaint(
-                      size: const Size(64, 64),
-                      painter: _HeroRingPainter(
-                        progress: ringProgress,
-                        trackColor: kCanvas,
-                        arcColor: remaining < 0 ? kDanger : kAmberAccent,
-                      ),
-                    ),
-                    Text(
-                      pctLabel,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: kInk,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-
-          // Middle: Hairline + Effective budget & intake/burn summary
-          Column(
-            children: [
-              Divider(height: 1, color: kHairline),
-              const SizedBox(height: 10),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: kSub,
-                        fontFeatures: kTabularFigures,
-                      ),
-                      children: [
-                        const TextSpan(text: '有效预算 '),
-                        TextSpan(
-                          text: formatCommaInt(effBudget),
-                          style: TextStyle(fontWeight: FontWeight.w600, color: kInk),
+                            const SizedBox(width: 3),
+                            Text(
+                              weather!.displayText,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: kSub,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                  ),
-                  Text.rich(
-                    TextSpan(
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: kSub,
-                        fontFeatures: kTabularFigures,
                       ),
-                      children: [
-                        const TextSpan(text: '摄入 '),
-                        TextSpan(
-                          text: '${rollup.intakeKcal}',
-                          style: TextStyle(fontWeight: FontWeight.w600, color: kInk),
-                        ),
-                        const TextSpan(text: ' · 运动 '),
-                        TextSpan(
-                          text: '${rollup.burnKcal}',
-                          style: TextStyle(fontWeight: FontWeight.w600, color: kEmeraldAccent),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-
-          // Bottom: Body-state micro pills
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (var i = 0; i < chipTags.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 7),
-                    _bodyStateChip(
-                      tag: chipTags[i],
-                      active: dayTags.contains(chipTags[i]),
-                      onTap: () => onToggleTag(chipTags[i]),
-                    ),
-                  ],
-                  if (displayWeight != null) ...[
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: kCanvas.withValues(alpha: 0.7),
-                        borderRadius: BorderRadius.circular(999),
+                    if (weather != null && solarTerm != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Text('·', style: TextStyle(fontSize: 11.5, color: kMuted)),
                       ),
-                      child: Text(
-                        '${displayWeight!.toStringAsFixed(1)}斤'
-                        '${displayDelta != null ? ' ${displayDelta! <= 0 ? '↓' : '↑'}${displayDelta!.abs().toStringAsFixed(1)}' : ''}',
+                    if (solarTerm != null)
+                      Text(
+                        solarTerm!.name,
                         style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: kAmberAccent,
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+
+          // 2. Remaining kcal (tap to view budget/intake/burn) + optional Weight & delta + 58x58 ring
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: _heroTooltip(
+                  message:
+                      '有效预算 ${formatCommaInt(effBudget)} kcal'
+                      '${rollup.burnKcal > 0 ? '（基础 ${formatCommaInt(profile.dailyCalorieBudget)} + 运动加成 ${(rollup.burnKcal * profile.exerciseBonusRatio).round()}）' : ''}'
+                      '\n摄入 ${formatCommaInt(rollup.intakeKcal)} kcal · 运动 ${formatCommaInt(rollup.burnKcal)} kcal',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              formatCommaInt(remaining),
+                              style: TextStyle(
+                                fontSize: 31,
+                                height: 1.05,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.6,
+                                color: remaining < 0 ? kDanger : kInk,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'kcal',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w500,
+                                color: kSub,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        activeDateKey == today
+                            ? '今日剩余热量额度'
+                            : '${activeDateKey.substring(5)} 剩余热量额度',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
                           color: kSub,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (displayWeight != null) ...[
+                Container(
+                  width: 1,
+                  height: 32,
+                  margin: const EdgeInsets.symmetric(horizontal: 12),
+                  color: kHairline,
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          formatWeightNum(displayWeight!),
+                          style: TextStyle(
+                            fontSize: 17.5,
+                            height: 1.05,
+                            fontWeight: FontWeight.w700,
+                            color: kInk,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          weightUnitLabel,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                            color: kSub,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      displayDelta != null
+                          ? '${displayDelta! <= 0 ? '↓' : '↑'}${formatWeightDeltaNum(displayDelta!)} $weightUnitLabel'
+                          : '当日体重',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: displayDelta != null ? FontWeight.w600 : FontWeight.w400,
+                        color: displayDelta != null && displayDelta! <= 0
+                            ? kEmeraldAccent
+                            : kMuted,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              const SizedBox(width: 12),
+              _heroTooltip(
+                message:
+                    '已摄入占今日有效预算的比例\n${formatCommaInt(rollup.intakeKcal)} / ${formatCommaInt(effBudget)} kcal（${remaining < 0 ? '已超 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}）',
+                child: SizedBox(
+                  width: 58,
+                  height: 58,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      CustomPaint(
+                        size: const Size(58, 58),
+                        painter: _HeroRingPainter(
+                          progress: ringProgress,
+                          trackColor: kCanvas,
+                          arcColor: remaining < 0 ? kDanger : kAmberAccent,
+                        ),
+                      ),
+                      Text(
+                        pctLabel,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: kInk,
                           fontFeatures: kTabularFigures,
                         ),
                       ),
-                    ),
-                  ],
-                ],
+                    ],
+                  ),
+                ),
               ),
+            ],
+          ),
+
+          // 3. Embedded Workout Route Micro Strip
+          RouteMicroStrip(
+            rollup: rollup,
+            embedded: true,
+          ),
+
+          // 5. Body-state micro pills
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var i = 0; i < chipTags.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 7),
+                  _bodyStateChip(
+                    tag: chipTags[i],
+                    active: dayTags.contains(chipTags[i]),
+                    onTap: () => onToggleTag(chipTags[i]),
+                  ),
+                ],
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _heroTooltip({
+    required String message,
+    required Widget child,
+  }) {
+    return Tooltip(
+      triggerMode: TooltipTriggerMode.tap,
+      showDuration: const Duration(seconds: 4),
+      preferBelow: true,
+      verticalOffset: 34,
+      margin: const EdgeInsets.symmetric(horizontal: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: kInk,
+        borderRadius: BorderRadius.circular(10),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      textStyle: TextStyle(
+        fontFamily: kProseFontFamily,
+        fontFamilyFallback: kProseFontFallback,
+        fontSize: 12,
+        height: 1.45,
+        color: kOnInk,
+        fontFeatures: kTabularFigures,
+      ),
+      message: message,
+      child: child,
     );
   }
 
@@ -364,7 +474,7 @@ class _HeroRingPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    const strokeW = 6.5;
+    const strokeW = 6.0;
     final center = Offset(size.width / 2, size.height / 2);
     final radius = (math.min(size.width, size.height) - strokeW) / 2;
     final rect = Rect.fromCircle(center: center, radius: radius);
