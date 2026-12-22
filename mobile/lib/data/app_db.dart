@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
@@ -1026,6 +1027,13 @@ class AppDb {
     return '$_pinHashPrefix\$$iterations\$${base64Url.encode(salt)}\$${base64Url.encode(dk)}';
   }
 
+  static Future<String> hashPinAsync(
+    String pin, {
+    int iterations = _pinPbkdf2Iterations,
+  }) {
+    return Isolate.run(() => hashPin(pin, iterations: iterations));
+  }
+
   Future<String?> getLocalPinHash() => _getSetting('pin_hash');
 
   Future<void> saveLocalPin(String? pin) async {
@@ -1033,7 +1041,8 @@ class AppDb {
     if (clean.isEmpty) {
       await db.delete('settings', where: 'key = ?', whereArgs: ['pin_hash']);
     } else {
-      await _setSetting('pin_hash', hashPin(clean));
+      final hashed = await hashPinAsync(clean);
+      await _setSetting('pin_hash', hashed);
     }
   }
 
@@ -1046,7 +1055,7 @@ class AppDb {
   Future<void> saveAutoLockOnBackground(bool enabled) =>
       _setSetting('pin_auto_lock', enabled ? 'true' : 'false');
 
-  bool verifyPin(String candidate, String storedHash) {
+  static bool verifyPinHash(String candidate, String storedHash) {
     final clean = candidate.trim();
     if (storedHash.startsWith('$_pinHashPrefix\$')) {
       final parts = storedHash.split('\$');
@@ -1070,6 +1079,16 @@ class AppDb {
     // Legacy single-round SHA-256 fallback (auto-upgraded to PBKDF2 on unlock).
     final legacyHash = sha256.convert(utf8.encode('delta-mobile-pin:$clean')).toString();
     return _constantTimeEquals(utf8.encode(legacyHash), utf8.encode(storedHash));
+  }
+
+  bool verifyPin(String candidate, String storedHash) =>
+      verifyPinHash(candidate, storedHash);
+
+  Future<bool> verifyPinAsync(String candidate, String storedHash) {
+    if (isLegacyPinHash(storedHash)) {
+      return Future.value(verifyPinHash(candidate, storedHash));
+    }
+    return Isolate.run(() => verifyPinHash(candidate, storedHash));
   }
 
   Future<int> countPendingAiEntries() async {

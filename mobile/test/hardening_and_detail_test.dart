@@ -38,10 +38,14 @@ void main() {
       expect(AppDb.isLegacyPinHash(stored!), isFalse);
       expect(db.verifyPin('9021', stored), isTrue);
 
+      expect(await db.verifyPinAsync('9021', stored), isTrue);
+      expect(await db.verifyPinAsync('0000', stored), isFalse);
+
       // Legacy single-round SHA-256 hash remains verifiable for auto-upgrade on unlock.
       final legacy = sha256.convert(utf8.encode('delta-mobile-pin:1234')).toString();
       expect(AppDb.isLegacyPinHash(legacy), isTrue);
       expect(db.verifyPin('1234', legacy), isTrue);
+      expect(await db.verifyPinAsync('1234', legacy), isTrue);
       expect(db.verifyPin('9999', legacy), isFalse);
     } finally {
       await db.db.close();

@@ -284,6 +284,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   String _lastKnownToday = localTodayIso();
   final _pinInputCtrl = TextEditingController();
   String? _pinError;
+  bool _pinVerifying = false;
 
   int _tabIndex = 0;
   int _trendWindowDays = 30;
@@ -304,6 +305,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   int _jumpSequence = 0;
   int _openComposerSeq = 0;
   int _reloadSeq = 0;
+  bool _settingsDirty = false;
   Timer? _highlightTimer;
 
   @override
@@ -421,7 +423,54 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _dailyWeather = results[8] as Map<String, DailyWeather>;
       _weatherSettings = results[9] as WeatherSettings;
       _dailyPoemEnabled = results[10] as bool;
-      _reloadSeq++;
+      if (_tabIndex == 3) {
+        _reloadSeq++;
+        _settingsDirty = false;
+      } else {
+        _settingsDirty = true;
+      }
+    });
+  }
+
+  /// Scoped refresh for timeline/detail/search mutations (skips messages & settings).
+  Future<void> _reloadTimelineDomain() async {
+    final db = _db;
+    if (db == null) return;
+    final today = localTodayIso();
+    _lastKnownToday = today;
+    final results = await Future.wait([
+      db.getEntries(limit: 5000),
+      db.getTrends(today, days: _trendWindowDays),
+      db.getAllDailyWeather(),
+      db.getAllBodyTags(),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _entries = results[0] as List<EntryItem>;
+      _trends = results[1] as TrendsSnapshot;
+      _dailyWeather = results[2] as Map<String, DailyWeather>;
+      _bodyTags = results[3] as Map<String, List<String>>;
+      _settingsDirty = true;
+    });
+  }
+
+  /// Scoped refresh for AI review chat & draft actions (skips weather/tags/settings).
+  Future<void> _reloadChatDomain() async {
+    final db = _db;
+    if (db == null) return;
+    final today = localTodayIso();
+    _lastKnownToday = today;
+    final results = await Future.wait([
+      db.getMessages(limit: 2000),
+      db.getEntries(limit: 5000),
+      db.getTrends(today, days: _trendWindowDays),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _messages = results[0] as List<ChatMessageItem>;
+      _entries = results[1] as List<EntryItem>;
+      _trends = results[2] as TrendsSnapshot;
+      _settingsDirty = true;
     });
   }
 
@@ -483,7 +532,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         builder: (_) => SearchPage(
           db: db,
           media: media,
-          onDataChanged: _reloadAll,
+          onDataChanged: _reloadTimelineDomain,
           onJumpToTimeline: _jumpToEntry,
         ),
       ),
@@ -570,7 +619,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     openComposerSignal: _openComposerSeq,
                     pendingAiCount: pendingAiCount,
                     onOpenSearch: _openGlobalSearch,
-                    onRefresh: _reloadAll,
+                    onRefresh: _reloadTimelineDomain,
                     onToast: _showToast,
                   ),
                   TrendsPage(
@@ -608,7 +657,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     profile: _profile,
                     bodyTags: _bodyTags,
                     dailyWeather: _dailyWeather,
-                    onRefresh: _reloadAll,
+                    onRefresh: _reloadChatDomain,
                     onJumpToEntry: _jumpToEntry,
                   ),
                   SettingsPage(
@@ -719,7 +768,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final active = _tabIndex == index;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _tabIndex = index),
+        onTap: () => setState(() {
+          _tabIndex = index;
+          if (index == 3 && _settingsDirty) {
+            _settingsDirty = false;
+            _reloadSeq++;
+          }
+        }),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -747,6 +802,42 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         ),
       ),
     );
+  }
+
+  Future<void> _submitPinUnlock() async {
+    if (_pinVerifying) return;
+    final db = _db;
+    final hash = _pinHash;
+    if (db == null || hash == null) return;
+    final enteredPin = _pinInputCtrl.text;
+    setState(() {
+      _pinVerifying = true;
+      _pinError = null;
+    });
+    try {
+      final ok = await db.verifyPinAsync(enteredPin, hash);
+      if (!mounted) return;
+      if (ok) {
+        _pinInputCtrl.clear();
+        if (AppDb.isLegacyPinHash(hash)) {
+          await db.saveLocalPin(enteredPin);
+          final upgraded = await db.getLocalPinHash();
+          if (mounted && upgraded != null) _pinHash = upgraded;
+        }
+        await _reloadAll();
+        unawaited(_refreshWeatherSilently());
+        if (mounted) {
+          setState(() {
+            _pinError = null;
+            _pinLocked = false;
+          });
+        }
+      } else {
+        setState(() => _pinError = 'PIN 错误');
+      }
+    } finally {
+      if (mounted) setState(() => _pinVerifying = false);
+    }
   }
 
   Widget _buildPinGate() {
@@ -780,7 +871,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
               TextField(
                 controller: _pinInputCtrl,
                 obscureText: true,
+                enabled: !_pinVerifying,
                 keyboardType: TextInputType.number,
+                onSubmitted: (_) => _submitPinUnlock(),
                 style: const TextStyle(fontSize: 16, fontFeatures: kTabularFigures),
                 decoration: InputDecoration(
                   hintText: '输入 PIN 码',
@@ -803,35 +896,24 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                 width: double.infinity,
                 height: 44,
                 child: FilledButton(
-                  onPressed: () async {
-                    final db = _db;
-                    final hash = _pinHash;
-                    if (db == null || hash == null) return;
-                    if (db.verifyPin(_pinInputCtrl.text, hash)) {
-                      final enteredPin = _pinInputCtrl.text;
-                      _pinInputCtrl.clear();
-                      if (AppDb.isLegacyPinHash(hash)) {
-                        await db.saveLocalPin(enteredPin);
-                        final upgraded = await db.getLocalPinHash();
-                        if (mounted && upgraded != null) _pinHash = upgraded;
-                      }
-                      await _reloadAll();
-                      unawaited(_refreshWeatherSilently());
-                      if (mounted) {
-                        setState(() {
-                          _pinError = null;
-                          _pinLocked = false;
-                        });
-                      }
-                    } else {
-                      setState(() => _pinError = 'PIN 错误');
-                    }
-                  },
+                  onPressed: _pinVerifying ? null : _submitPinUnlock,
                   style: FilledButton.styleFrom(
                     backgroundColor: kInk,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('解锁进入', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  child: _pinVerifying
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: kOnInk,
+                          ),
+                        )
+                      : const Text(
+                          '解锁进入',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
                 ),
               ),
             ],
