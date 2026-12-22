@@ -15,6 +15,10 @@ Delta · 轻迹 1.2.1 发布：聚焦安全性、流式备份与底层模块加�
 - **模块拆解与弹窗去重**：将 `shared_widgets.dart` 拆分为 `delta_theme.dart`（新增 `ThemeExtension<DeltaPalette>`）、`wheel_pickers.dart`（新增通用 `showDeltaBottomSheet<T>()`）与 `shared_widgets.dart`；重构设置页三个内联弹窗去除重复样板代码。
 - **文档与测试补齐**：同步更新 `README.md` 与 `mobile/README.md`；新增 `hardening_and_detail_test.dart`，覆盖 PBKDF2、供应商 Key 隔离、流式 ZIP 往返、`DeltaPalette` 及 `EntryDetailPage` 编辑保存（全量 `32/32` 通过）。
 
+### 构建与体积优化
+- **Android 仅保留 arm64-v8a**：Release APK 不再打入 `armeabi-v7a` / `x86_64` 冗余 Native 库。
+- **MiSans 字体子集化**：裁剪为 GB2312（6763 汉字）+ ASCII + 常用标点符号，单字重由 ~7.7 MB 降至 ~1.7 MB（可用 `mobile/tool/subset_misans.py` 复现）；APK 体积由 ~70 MB 降至 ~24 MB，iOS IPA 同步缩小。
+
 ## [1.2.0] - 2026-12-22
 
 Delta · 轻迹 1.2.0 发布：暖燕麦有机视觉重构、AI 重算纠错优先修复、全局字号与体重单位切换、统一 BottomSheet 选择器与设置精修。

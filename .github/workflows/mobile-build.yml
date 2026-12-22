@@ -161,6 +161,7 @@ jobs:
         working-directory: mobile
         run: >
           flutter build apk --release
+          --target-platform android-arm64
           --build-name="${{ needs.prepare.outputs.version_name }}"
           --build-number="${{ needs.prepare.outputs.build_number }}"
 

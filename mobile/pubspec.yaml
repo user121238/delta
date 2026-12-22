@@ -96,6 +96,8 @@ flutter:
           weight: 600
         - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
+    # Subset to GB2312 + ASCII + common symbols (~1.7 MB/weight vs. 7.7 MB full).
+    # Regenerate with: python tool/subset_misans.py
     - family: MiSans
       fonts:
         - asset: assets/fonts/MiSans-Regular.ttf
