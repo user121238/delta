@@ -222,4 +222,74 @@ void main() {
     expect(calls[0]['model'], 'text-model');
     expect(result.payload['kcal'], 460);
   });
+
+  test('recalculateEntry decodes UTF-8 without charset header and rejects invalid JSON', () async {
+    const config = AiConfig(
+      baseUrl: 'https://api.example.com/v1',
+      apiKey: 'primary-key',
+      model: 'text-model',
+    );
+
+    final utf8Client = MockClient((_) async {
+      final raw = jsonEncode({
+        'choices': [
+          {
+            'message': {
+              'content': jsonEncode({
+                'reply': '已按中文更新',
+                'entries': [
+                  {
+                    'occurred_date': '2026-12-22',
+                    'kind': 'meal',
+                    'summary': '午餐 · 鸡腿米饭',
+                    'ai_comment': '蛋白质充足',
+                    'payload': {'kcal': 480, 'protein_g': 32},
+                  }
+                ],
+              }),
+            },
+          }
+        ],
+      });
+      // Omit charset in content-type header to reproduce latin1 mojibake bug.
+      return http.Response.bytes(
+        utf8.encode(raw),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final ok = await AiClient.recalculateEntry(
+      config: config,
+      snapshot: '[状态]',
+      existing: sampleEditedEntry,
+      userEdits: const [],
+      imageDataUrls: const [],
+      client: utf8Client,
+    );
+    expect(ok.summary, '午餐 · 鸡腿米饭');
+    expect(ok.aiComment, '蛋白质充足');
+
+    final badJsonClient = MockClient((_) async => http.Response.bytes(
+          utf8.encode(jsonEncode({
+            'choices': [
+              {
+                'message': {'content': '抱歉，我无法识别这张图片。'}
+              }
+            ]
+          })),
+          200,
+          headers: {'content-type': 'application/json'},
+        ));
+    expect(
+      () => AiClient.recalculateEntry(
+        config: config,
+        snapshot: '[状态]',
+        existing: sampleEditedEntry,
+        userEdits: const [],
+        imageDataUrls: const [],
+        client: badJsonClient,
+      ),
+      throwsA(isA<FormatException>()),
+    );
+  });
 }

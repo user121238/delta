@@ -91,6 +91,11 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   bool _busy = false;
   String? _progressText;
 
+  String? _cachedOnlinePoemDate;
+  DailyPoem? _cachedOnlinePoem;
+  bool _poemExpanded = false;
+  bool _fetchingOnlinePoem = false;
+
   int _dayPageIndexForDate(String dateKey) {
     if (_navigableDates.isEmpty) return 0;
     final idx = _navigableDates.indexOf(dateKey);
@@ -164,6 +169,42 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       initialIndex: initKindIdx,
     )..addListener(_onFilterTabTick);
     _scheduleScrollToHighlight();
+    _ensureOnlineDailyPoem();
+  }
+
+  Future<void> _ensureOnlineDailyPoem() async {
+    if (!widget.dailyPoemEnabled || _fetchingOnlinePoem) return;
+    final today = localTodayIso();
+    // Preserve dedicated solar-term poems on solar term days.
+    if (getSolarTermForIsoDate(today) != null) return;
+    if (_cachedOnlinePoemDate == today && _cachedOnlinePoem != null) return;
+
+    _fetchingOnlinePoem = true;
+    try {
+      final cached = await widget.db.getCachedDailyPoem(today);
+      if (cached != null) {
+        if (mounted) {
+          setState(() {
+            _cachedOnlinePoemDate = today;
+            _cachedOnlinePoem = cached;
+          });
+        }
+        return;
+      }
+      final fetched = await fetchOnlineDailyPoem();
+      if (fetched == null) return;
+      await widget.db.saveCachedDailyPoem(today, fetched);
+      if (mounted) {
+        setState(() {
+          _cachedOnlinePoemDate = today;
+          _cachedOnlinePoem = fetched;
+        });
+      }
+    } catch (_) {
+      // Silently stay on the deterministic offline poem pool.
+    } finally {
+      _fetchingOnlinePoem = false;
+    }
   }
 
   @override
@@ -196,12 +237,17 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             widget.jumpSequence != oldWidget.jumpSequence)) {
       _scheduleScrollToHighlight();
     }
+    if (widget.dailyPoemEnabled && !oldWidget.dailyPoemEnabled) {
+      _ensureOnlineDailyPoem();
+    }
     if (widget.openComposerSignal != oldWidget.openComposerSignal) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openRecordSheet();
       });
     }
     if (widget.selectedDate != oldWidget.selectedDate) {
+      _poemExpanded = false;
+      if (widget.selectedDate == localTodayIso()) _ensureOnlineDailyPoem();
       final targetDay = _dayPageIndexForDate(widget.selectedDate);
       if (_dayPageCtrl.hasClients && (_dayPageCtrl.page?.round() ?? targetDay) != targetDay) {
         final token = ++_daySyncToken;
@@ -311,9 +357,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         }
       }
       await widget.onRefresh();
-      widget.onToast('已识别完成 $okCount 条记录');
+      if (mounted) widget.onToast('已识别完成 $okCount 条记录');
     } catch (_) {
-      widget.onToast('还有记录没识别出来，稍后再试');
+      if (mounted) widget.onToast('还有记录没识别出来，稍后再试');
     } finally {
       if (mounted) {
         setState(() {
@@ -408,11 +454,6 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     } catch (e) {
       if (mounted) widget.onToast('天气保存失败: $e');
     }
-  }
-
-  Future<void> _copyPoem(DailyPoem poem) async {
-    await Clipboard.setData(ClipboardData(text: poem.copyText));
-    if (mounted) widget.onToast('已复制诗句');
   }
 
   Future<void> _openRecordSheet() async {
@@ -782,8 +823,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   Widget _buildCategoryTabScrollView(String kind) {
     final entries = _entriesForKind(kind);
     final activeWeather = widget.dailyWeather[widget.selectedDate];
+    final isSolarTerm = getSolarTermForIsoDate(widget.selectedDate) != null;
     final activePoem = widget.dailyPoemEnabled
-        ? pickDailyPoem(widget.selectedDate, weatherCondition: activeWeather?.condition)
+        ? (!isSolarTerm &&
+                _cachedOnlinePoemDate == widget.selectedDate &&
+                _cachedOnlinePoem != null
+            ? _cachedOnlinePoem!
+            : pickDailyPoem(widget.selectedDate, weatherCondition: activeWeather?.condition))
         : null;
     return Builder(
       builder: (tabCtx) => CustomScrollView(
@@ -811,36 +857,125 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   }
 
   Widget _buildPoemFooter(DailyPoem poem) {
+    final canExpand = poem.hasFullText;
+    final bylineParts = <String>[
+      if (poem.dynasty != null && poem.dynasty!.isNotEmpty) poem.dynasty!,
+      poem.author,
+    ];
+    final byline = poem.title != null && poem.title!.isNotEmpty
+        ? '—— ${bylineParts.join(' · ')}《${poem.title}》'
+        : '—— ${bylineParts.join(' · ')}';
+    final featuredClean = poem.text.replaceAll(RegExp(r'[，。！？、；：]'), '');
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 28, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 26, 12, 12),
       child: GestureDetector(
-        onTap: () => _copyPoem(poem),
+        onTap: canExpand ? () => setState(() => _poemExpanded = !_poemExpanded) : null,
         behavior: HitTestBehavior.opaque,
-        child: Column(
-          children: [
-            Text(
-              '「${poem.text}」',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: kProseFontFamily,
-                fontFamilyFallback: kProseFontFallback,
-                fontSize: 12.5,
-                height: 1.5,
-                color: kMuted,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              '—— ${poem.author}',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: kProseFontFamily,
-                fontFamilyFallback: kProseFontFallback,
-                fontSize: 11.5,
-                color: kMuted.withValues(alpha: 0.78),
-              ),
-            ),
-          ],
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: Column(
+            children: [
+              if (canExpand && _poemExpanded) ...[
+                if (poem.title != null && poem.title!.isNotEmpty) ...[
+                  Text(
+                    '《${poem.title}》',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: kProseFontFamily,
+                      fontFamilyFallback: kProseFontFallback,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                ],
+                Text(
+                  bylineParts.join(' · '),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: kProseFontFamily,
+                    fontFamilyFallback: kProseFontFallback,
+                    fontSize: 11.5,
+                    color: kMuted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final line in poem.fullLines)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Text(
+                      line,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: kProseFontFamily,
+                        fontFamilyFallback: kProseFontFallback,
+                        fontSize: 13,
+                        height: 1.65,
+                        fontWeight: featuredClean.isNotEmpty &&
+                                line.replaceAll(RegExp(r'[，。！？、；：]'), '').contains(featuredClean)
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: featuredClean.isNotEmpty &&
+                                line.replaceAll(RegExp(r'[，。！？、；：]'), '').contains(featuredClean)
+                            ? kInk
+                            : kSub,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text('收起', style: TextStyle(fontSize: 11.5, color: kMuted)),
+                    const SizedBox(width: 2),
+                    Icon(Icons.expand_less_rounded, size: 15, color: kMuted),
+                  ],
+                ),
+              ] else ...[
+                Text(
+                  '「${poem.text}」',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: kProseFontFamily,
+                    fontFamilyFallback: kProseFontFallback,
+                    fontSize: 12.5,
+                    height: 1.5,
+                    color: kMuted,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        byline,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontFamily: kProseFontFamily,
+                          fontFamilyFallback: kProseFontFallback,
+                          fontSize: 11.5,
+                          color: kMuted.withValues(alpha: 0.78),
+                        ),
+                      ),
+                    ),
+                    if (canExpand) ...[
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.expand_more_rounded,
+                        size: 14,
+                        color: kMuted.withValues(alpha: 0.78),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

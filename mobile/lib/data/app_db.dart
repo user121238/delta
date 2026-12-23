@@ -6,6 +6,8 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/delta_models.dart';
+import 'daily_poems.dart';
+import 'food_catalog.dart';
 import 'solar_terms.dart';
 
 class AppDb {
@@ -399,6 +401,11 @@ class AppDb {
         if (m['kcal'] is num) {
           m['kcal'] = ((m['kcal'] as num) * factor).round();
         }
+        for (final key in ['protein_g', 'carbs_g', 'fat_g']) {
+          if (m[key] is num) {
+            m[key] = double.parse(((m[key] as num) * factor).toStringAsFixed(1));
+          }
+        }
         return m;
       }).toList();
     }
@@ -559,7 +566,12 @@ class AppDb {
   Future<UserProfile> getProfile() async {
     final raw = await _getSetting('profile');
     if (raw != null && raw.trim().isNotEmpty) {
-      return UserProfile.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return UserProfile.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {}
     }
     return const UserProfile();
   }
@@ -570,7 +582,12 @@ class AppDb {
   Future<AiConfig> getAiConfig() async {
     final raw = await _getSetting('ai');
     if (raw != null && raw.trim().isNotEmpty) {
-      return AiConfig.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return AiConfig.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {}
     }
     return const AiConfig();
   }
@@ -639,6 +656,27 @@ class AppDb {
 
   Future<void> saveDailyPoemEnabled(bool enabled) =>
       _setSetting('daily_poem_enabled', enabled ? 'true' : 'false');
+
+  Future<DailyPoem?> getCachedDailyPoem(String date) async {
+    final raw = await _getSetting('daily_poem_cache');
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      if ((decoded['date'] ?? '').toString() != date) return null;
+      final poemJson = decoded['poem'];
+      if (poemJson is! Map) return null;
+      final poem = DailyPoem.fromJson(Map<String, dynamic>.from(poemJson));
+      return (poem.text.isEmpty || poem.author.isEmpty) ? null : poem;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> saveCachedDailyPoem(String date, DailyPoem poem) => _setSetting(
+        'daily_poem_cache',
+        jsonEncode({'date': date, 'poem': poem.toJson()}),
+      );
 
   Future<Map<String, DailyWeather>> getAllDailyWeather() async {
     final rows = await db.rawQuery('''
@@ -1303,6 +1341,7 @@ class AppDb {
   Future<String> buildDynamicContextSnapshot(
     String todayDate, {
     String queryHint = '',
+    FoodCatalogData? foodCatalog,
   }) async {
     final profile = await getProfile();
     final trends = await getTrends(todayDate, days: 14);
@@ -1370,12 +1409,16 @@ class AppDb {
     }
 
     final allFoods = await listCalibratedFoods();
+    final matchedPersonalNames = <String>{};
     if (allFoods.isNotEmpty) {
       final selected = selectCalibratedFoodsForPrompt(
         allFoods,
         queryHint: queryHint,
         limit: 30,
       );
+      for (final f in selected) {
+        matchedPersonalNames.add(f.name.trim().toLowerCase());
+      }
       sb.writeln('【用户个人食物热量校准基准】');
       for (final f in selected) {
         sb.writeln(f.formatForPrompt());
@@ -1383,6 +1426,26 @@ class AppDb {
       sb.writeln(
         '规则：当用户输入或图片中出现与上述相同或高度相近的食物时，必须优先以该基准按份量比例换算（例如半盒按 0.5 倍算），不要自行大幅偏离。',
       );
+    }
+
+    if (queryHint.trim().length >= 2) {
+      try {
+        final catalog = foodCatalog ?? await FoodCatalog.load();
+        final refMatches = FoodCatalog.matchFromText(catalog, queryHint, limit: 8)
+            .where((item) => !matchedPersonalNames.contains(item.name.trim().toLowerCase()))
+            .toList();
+        if (refMatches.isNotEmpty) {
+          sb.writeln('【中国食物成分表参考基准（每100g可食部，优先级低于个人校准）】');
+          for (final item in refMatches) {
+            sb.writeln(FoodCatalog.formatForPrompt(item));
+          }
+          sb.writeln(
+            '规则：若个人校准基准已有同食物，必须优先用个人校准；未命中时可按上述每100g数据结合实际份量/生熟折算估算。',
+          );
+        }
+      } catch (_) {
+        // Ignore asset load failures in headless/non-bundled test environments.
+      }
     }
 
     if (yesterdayHighSodium || yesterdayWorkout.isNotEmpty) {
@@ -1453,6 +1516,8 @@ class AppDb {
     var importedMessages = 0;
     var skipped = 0;
     var profileRestored = false;
+    var aiConfigImported = false;
+    var importedAiProviders = 0;
 
     await _runSettingsWrite(() async {
       await db.transaction((txn) async {
@@ -1513,15 +1578,19 @@ class AppDb {
           await txnSetSetting('body_tags', jsonEncode(merged));
         }
 
-        if (replaceExisting && snapshot.bodyTagOptions.isNotEmpty) {
-          final cleanOpts = <String>[];
-          final seen = <String>{};
-          for (final item in snapshot.bodyTagOptions) {
-            final t = item.trim();
-            if (t.isNotEmpty && seen.add(t)) cleanOpts.add(t);
+        if (replaceExisting) {
+          if (snapshot.bodyTagOptions.isNotEmpty) {
+            final cleanOpts = <String>[];
+            final seen = <String>{};
+            for (final item in snapshot.bodyTagOptions) {
+              final t = item.trim();
+              if (t.isNotEmpty && seen.add(t)) cleanOpts.add(t);
+            }
+            await txnSetSetting('body_tag_options', jsonEncode(cleanOpts));
+          } else {
+            await txn.delete('settings', where: 'key = ?', whereArgs: ['body_tag_options']);
           }
-          await txnSetSetting('body_tag_options', jsonEncode(cleanOpts));
-        } else if (!replaceExisting && snapshot.bodyTagOptions.isNotEmpty) {
+        } else if (snapshot.bodyTagOptions.isNotEmpty) {
           final rawOpts = await txnGetSetting('body_tag_options');
           final mergedOpts = <String>[];
           final seen = <String>{};
@@ -1705,7 +1774,8 @@ class AppDb {
           continue;
         }
         final mappedLinked = m.linkedEntryIds
-            .map((oldId) => idMap[oldId] ?? oldId)
+            .map((oldId) => idMap[oldId])
+            .whereType<int>()
             .toSet()
             .toList();
         await txn.insert('messages', {
@@ -1719,19 +1789,18 @@ class AppDb {
         existingMsgKeys.add(key);
         importedMessages++;
       }
+      if (snapshot.aiConfig != null) {
+        final aiRes = await _importAiConfigWithIo(
+          snapshot.aiConfig!,
+          replaceExisting: replaceExisting,
+          readSetting: txnGetSetting,
+          writeSetting: txnSetSetting,
+        );
+        aiConfigImported = aiRes.imported;
+        importedAiProviders = aiRes.addedProviders;
+      }
       });
     });
-
-    var aiConfigImported = false;
-    var importedAiProviders = 0;
-    if (snapshot.aiConfig != null) {
-      final aiRes = await _importAiConfig(
-        snapshot.aiConfig!,
-        replaceExisting: replaceExisting,
-      );
-      aiConfigImported = aiRes.imported;
-      importedAiProviders = aiRes.addedProviders;
-    }
 
     return ImportResult(
       mode: replaceExisting ? 'replace' : 'merge',
@@ -1746,17 +1815,28 @@ class AppDb {
     );
   }
 
-  Future<({bool imported, int addedProviders})> _importAiConfig(
+  Future<({bool imported, int addedProviders})> _importAiConfigWithIo(
     AiConfig incoming, {
     required bool replaceExisting,
+    required Future<String?> Function(String key) readSetting,
+    required Future<void> Function(String key, String value) writeSetting,
   }) async {
-    final local = await getAiConfig();
+    AiConfig local = const AiConfig();
+    final rawLocal = await readSetting('ai');
+    if (rawLocal != null && rawLocal.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawLocal);
+        if (decoded is Map) {
+          local = AiConfig.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      } catch (_) {}
+    }
     final localEmpty = local.apiKey.trim().isEmpty &&
         local.providerKeys.isEmpty &&
         local.customProviders.isEmpty;
 
     if (replaceExisting || localEmpty) {
-      await saveAiConfig(incoming);
+      await writeSetting('ai', jsonEncode(incoming.toJson()));
       final count = incoming.customProviders.length +
           (incoming.resolveRoute(false).apiKey.trim().isNotEmpty ? 1 : 0);
       return (imported: true, addedProviders: count);
@@ -1927,17 +2007,20 @@ class AppDb {
       }
     }
 
-    await saveAiConfig(
-      AiConfig(
-        baseUrl: local.baseUrl,
-        apiKey: local.apiKey,
-        model: local.model,
-        visionBaseUrl: local.visionBaseUrl,
-        visionApiKey: local.visionApiKey,
-        visionModel: local.visionModel,
-        providerKeys: mergedKeys,
-        customProviders: mergedCustom,
-        hiddenPresetIds: local.hiddenPresetIds,
+    await writeSetting(
+      'ai',
+      jsonEncode(
+        AiConfig(
+          baseUrl: local.baseUrl,
+          apiKey: local.apiKey,
+          model: local.model,
+          visionBaseUrl: local.visionBaseUrl,
+          visionApiKey: local.visionApiKey,
+          visionModel: local.visionModel,
+          providerKeys: mergedKeys,
+          customProviders: mergedCustom,
+          hiddenPresetIds: local.hiddenPresetIds,
+        ).toJson(),
       ),
     );
     return (imported: true, addedProviders: addedProviders);

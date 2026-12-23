@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/app_db.dart';
 import '../../models/delta_models.dart';
 import '../widgets/shared_widgets.dart';
+import 'food_catalog_page.dart';
 import 'settings_shared.dart';
 
 /// Shared lightweight bottom sheet for adding/editing a calibrated food item.
@@ -347,6 +348,7 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
   }
 
   Future<void> _deleteWithUndo(CalibratedFood food) async {
+    setState(() => _foods.removeWhere((f) => f.id == food.id));
     await widget.db.deleteCalibratedFood(food.id);
     await _load();
     widget.onChanged();
@@ -410,6 +412,38 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
           : ListView(
               padding: const EdgeInsets.only(top: 12, bottom: 36),
               children: [
+                settingsGroupedContainer(
+                  children: [
+                    settingsNavRow(
+                      title: '食物热量参考表',
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '内置 · 每 100g',
+                            style: TextStyle(fontSize: 13, color: kMuted),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(Icons.chevron_right_rounded, size: 18, color: kMuted),
+                        ],
+                      ),
+                      onTap: () async {
+                        await Navigator.of(context).push<void>(
+                          MaterialPageRoute(
+                            builder: (_) => FoodCatalogSubPage(
+                              db: widget.db,
+                              onCalibrated: () {
+                                _load();
+                                widget.onChanged();
+                              },
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 if (_foods.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -507,7 +541,7 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
-                                          'P ${_fmtNum(filtered[i].protein)}g / C ${_fmtNum(filtered[i].carbs)}g / F ${_fmtNum(filtered[i].fat)}g'
+                                          '蛋白质 ${_fmtNum(filtered[i].protein)}g · 碳水 ${_fmtNum(filtered[i].carbs)}g · 脂肪 ${_fmtNum(filtered[i].fat)}g'
                                           '${filtered[i].note.isNotEmpty ? ' · ${filtered[i].note}' : ''}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,

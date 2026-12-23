@@ -7,6 +7,7 @@ import '../data/solar_terms.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
 import 'entry_detail_page.dart';
+import 'settings/food_catalog_page.dart';
 import 'widgets/shared_widgets.dart';
 
 const String kWeeklyReviewPrompt =
@@ -50,6 +51,7 @@ class _ChatPageState extends State<ChatPage> {
   String _selectedDay = localTodayIso();
   final Map<String, bool> _collapsedDays = {};
   final List<File> _images = [];
+  final Set<int> _busyDraftIds = {};
   bool _busy = false;
   String? _progressText;
   String? _error;
@@ -1303,45 +1305,104 @@ class _ChatPageState extends State<ChatPage> {
               ),
               if (isDraft)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     color: kSurface.withValues(alpha: 0.45),
                     border: Border(top: BorderSide(color: kHairline)),
                   ),
-                  child: Row(
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
                       if (item.kind == EntryKinds.meal) ...[
-                        InkWell(
-                          onTap: () async {
-                            await widget.db.toggleHalveMeal(item.id);
-                            await widget.onRefresh();
-                          },
-                          borderRadius: BorderRadius.circular(8),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                            decoration: BoxDecoration(
-                              color: item.isHalved ? kInk : kCanvas,
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            InkWell(
+                              onTap: _busyDraftIds.contains(item.id)
+                                  ? null
+                                  : () async {
+                                      setState(() => _busyDraftIds.add(item.id));
+                                      try {
+                                        await widget.db.toggleHalveMeal(item.id);
+                                        await widget.onRefresh();
+                                      } finally {
+                                        if (mounted) setState(() => _busyDraftIds.remove(item.id));
+                                      }
+                                    },
                               borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: item.isHalved ? kInk : kHairline),
-                            ),
-                            child: Text(
-                              item.isHalved ? '÷2 双人份已折算' : '当前整份 · 点此 ÷2',
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: item.isHalved ? kOnInk : kInk,
-                                fontFeatures: kTabularFigures,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: item.isHalved ? kInk : kCanvas,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: item.isHalved ? kInk : kHairline),
+                                ),
+                                child: Text(
+                                  item.isHalved ? '÷2 已折算' : '÷2 折半',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: item.isHalved ? kOnInk : kInk,
+                                    fontFeatures: kTabularFigures,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
+                            InkWell(
+                              onTap: () => Navigator.of(context).push<void>(
+                                MaterialPageRoute(
+                                  builder: (_) => FoodCatalogSubPage(
+                                    db: widget.db,
+                                    onCalibrated: widget.onRefresh,
+                                  ),
+                                ),
+                              ),
+                              borderRadius: BorderRadius.circular(8),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: kCanvas,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(color: kHairline),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.menu_book_outlined, size: 13, color: kCobaltAccent),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '查热量表',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w500,
+                                        color: kCobaltAccent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
-                      const Spacer(),
                       InkWell(
-                        onTap: () async {
-                          await widget.db.updateEntry(item.id, status: EntryStatuses.confirmed);
-                          await widget.onRefresh();
-                        },
+                        onTap: _busyDraftIds.contains(item.id)
+                            ? null
+                            : () async {
+                                setState(() => _busyDraftIds.add(item.id));
+                                try {
+                                  await widget.db.updateEntry(item.id, status: EntryStatuses.confirmed);
+                                  await widget.onRefresh();
+                                } finally {
+                                  if (mounted) setState(() => _busyDraftIds.remove(item.id));
+                                }
+                              },
                         borderRadius: BorderRadius.circular(8),
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

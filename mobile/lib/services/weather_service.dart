@@ -250,8 +250,11 @@ class WeatherService {
       if (!force && existing != null) {
         if (existing.isManual) return null;
         final updated = DateTime.tryParse(existing.updatedAt);
-        if (updated != null && DateTime.now().difference(updated) < _refreshInterval) {
-          return null;
+        if (updated != null) {
+          final age = DateTime.now().difference(updated);
+          if (!age.isNegative && age < _refreshInterval) {
+            return null;
+          }
         }
       }
 

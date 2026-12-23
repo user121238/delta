@@ -3,10 +3,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../data/app_db.dart';
+import '../data/food_catalog.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
 import '../services/ai_client.dart';
 import 'settings/food_calibration_page.dart';
+import 'settings/food_catalog_page.dart';
+import 'settings/settings_shared.dart';
 import 'widgets/shared_widgets.dart';
 
 class EntryDetailPage extends StatefulWidget {
@@ -82,6 +85,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     _editFat = _entry.fatG;
     _editHighSodium = _entry.isHighSodium;
     _editMealItems = List<MealItem>.from(_entry.mealItems);
+    _hadAnyItemMacros = _editMealItems.any((e) => e.hasMacros);
     _editDistanceKm = _entry.distanceKm;
     _editDurationMin = _entry.durationMin;
     _editAvgHr = _entry.avgHr;
@@ -164,29 +168,6 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     }
   }
 
-  Future<void> _duplicateToToday() async {
-    if (_busy || _recalcBusy) return;
-    setState(() => _busy = true);
-    try {
-      final dup = await widget.db.duplicateEntryToDate(
-        _entry.id,
-        targetDate: localTodayIso(),
-      );
-      if (dup != null) {
-        await widget.onChanged();
-        if (mounted) {
-          showAppToast(context, '已复制「${dup.summary}」到今天');
-        }
-      } else if (mounted) {
-        showAppToast(context, '原记录已不存在', isError: true);
-      }
-    } catch (e) {
-      if (mounted) showAppToast(context, '复制失败: $e', isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _pickAdditionalPhotos({required bool camera}) async {
     final total = _editMediaUrls.length + _newPickedFiles.length;
     if (total >= 9 || _busy) return;
@@ -232,6 +213,9 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ? item.amount!.trim()
           : '1份',
       prefillKcal: item.kcal.toDouble(),
+      prefillProtein: item.proteinG,
+      prefillCarbs: item.carbsG,
+      prefillFat: item.fatG,
     );
     if (res == null || !mounted) return;
     showAppToast(
@@ -258,16 +242,35 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     );
   }
 
+  bool _hadAnyItemMacros = false;
+
+  void _syncMealTotalsFromItems() {
+    if (_entry.kind != EntryKinds.meal) return;
+    double round1(double v) => double.parse(v.toStringAsFixed(1));
+    if (_editMealItems.isEmpty) {
+      _editKcal = 0;
+      _editProtein = 0;
+      _editCarbs = 0;
+      _editFat = 0;
+      _hadAnyItemMacros = false;
+      return;
+    }
+    _editKcal = _editMealItems.fold<int>(0, (acc, e) => acc + e.kcal);
+    final anyMacros = _editMealItems.any((e) => e.hasMacros);
+    if (anyMacros || _hadAnyItemMacros) {
+      _editProtein = round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.proteinG ?? 0)));
+      _editCarbs = round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.carbsG ?? 0)));
+      _editFat = round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.fatG ?? 0)));
+      _hadAnyItemMacros = anyMacros;
+    }
+  }
+
   Future<void> _editOrAddMealItem({int? index}) async {
     final existing = index != null ? _editMealItems[index] : null;
-    final result = await showModalBottomSheet<MealItem>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    final result = await Navigator.of(context).push<MealItem>(
+      MaterialPageRoute(
+        builder: (_) => _MealItemEditPage(existing: existing),
       ),
-      builder: (_) => _MealItemEditSheet(existing: existing),
     );
 
     if (result != null && mounted) {
@@ -277,8 +280,46 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         } else {
           _editMealItems.add(result);
         }
+        _syncMealTotalsFromItems();
       });
     }
+  }
+
+  Future<void> _addMealItemFromCatalog() async {
+    final picks = await showFoodCatalogMultiPickerPage(context);
+    if (picks == null || picks.isEmpty || !mounted) return;
+    setState(() {
+      for (final p in picks) {
+        final scaled = p.item.scaleToGrams(p.grams);
+        _editMealItems.add(
+          MealItem(
+            name: p.item.name,
+            amount: p.amountLabel,
+            kcal: scaled.kcal.round().clamp(0, 10000),
+            proteinG: scaled.protein,
+            carbsG: scaled.carbs,
+            fatG: scaled.fat,
+          ),
+        );
+      }
+      _syncMealTotalsFromItems();
+    });
+    if (picks.length == 1) {
+      showAppToast(context, '已添加「${picks.first.item.name} ${picks.first.amountLabel}」');
+    } else {
+      showAppToast(context, '已批量添加 ${picks.length} 项食材');
+    }
+  }
+
+  void _openFoodCatalogReference() {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => FoodCatalogSubPage(
+          db: widget.db,
+          onCalibrated: widget.onChanged,
+        ),
+      ),
+    );
   }
 
   Map<String, dynamic> _buildEditedPayload() {
@@ -627,11 +668,6 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
       ),
       actions: [
-        IconButton(
-          tooltip: '再记一次',
-          onPressed: _busy ? null : _duplicateToToday,
-          icon: Icon(Icons.copy_outlined, size: 19, color: kSub),
-        ),
         TextButton(
           onPressed: () => setState(() => _editing = true),
           child: Text(
@@ -684,18 +720,41 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
       children: [
         if (_entry.status == EntryStatuses.draft) ...[
-          FilledButton.icon(
-            onPressed: _busy ? null : _confirmDraft,
-            style: FilledButton.styleFrom(
-              backgroundColor: kEmeraldAccent,
-              minimumSize: const Size(double.infinity, 44),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
-            icon: const Icon(Icons.check_rounded, size: 17),
-            label: const Text('确认记录',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+          Row(
+            children: [
+              if (_entry.kind == EntryKinds.meal) ...[
+                OutlinedButton.icon(
+                  onPressed: _openFoodCatalogReference,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: kInk,
+                    side: BorderSide(color: kHairline),
+                    backgroundColor: kCanvas,
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: Icon(Icons.menu_book_outlined, size: 17, color: kCobaltAccent),
+                  label: const Text('查热量表', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _busy ? null : _confirmDraft,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kEmeraldAccent,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 44),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.check_rounded, size: 17),
+                  label: const Text('确认记录',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
         ],
 
         // Primary Summary & Core Metric Card
@@ -807,149 +866,13 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         // Macro Ratios / Workout Route Details
         if (_entry.kind == EntryKinds.meal && (totalMacros > 0 || _entry.mealItems.isNotEmpty)) ...[
           const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: kCanvas,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (totalMacros > 0) ...[
-                  Text(
-                    '三大营养素与占比',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
-                  ),
-                  const SizedBox(height: 10),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(999),
-                    child: SizedBox(
-                      height: 7,
-                      child: Row(
-                        children: [
-                          if (_entry.proteinG > 0)
-                            Expanded(
-                              flex: (_entry.proteinG * 10).round().clamp(1, 10000),
-                              child: Container(color: kIndigoAccent),
-                            ),
-                          if (_entry.carbsG > 0)
-                            Expanded(
-                              flex: (_entry.carbsG * 10).round().clamp(1, 10000),
-                              child: Container(color: kAmberAccent),
-                            ),
-                          if (_entry.fatG > 0)
-                            Expanded(
-                              flex: (_entry.fatG * 10).round().clamp(1, 10000),
-                              child: Container(color: kSub.withValues(alpha: 0.7)),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      _macroStat('蛋白质', _entry.proteinG, totalMacros, kIndigoAccent),
-                      _macroStat('碳水化合物', _entry.carbsG, totalMacros, kAmberAccent),
-                      _macroStat('脂肪', _entry.fatG, totalMacros, kSub),
-                    ],
-                  ),
-                ],
-                if (_entry.mealItems.isNotEmpty) ...[
-                  if (totalMacros > 0) ...[
-                    const SizedBox(height: 14),
-                    Divider(height: 1, color: kHairline),
-                    const SizedBox(height: 12),
-                  ],
-                  Row(
-                    children: [
-                      Text(
-                        '食物明细',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
-                      ),
-                      const Spacer(),
-                      InkWell(
-                        onTap: () => _calibrateWholeMeal(),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.bookmark_add_outlined, size: 14, color: kSub),
-                              const SizedBox(width: 4),
-                              Text(
-                                '存整餐为校准',
-                                style: TextStyle(fontSize: 12, color: kSub),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  for (final item in _entry.mealItems)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.amount != null && item.amount!.isNotEmpty
-                                  ? '${item.name} · ${item.amount}'
-                                  : item.name,
-                              style: TextStyle(fontSize: 14, color: kInk),
-                            ),
-                          ),
-                          Text(
-                            '${item.kcal} kcal',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: kSub,
-                              fontFeatures: kTabularFigures,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          IconButton(
-                            onPressed: () => _calibrateMealItem(item),
-                            tooltip: '存为校准',
-                            constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
-                            padding: EdgeInsets.zero,
-                            icon: Icon(Icons.bookmark_add_outlined, size: 16.5, color: kMuted),
-                          ),
-                        ],
-                      ),
-                    ),
-                ] else if (_entry.kcal > 0) ...[
-                  if (totalMacros > 0) ...[
-                    const SizedBox(height: 12),
-                    Divider(height: 1, color: kHairline),
-                    const SizedBox(height: 8),
-                  ],
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: InkWell(
-                      onTap: () => _calibrateWholeMeal(),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.bookmark_add_outlined, size: 15, color: kSub),
-                            const SizedBox(width: 4),
-                            Text('存整餐为校准', style: TextStyle(fontSize: 12, color: kSub)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          _buildMealNutritionCard(
+            editable: false,
+            kcal: _entry.kcal,
+            proteinG: _entry.proteinG,
+            carbsG: _entry.carbsG,
+            fatG: _entry.fatG,
+            items: _entry.mealItems,
           ),
         ] else if (_entry.kind == EntryKinds.workout) ...[
           const SizedBox(height: 12),
@@ -1120,149 +1043,49 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       _ => '$_editKcal kcal',
     };
 
-    final itemsKcalSum = _editMealItems.fold<int>(0, (acc, e) => acc + e.kcal);
     final totalPhotoCount = _editMediaUrls.length + _newPickedFiles.length;
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 36),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: [
-        // Date & Time
-        Material(
-          color: kCanvas,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              ListTile(
-                title: Text('记录日期', style: TextStyle(fontSize: 15, color: kInk)),
-                trailing: Text(
-                  _editDate,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: kCobaltAccent,
-                    fontFeatures: kTabularFigures,
+        // Core Values Card (meal shares exact same card style as read-only detail view)
+        if (_entry.kind == EntryKinds.meal)
+          _buildMealNutritionCard(
+            editable: true,
+            kcal: _editKcal,
+            proteinG: _editProtein,
+            carbsG: _editCarbs,
+            fatG: _editFat,
+            items: _editMealItems,
+          )
+        else
+          Material(
+            color: kCanvas,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                ListTile(
+                  title: Text(
+                    switch (_entry.kind) {
+                      EntryKinds.weight => '空腹体重',
+                      EntryKinds.note => '睡眠时长',
+                      _ => '活动消耗',
+                    },
+                    style: TextStyle(fontSize: 15, color: kInk),
                   ),
-                ),
-                onTap: () async {
-                  final now = DateTime.now();
-                  final firstDate = DateTime(2020);
-                  final rawInitial = DateTime.tryParse(_editDate) ?? now;
-                  final safeInitial = rawInitial.isAfter(now)
-                      ? now
-                      : (rawInitial.isBefore(firstDate) ? firstDate : rawInitial);
-                  final picked = await showDatePicker(
-                    context: context,
-                    initialDate: safeInitial,
-                    firstDate: firstDate,
-                    lastDate: now,
-                  );
-                  if (picked != null && mounted) {
-                    setState(() => _editDate = fmtIsoDate(picked));
-                  }
-                },
-              ),
-              Divider(height: 1, indent: 16, color: kHairline),
-              ListTile(
-                title: Text('记录时间', style: TextStyle(fontSize: 15, color: kInk)),
-                trailing: Text(
-                  _editTime,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: kCobaltAccent,
-                    fontFeatures: kTabularFigures,
-                  ),
-                ),
-                onTap: () async {
-                  final parts = _editTime.split(':');
-                  final picked = await showTimePicker(
-                    context: context,
-                    initialTime: TimeOfDay(
-                      hour: int.tryParse(parts[0]) ?? 8,
-                      minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
+                  trailing: Text(
+                    primaryText,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                      fontFeatures: kTabularFigures,
                     ),
-                  );
-                  if (picked != null && mounted) {
-                    setState(() {
-                      _editTime =
-                          '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-                    });
-                  }
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-
-        // Core Values Card
-        Material(
-          color: kCanvas,
-          borderRadius: BorderRadius.circular(14),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              ListTile(
-                title: Text(
-                  switch (_entry.kind) {
-                    EntryKinds.weight => '空腹体重',
-                    EntryKinds.note => '睡眠时长',
-                    EntryKinds.workout => '活动消耗',
-                    _ => '餐食热量',
-                  },
-                  style: TextStyle(fontSize: 15, color: kInk),
-                ),
-                trailing: Text(
-                  primaryText,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: kInk,
-                    fontFeatures: kTabularFigures,
                   ),
+                  onTap: _pickPrimaryMetric,
                 ),
-                onTap: _pickPrimaryMetric,
-              ),
-              if (_entry.kind == EntryKinds.meal) ...[
-                Divider(height: 1, indent: 16, color: kHairline),
-                _macroEditTile(
-                  label: '蛋白质',
-                  value: _editProtein,
-                  maxWhole: 250,
-                  onChanged: (v) => setState(() => _editProtein = v),
-                ),
-                Divider(height: 1, indent: 16, color: kHairline),
-                _macroEditTile(
-                  label: '碳水化合物',
-                  value: _editCarbs,
-                  maxWhole: 400,
-                  onChanged: (v) => setState(() => _editCarbs = v),
-                ),
-                Divider(height: 1, indent: 16, color: kHairline),
-                _macroEditTile(
-                  label: '脂肪',
-                  value: _editFat,
-                  maxWhole: 200,
-                  onChanged: (v) => setState(() => _editFat = v),
-                ),
-                Divider(height: 1, indent: 16, color: kHairline),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text('偏咸 / 高钠餐食', style: TextStyle(fontSize: 15, color: kInk)),
-                      ),
-                      CupertinoSwitch(
-                        value: _editHighSodium,
-                        activeTrackColor: kInk,
-                        onChanged: (v) => setState(() => _editHighSodium = v),
-                      ),
-                    ],
-                  ),
-                ),
-              ] else if (_entry.kind == EntryKinds.workout) ...[
+                if (_entry.kind == EntryKinds.workout) ...[
                 Divider(height: 1, indent: 16, color: kHairline),
                 ListTile(
                   title: Text('运动距离', style: TextStyle(fontSize: 15, color: kInk)),
@@ -1355,114 +1178,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
         ),
 
-        // Meal Food Items Editor (Meal only)
-        if (_entry.kind == EntryKinds.meal) ...[
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: kCanvas,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      '食物明细 (${_editMealItems.length})',
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: kInk),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () => _editOrAddMealItem(),
-                      style: TextButton.styleFrom(
-                        foregroundColor: kCobaltAccent,
-                        minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('添加明细', style: TextStyle(fontSize: 13)),
-                    ),
-                  ],
-                ),
-                if (_editMealItems.isEmpty)
-                  Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      '暂无单品明细，可点击右上角「添加明细」拆分食物热量',
-                      style: TextStyle(fontSize: 12.5, color: kMuted),
-                    ),
-                  )
-                else ...[
-                  for (var i = 0; i < _editMealItems.length; i++) ...[
-                    if (i > 0) Divider(height: 1, color: kHairline),
-                    InkWell(
-                      onTap: () => _editOrAddMealItem(index: i),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                _editMealItems[i].amount != null &&
-                                        _editMealItems[i].amount!.isNotEmpty
-                                    ? '${_editMealItems[i].name} · ${_editMealItems[i].amount}'
-                                    : _editMealItems[i].name,
-                                style: TextStyle(fontSize: 14, color: kInk),
-                              ),
-                            ),
-                            Text(
-                              '${_editMealItems[i].kcal} kcal',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: kSub,
-                                fontFeatures: kTabularFigures,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () => setState(() => _editMealItems.removeAt(i)),
-                              borderRadius: BorderRadius.circular(999),
-                              child: Padding(
-                                padding: EdgeInsets.all(4),
-                                child: Icon(Icons.close_rounded, size: 16, color: kMuted),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (itemsKcalSum > 0 && itemsKcalSum != _editKcal) ...[
-                    const SizedBox(height: 8),
-                    OutlinedButton(
-                      onPressed: () => setState(() => _editKcal = itemsKcalSum),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: kCobaltAccent,
-                        side: BorderSide(color: kCobaltAccent.withValues(alpha: 0.4)),
-                        minimumSize: const Size(double.infinity, 36),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      child: Text(
-                        '更新总热量为 $itemsKcalSum kcal',
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ],
-            ),
-          ),
-        ],
-
         // Photos Editor
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
@@ -1719,36 +1436,301 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     );
   }
 
-  Widget _macroEditTile({
-    required String label,
-    required double value,
-    required int maxWhole,
-    required ValueChanged<double> onChanged,
+  Widget _buildMealNutritionCard({
+    required bool editable,
+    required int kcal,
+    required double proteinG,
+    required double carbsG,
+    required double fatG,
+    required List<MealItem> items,
   }) {
-    return ListTile(
-      title: Text(label, style: TextStyle(fontSize: 15, color: kInk)),
-      trailing: Text(
-        '${value.toStringAsFixed(1)} g',
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
-          color: kInk,
-          fontFeatures: kTabularFigures,
-        ),
+    final totalMacros = proteinG + carbsG + fatG;
+    final showMacros = editable || totalMacros > 0;
+    final showItemsSection = editable || items.isNotEmpty;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: kCanvas,
+        borderRadius: BorderRadius.circular(16),
       ),
-      onTap: () async {
-        final picked = await showIosDecimalWheelPicker(
-          context,
-          title: '输入$label',
-          initialValue: value,
-          minWhole: 0,
-          maxWhole: maxWhole,
-          unit: 'g',
-          initialKeyboardMode: true,
-        );
-        if (picked != null && mounted) onChanged(picked);
-      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (editable) ...[
+            Row(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      '$kcal',
+                      style: TextStyle(
+                        fontSize: 28,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.6,
+                        color: kInk,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      'kcal',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kMuted),
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Text('高钠', style: TextStyle(fontSize: 13, color: kSub)),
+                const SizedBox(width: 6),
+                Transform.scale(
+                  scale: 0.85,
+                  alignment: Alignment.centerRight,
+                  child: CupertinoSwitch(
+                    value: _editHighSodium,
+                    activeTrackColor: kEmeraldAccent,
+                    onChanged: (v) => setState(() => _editHighSodium = v),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ] else if (totalMacros > 0) ...[
+            Text(
+              '三大营养素与占比',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (showMacros) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: SizedBox(
+                height: 7,
+                child: totalMacros > 0
+                    ? Row(
+                        children: [
+                          if (proteinG > 0)
+                            Expanded(
+                              flex: (proteinG * 10).round().clamp(1, 10000),
+                              child: Container(color: kIndigoAccent),
+                            ),
+                          if (carbsG > 0)
+                            Expanded(
+                              flex: (carbsG * 10).round().clamp(1, 10000),
+                              child: Container(color: kAmberAccent),
+                            ),
+                          if (fatG > 0)
+                            Expanded(
+                              flex: (fatG * 10).round().clamp(1, 10000),
+                              child: Container(color: kSub.withValues(alpha: 0.7)),
+                            ),
+                        ],
+                      )
+                    : Container(color: kSurface),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _macroStat('蛋白质', proteinG, totalMacros, kIndigoAccent),
+                _macroStat('碳水化合物', carbsG, totalMacros, kAmberAccent),
+                _macroStat('脂肪', fatG, totalMacros, kSub),
+              ],
+            ),
+          ],
+          if (showItemsSection) ...[
+            if (showMacros) ...[
+              const SizedBox(height: 14),
+              Divider(height: 1, color: kHairline),
+              const SizedBox(height: 12),
+            ],
+            Row(
+              children: [
+                Text(
+                  editable ? '食物明细 (${items.length})' : '食物明细',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+                ),
+                const Spacer(),
+                if (!editable)
+                  InkWell(
+                    onTap: () => _calibrateWholeMeal(),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.bookmark_add_outlined, size: 14, color: kSub),
+                          const SizedBox(width: 4),
+                          Text('存整餐为校准', style: TextStyle(fontSize: 12, color: kSub)),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (items.isEmpty && editable)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  '暂无单品明细',
+                  style: TextStyle(fontSize: 13, color: kMuted),
+                ),
+              )
+            else
+              for (var i = 0; i < items.length; i++) ...[
+                if (i > 0) Divider(height: 1, color: kHairline),
+                _mealItemRow(
+                  item: items[i],
+                  editable: editable,
+                  onTap: editable ? () => _editOrAddMealItem(index: i) : null,
+                  onDelete: editable
+                      ? () => setState(() {
+                            _editMealItems.removeAt(i);
+                            _syncMealTotalsFromItems();
+                          })
+                      : null,
+                  onCalibrate: !editable ? () => _calibrateMealItem(items[i]) : null,
+                ),
+              ],
+            if (editable) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _addMealItemFromCatalog,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kInk,
+                        side: BorderSide(color: kHairline),
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: Icon(Icons.menu_book_outlined, size: 16, color: kCobaltAccent),
+                      label: const Text('查热量参考表', style: TextStyle(fontSize: 13)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _editOrAddMealItem(),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: kCobaltAccent,
+                        side: BorderSide(color: kCobaltAccent.withValues(alpha: 0.35)),
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('添加明细', style: TextStyle(fontSize: 13)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ] else if (kcal > 0) ...[
+            if (totalMacros > 0) ...[
+              const SizedBox(height: 12),
+              Divider(height: 1, color: kHairline),
+              const SizedBox(height: 8),
+            ],
+            Align(
+              alignment: Alignment.centerRight,
+              child: InkWell(
+                onTap: () => _calibrateWholeMeal(),
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.bookmark_add_outlined, size: 15, color: kSub),
+                      const SizedBox(width: 4),
+                      Text('存整餐为校准', style: TextStyle(fontSize: 12, color: kSub)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
+  }
+
+  Widget _mealItemRow({
+    required MealItem item,
+    required bool editable,
+    VoidCallback? onTap,
+    VoidCallback? onDelete,
+    VoidCallback? onCalibrate,
+  }) {
+    final row = Padding(
+      padding: EdgeInsets.symmetric(vertical: editable ? 10 : 7),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.amount != null && item.amount!.isNotEmpty
+                      ? '${item.name} · ${item.amount}'
+                      : item.name,
+                  style: TextStyle(fontSize: 14, color: kInk),
+                ),
+                if (item.hasMacros) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    '蛋白质 ${(item.proteinG ?? 0).toStringAsFixed(1)}g · '
+                    '碳水 ${(item.carbsG ?? 0).toStringAsFixed(1)}g · '
+                    '脂肪 ${(item.fatG ?? 0).toStringAsFixed(1)}g',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: kMuted,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${item.kcal} kcal',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: kSub,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+          const SizedBox(width: 4),
+          if (editable)
+            IconButton(
+              onPressed: onDelete,
+              tooltip: '移除',
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              icon: Icon(Icons.close_rounded, size: 16, color: kMuted),
+            )
+          else
+            IconButton(
+              onPressed: onCalibrate,
+              tooltip: '存为校准',
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: EdgeInsets.zero,
+              icon: Icon(Icons.bookmark_add_outlined, size: 16.5, color: kMuted),
+            ),
+        ],
+      ),
+    );
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
   }
 
   Widget _pill(String text, Color bg, Color fg) {
@@ -1821,19 +1803,26 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   }
 }
 
-class _MealItemEditSheet extends StatefulWidget {
+class _MealItemEditPage extends StatefulWidget {
   final MealItem? existing;
 
-  const _MealItemEditSheet({this.existing});
+  const _MealItemEditPage({this.existing});
 
   @override
-  State<_MealItemEditSheet> createState() => _MealItemEditSheetState();
+  State<_MealItemEditPage> createState() => _MealItemEditPageState();
 }
 
-class _MealItemEditSheetState extends State<_MealItemEditSheet> {
+class _MealItemEditPageState extends State<_MealItemEditPage> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _amountCtrl;
   late final TextEditingController _kcalCtrl;
+  double? _proteinG;
+  double? _carbsG;
+  double? _fatG;
+  FoodCatalogData? _catalog;
+  String? _selectedCategory;
+  bool _loadingCatalog = true;
+  bool _followNameSearch = true;
 
   @override
   void initState() {
@@ -1843,6 +1832,25 @@ class _MealItemEditSheetState extends State<_MealItemEditSheet> {
     _kcalCtrl = TextEditingController(
       text: widget.existing != null && widget.existing!.kcal > 0 ? '${widget.existing!.kcal}' : '',
     );
+    _proteinG = widget.existing?.proteinG;
+    _carbsG = widget.existing?.carbsG;
+    _fatG = widget.existing?.fatG;
+    // Opening an existing long item should browse cleanly unless user edits the name.
+    _followNameSearch = widget.existing == null;
+    _loadCatalog();
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      final data = await FoodCatalog.load();
+      if (!mounted) return;
+      setState(() {
+        _catalog = data;
+        _loadingCatalog = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingCatalog = false);
+    }
   }
 
   @override
@@ -1855,7 +1863,10 @@ class _MealItemEditSheetState extends State<_MealItemEditSheet> {
 
   void _submit() {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
+    if (name.isEmpty) {
+      showAppToast(context, '请先输入或选择食物名称', isError: true);
+      return;
+    }
     final kcal = int.tryParse(_kcalCtrl.text.trim()) ?? 0;
     final amt = _amountCtrl.text.trim();
     Navigator.pop(
@@ -1864,106 +1875,320 @@ class _MealItemEditSheetState extends State<_MealItemEditSheet> {
         name: name,
         amount: amt.isEmpty ? null : amt,
         kcal: kcal.clamp(0, 10000),
+        proteinG: _proteinG,
+        carbsG: _carbsG,
+        fatG: _fatG,
       ),
+    );
+  }
+
+  Future<void> _pickCatalogItem(FoodCatalogItem item) async {
+    FocusScope.of(context).unfocus();
+    final picked = await showFoodCatalogDetailSheet(
+      context,
+      item,
+      confirmLabel: '填入这餐',
+    );
+    if (picked == null || !mounted) return;
+    final scaled = item.scaleToGrams(picked.grams);
+    setState(() {
+      _nameCtrl.text = item.name;
+      _amountCtrl.text = picked.amountLabel;
+      _kcalCtrl.text = '${scaled.kcal.round()}';
+      _proteinG = scaled.protein;
+      _carbsG = scaled.carbs;
+      _fatG = scaled.fat;
+      _selectedCategory = item.category;
+      _followNameSearch = false;
+    });
+  }
+
+  void _clearMacros() {
+    _proteinG = null;
+    _carbsG = null;
+    _fatG = null;
+  }
+
+  InputDecoration _plainFieldDecoration(
+    DeltaPalette palette, {
+    required String hintText,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      isDense: true,
+      hintText: hintText,
+      hintStyle: TextStyle(fontSize: 14, color: palette.muted),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: palette.surface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(11),
+        borderSide: BorderSide(color: palette.ink.withValues(alpha: 0.35), width: 1),
+      ),
+    );
+  }
+
+  Widget _labeledField({
+    required DeltaPalette palette,
+    required String label,
+    required Widget child,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 6),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: palette.sub,
+            ),
+          ),
+        ),
+        child,
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: kHairline,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            widget.existing == null ? '添加食物明细' : '编辑食物明细',
-            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: _nameCtrl,
-            autofocus: true,
-            style: TextStyle(fontSize: 15, color: kInk),
-            decoration: InputDecoration(
-              labelText: '食物名称',
-              hintText: '例如：烤鸡腿 / 米饭',
-              filled: true,
-              fillColor: kSurface,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _amountCtrl,
-                  style: TextStyle(fontSize: 15, color: kInk),
-                  decoration: InputDecoration(
-                    labelText: '分量（可选）',
-                    hintText: '例如：1个 / 150g',
-                    filled: true,
-                    fillColor: kSurface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
+    final palette = DeltaPalette.of(context);
+    final data = _catalog;
+    final query = _followNameSearch ? _nameCtrl.text.trim() : '';
+    final matches = data == null
+        ? const <FoodCatalogItem>[]
+        : FoodCatalog.search(
+            data,
+            query,
+            category: _selectedCategory,
+            limit: 60,
+            fuzzy: true,
+          );
+
+    return Scaffold(
+      backgroundColor: palette.backdrop,
+      appBar: settingsEditSubPageAppBar(
+        context,
+        title: widget.existing == null ? '添加食物明细' : '编辑食物明细',
+        busy: false,
+        onSave: _submit,
+      ),
+      body: CustomScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                  decoration: BoxDecoration(
+                    color: palette.canvas,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: palette.hairline),
+                  ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _labeledField(
+                  palette: palette,
+                  label: '食物名称',
+                  child: TextField(
+                    controller: _nameCtrl,
+                    minLines: 1,
+                    maxLines: 2,
+                    textInputAction: TextInputAction.next,
+                    onChanged: (_) => setState(() {
+                      _followNameSearch = true;
+                      _selectedCategory = null;
+                      _clearMacros();
+                    }),
+                    style: TextStyle(fontSize: 15, height: 1.35, color: palette.ink),
+                    decoration: _plainFieldDecoration(
+                      palette,
+                      hintText: '输入即可搜下方参考表，如「鸡胸」「米饭」',
+                      suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _nameCtrl,
+                        builder: (_, val, _) => val.text.isEmpty
+                            ? const SizedBox.shrink()
+                            : IconButton(
+                                icon: Icon(Icons.close_rounded, size: 17, color: palette.muted),
+                                onPressed: () {
+                                  _nameCtrl.clear();
+                                  setState(() {
+                                    _followNameSearch = true;
+                                    _clearMacros();
+                                  });
+                                },
+                                visualDensity: VisualDensity.compact,
+                              ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _kcalCtrl,
-                  keyboardType: TextInputType.number,
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: _labeledField(
+                        palette: palette,
+                        label: '分量',
+                        child: TextField(
+                          controller: _amountCtrl,
+                          onChanged: (_) {
+                            if (_proteinG != null || _carbsG != null || _fatG != null) {
+                              setState(_clearMacros);
+                            }
+                          },
+                          style: TextStyle(fontSize: 14.5, color: palette.ink),
+                          decoration: _plainFieldDecoration(
+                            palette,
+                            hintText: '如：1碗 / 150g',
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _labeledField(
+                        palette: palette,
+                        label: '热量 (kcal)',
+                        child: TextField(
+                          controller: _kcalCtrl,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) {
+                            if (_proteinG != null || _carbsG != null || _fatG != null) {
+                              setState(_clearMacros);
+                            }
+                          },
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.ink,
+                            fontFeatures: kTabularFigures,
+                          ),
+                          decoration: _plainFieldDecoration(
+                            palette,
+                            hintText: '如：240',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (_proteinG != null || _carbsG != null || _fatG != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '营养素：蛋白质 ${(_proteinG ?? 0).toStringAsFixed(1)}g · '
+                    '碳水 ${(_carbsG ?? 0).toStringAsFixed(1)}g · '
+                    '脂肪 ${(_fatG ?? 0).toStringAsFixed(1)}g',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.sub,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+            child: Row(
+              children: [
+                Icon(Icons.menu_book_outlined, size: 15, color: palette.cobaltAccent),
+                const SizedBox(width: 6),
+                Text(
+                  '参考表',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: kInk,
-                    fontFeatures: kTabularFigures,
+                    color: palette.ink,
                   ),
-                  decoration: InputDecoration(
-                    labelText: '热量 (kcal)',
-                    hintText: '例如：240',
-                    filled: true,
-                    fillColor: kSurface,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  query.isNotEmpty ? '模糊匹配' : '轻点替换上方数值',
+                  style: TextStyle(fontSize: 11.5, color: palette.muted),
+                ),
+                const Spacer(),
+                if (data != null)
+                  Text(
+                    query.isEmpty && _selectedCategory == null
+                        ? '${data.items.length} 种'
+                        : '${matches.length} 项',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: palette.muted,
+                      fontFeatures: kTabularFigures,
                     ),
+                  ),
+              ],
+            ),
+          ),
+          if (data != null && data.categories.isNotEmpty) ...[
+            FoodCatalogCategoryBar(
+              categories: data.categories,
+              selectedCategory: _selectedCategory,
+              onSelected: (cat) {
+                setState(() {
+                  _selectedCategory = cat;
+                  _followNameSearch = false;
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+              ],
+            ),
+          ),
+          if (_loadingCatalog)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: CircularProgressIndicator(color: palette.ink, strokeWidth: 2),
+              ),
+            )
+          else if (matches.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+                  child: Text(
+                    '没有找到「$query」，可直接保存上方手动填写',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13.5, color: palette.muted),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: FilledButton(
-              onPressed: _submit,
-              style: FilledButton.styleFrom(
-                backgroundColor: kInk,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 32),
+              sliver: SliverList.builder(
+                itemCount: matches.length,
+                itemBuilder: (_, idx) => FoodCatalogRowTile(
+                  item: matches[idx],
+                  isFirst: idx == 0,
+                  isLast: idx == matches.length - 1,
+                  onTap: () => _pickCatalogItem(matches[idx]),
+                ),
               ),
-              child: const Text('确定', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
             ),
-          ),
         ],
       ),
     );

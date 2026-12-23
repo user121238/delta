@@ -193,7 +193,7 @@ class AiClient {
 - `media_urls`（可选字符串数组）：仅当用户要求将之前对话里发过的图片（见历史消息 `[附带历史图片 ...: /uploads/...]`）补充绑定到记录时，填入对应的 `/uploads/...` 路径；平时留空 `[]`。
 
 【各 kind 的 payload 约定】
-- meal: { "meal_type": "breakfast|lunch|dinner|snack", "kcal": 410, "protein_g": 20, "carbs_g": 45, "fat_g": 12, "is_high_sodium": false, "items": [{"name":"食物名","amount":"分量","kcal":140}] }
+- meal: { "meal_type": "breakfast|lunch|dinner|snack", "kcal": 410, "protein_g": 20, "carbs_g": 45, "fat_g": 12, "is_high_sodium": false, "items": [{"name":"食物名","amount":"分量","kcal":140,"protein_g":6,"carbs_g":18,"fat_g":4}] }
   注意：若用户说明“两人份/双人份”，请在 items 和 kcal 中按单人份（÷2）估算并在 summary 注明。
 - workout: { "workout_type": "cycling|strength|running|other", "title": "运动标题", "duration_min": 61, "distance_km": 13.2, "avg_hr": 155, "elevation_m": 47.2, "active_kcal": 405, "sets": [{"move":"深蹲","sets":5,"reps":20}] }
 - weight: { "jin": 140.5, "kg": 70.25 }
@@ -423,7 +423,11 @@ $_sharedEntrySchema
       existing.occurredDate,
       rawTextOverride ?? existing.rawText,
       allowEmptyEntries: false,
+      strict: true,
     );
+    if (parsed.entries.isEmpty) {
+      throw const FormatException('AI 未返回有效的重算结果，已保留原记录');
+    }
     return parsed.entries.first;
   }
 
@@ -650,14 +654,15 @@ ${results.join('\n\n')}
           .timeout(const Duration(seconds: 90));
     }
 
+    final bodyText = utf8.decode(resp.bodyBytes);
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw Exception('AI 接口调用失败 (${resp.statusCode}): ${resp.body}');
+      throw Exception('AI 接口调用失败 (${resp.statusCode}): $bodyText');
     }
 
-    final decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+    final decoded = jsonDecode(bodyText) as Map<String, dynamic>;
     final choices = decoded['choices'] as List?;
     if (choices == null || choices.isEmpty) {
-      throw StateError('AI 返回格式异常: ${resp.body}');
+      throw StateError('AI 返回格式异常: $bodyText');
     }
     final msg = choices[0]['message'] as Map?;
     return (msg?['content'] ?? '').toString();
@@ -687,6 +692,7 @@ ${results.join('\n\n')}
     String defaultDate,
     String? rawFallbackText, {
     required bool allowEmptyEntries,
+    bool strict = false,
   }) {
     var cleaned = rawResponse.trim();
     if (cleaned.startsWith('```')) {
@@ -758,6 +764,9 @@ ${results.join('\n\n')}
           .toList();
 
       if (entries.isEmpty && !allowEmptyEntries) {
+        if (strict) {
+          throw const FormatException('AI 未返回有效记录，请稍后重试');
+        }
         entries.add(ExtractedEntry(
           occurredDate: defaultDate,
           kind: EntryKinds.note,
@@ -774,7 +783,11 @@ ${results.join('\n\n')}
         restoreIds: restoreIds,
         deleteIds: deleteIds,
       );
-    } catch (_) {
+    } catch (e) {
+      if (strict) {
+        if (e is FormatException) rethrow;
+        throw const FormatException('AI 返回格式异常，已保留原记录');
+      }
       final fallbackEntries = allowEmptyEntries
           ? const <ExtractedEntry>[]
           : [

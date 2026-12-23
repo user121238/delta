@@ -70,6 +70,7 @@ flutter:
 
   assets:
     - assets/data/china_regions.json
+    - assets/data/food_calories.json
 
   fonts:
     - family: JetBrainsMonoDigits

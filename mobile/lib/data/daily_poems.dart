@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:http/http.dart' as http;
 import '../models/delta_models.dart';
 import 'solar_terms.dart';
 
@@ -5,14 +7,95 @@ class DailyPoem {
   final String tag;
   final String text;
   final String author;
+  final String? title;
+  final String? dynasty;
+  final List<String> fullLines;
 
   const DailyPoem({
     required this.tag,
     required this.text,
     required this.author,
+    this.title,
+    this.dynasty,
+    this.fullLines = const [],
   });
 
-  String get copyText => '$text — $author';
+  bool get hasFullText => fullLines.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'tag': tag,
+        'text': text,
+        'author': author,
+        if (title != null && title!.isNotEmpty) 'title': title,
+        if (dynasty != null && dynasty!.isNotEmpty) 'dynasty': dynasty,
+        if (fullLines.isNotEmpty) 'fullLines': fullLines,
+      };
+
+  factory DailyPoem.fromJson(Map<String, dynamic> json) {
+    final rawLines = json['fullLines'];
+    final lines = rawLines is List
+        ? rawLines.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    final rawTitle = json['title']?.toString().trim();
+    final rawDynasty = json['dynasty']?.toString().trim();
+    return DailyPoem(
+      tag: (json['tag'] ?? 'online').toString(),
+      text: (json['text'] ?? '').toString().trim(),
+      author: (json['author'] ?? '').toString().trim(),
+      title: (rawTitle != null && rawTitle.isNotEmpty) ? rawTitle : null,
+      dynasty: (rawDynasty != null && rawDynasty.isNotEmpty) ? rawDynasty : null,
+      fullLines: lines,
+    );
+  }
+
+  /// Parses the free no-key `https://v2.jinrishici.com/one.json` response payload.
+  static DailyPoem? fromJinrishiciJson(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is! Map || decoded['status'] != 'success') return null;
+      final data = decoded['data'];
+      if (data is! Map) return null;
+      final content = (data['content'] ?? '').toString().trim();
+      final origin = data['origin'];
+      if (content.isEmpty || origin is! Map) return null;
+      final author = (origin['author'] ?? '').toString().trim();
+      final title = (origin['title'] ?? '').toString().trim();
+      final dynasty = (origin['dynasty'] ?? '').toString().trim();
+      final rawLines = origin['content'];
+      final fullLines = rawLines is List
+          ? rawLines.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+          : const <String>[];
+      if (author.isEmpty) return null;
+      return DailyPoem(
+        tag: 'online',
+        text: content,
+        author: author,
+        title: title.isNotEmpty ? title : null,
+        dynasty: dynasty.isNotEmpty ? dynasty : null,
+        fullLines: fullLines,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Fetches one matched classical Chinese poem from the free Jinrishici API.
+/// Returns null on any network/timeout/format error so the offline pool stays seamless.
+Future<DailyPoem?> fetchOnlineDailyPoem({http.Client? client}) async {
+  final ownClient = client == null;
+  final httpClient = client ?? http.Client();
+  try {
+    final resp = await httpClient
+        .get(Uri.parse('https://v2.jinrishici.com/one.json'))
+        .timeout(const Duration(seconds: 8));
+    if (resp.statusCode != 200) return null;
+    return DailyPoem.fromJinrishiciJson(utf8.decode(resp.bodyBytes));
+  } catch (_) {
+    return null;
+  } finally {
+    if (ownClient) httpClient.close();
+  }
 }
 
 /// 60 curated offline poems linked lightly to daily weather conditions.

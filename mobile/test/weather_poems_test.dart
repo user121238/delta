@@ -56,6 +56,44 @@ void main() {
     expect(poemPoolForCondition('unknown').length, 60);
   });
 
+  test('DailyPoem parses Jinrishici online payload and roundtrips cache JSON', () async {
+    const samplePayload = '''
+    {
+      "status": "success",
+      "data": {
+        "content": "明月松间照，清泉石上流。",
+        "origin": {
+          "title": "山居秋暝",
+          "dynasty": "唐代",
+          "author": "王维",
+          "content": [
+            "空山新雨后，天气晚来秋。",
+            "明月松间照，清泉石上流。",
+            "竹喧归浣女，莲动下渔舟。",
+            "随意春芳歇，王孙自可留。"
+          ]
+        }
+      }
+    }
+    ''';
+
+    final mockClient = MockClient(
+      (_) async => http.Response.bytes(utf8.encode(samplePayload), 200),
+    );
+    final poem = await fetchOnlineDailyPoem(client: mockClient);
+    expect(poem, isNotNull);
+    expect(poem!.text, '明月松间照，清泉石上流。');
+    expect(poem.author, '王维');
+    expect(poem.title, '山居秋暝');
+    expect(poem.dynasty, '唐代');
+    expect(poem.hasFullText, isTrue);
+    expect(poem.fullLines.length, 4);
+
+    final restored = DailyPoem.fromJson(poem.toJson());
+    expect(restored.title, '山居秋暝');
+    expect(restored.fullLines, poem.fullLines);
+  });
+
   test('WeatherService parses Open-Meteo geocoding and forecast payloads', () async {
     final mockClient = MockClient((req) async {
       if (req.url.host == 'geocoding-api.open-meteo.com') {

@@ -201,18 +201,29 @@ class MealItem {
   final String name;
   final String? amount;
   final int kcal;
+  final double? proteinG;
+  final double? carbsG;
+  final double? fatG;
 
   const MealItem({
     required this.name,
     this.amount,
     required this.kcal,
+    this.proteinG,
+    this.carbsG,
+    this.fatG,
   });
+
+  bool get hasMacros => proteinG != null || carbsG != null || fatG != null;
 
   factory MealItem.fromJson(Map<String, dynamic> json) {
     return MealItem(
       name: (json['name'] ?? '').toString(),
       amount: json['amount']?.toString(),
       kcal: _toInt(json['kcal']),
+      proteinG: _toDouble(json['protein_g']),
+      carbsG: _toDouble(json['carbs_g']),
+      fatG: _toDouble(json['fat_g']),
     );
   }
 
@@ -220,15 +231,10 @@ class MealItem {
         'name': name,
         if (amount != null && amount!.isNotEmpty) 'amount': amount,
         'kcal': kcal,
+        if (proteinG != null && proteinG!.isFinite) 'protein_g': proteinG,
+        if (carbsG != null && carbsG!.isFinite) 'carbs_g': carbsG,
+        if (fatG != null && fatG!.isFinite) 'fat_g': fatG,
       };
-
-  MealItem copyWith({String? name, String? amount, int? kcal}) {
-    return MealItem(
-      name: name ?? this.name,
-      amount: amount ?? this.amount,
-      kcal: kcal ?? this.kcal,
-    );
-  }
 }
 
 class EntryItem {
@@ -1143,15 +1149,24 @@ String normalizePayloadJson(String kind, Map<String, dynamic> raw) {
 
 int _toInt(Object? v, {int fallback = 0}) {
   if (v is int) return v;
-  if (v is num) return v.round();
-  if (v is String) return double.tryParse(v.trim())?.round() ?? fallback;
+  if (v is num) return v.isFinite ? v.round() : fallback;
+  if (v is String) {
+    final parsed = double.tryParse(v.trim());
+    return (parsed != null && parsed.isFinite) ? parsed.round() : fallback;
+  }
   return fallback;
 }
 
 double? _toDouble(Object? v) {
-  if (v is double) return v;
-  if (v is num) return v.toDouble();
-  if (v is String) return double.tryParse(v.trim());
+  if (v is double) return v.isFinite ? v : null;
+  if (v is num) {
+    final d = v.toDouble();
+    return d.isFinite ? d : null;
+  }
+  if (v is String) {
+    final parsed = double.tryParse(v.trim());
+    return (parsed != null && parsed.isFinite) ? parsed : null;
+  }
   return null;
 }
 

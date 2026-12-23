@@ -2,9 +2,11 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../data/app_db.dart';
+import '../../data/food_catalog.dart';
 import '../../data/media_store.dart';
 import '../../models/delta_models.dart';
 import '../../services/ai_client.dart';
+import '../settings/food_catalog_page.dart';
 import '../widgets/shared_widgets.dart';
 
 Future<void> showRecordComposerSheet({
@@ -16,20 +18,17 @@ Future<void> showRecordComposerSheet({
   required Future<void> Function() onRefresh,
   required void Function(String message) onToast,
 }) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: kCanvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
-    builder: (ctx) => _RecordComposerSheet(
-      db: db,
-      media: media,
-      initialDate: initialDate,
-      initialWeightJin: initialWeightJin,
-      onRefresh: onRefresh,
-      onToast: onToast,
+  return Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (ctx) => _RecordComposerSheet(
+        db: db,
+        media: media,
+        initialDate: initialDate,
+        initialWeightJin: initialWeightJin,
+        onRefresh: onRefresh,
+        onToast: onToast,
+      ),
     ),
   );
 }
@@ -67,9 +66,16 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
   int _manualMealKcal = 500;
   int _manualWorkoutKcal = 300;
   double? _manualProteinG;
+  double? _manualCarbsG;
+  double? _manualFatG;
+  List<MealItem> _manualMealItems = const [];
+  String? _catalogPickedTitle;
+  bool _suppressTitleListener = false;
   double? _manualDistanceKm;
   late double _manualWeightJin;
   double? _manualSleepHours;
+  FoodCatalogData? _foodCatalog;
+  List<FoodCatalogItem> _catalogSuggestions = const [];
 
   final List<File> _pickedImages = [];
   List<FrequentEntryTemplate> _templates = const [];
@@ -82,7 +88,120 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
     super.initState();
     _composerDate = widget.initialDate;
     _manualWeightJin = widget.initialWeightJin;
+    _manualTitleCtrl.addListener(_updateCatalogSuggestions);
     _loadTemplates();
+    _loadFoodCatalog();
+  }
+
+  Future<void> _loadFoodCatalog() async {
+    try {
+      final data = await FoodCatalog.load();
+      if (!mounted) return;
+      _foodCatalog = data;
+      _updateCatalogSuggestions();
+    } catch (_) {
+      // Ignore asset load failure in bare widget test environments.
+    }
+  }
+
+  void _updateCatalogSuggestions() {
+    if (_suppressTitleListener) return;
+    final data = _foodCatalog;
+    if (_catalogPickedTitle != null &&
+        _manualTitleCtrl.text.trim() != _catalogPickedTitle) {
+      _manualMealItems = const [];
+      _manualCarbsG = null;
+      _manualFatG = null;
+      _catalogPickedTitle = null;
+    }
+    if (data == null || _manualKind != EntryKinds.meal) {
+      if (_catalogSuggestions.isNotEmpty) {
+        setState(() => _catalogSuggestions = const []);
+      }
+      return;
+    }
+    final q = _manualTitleCtrl.text.trim();
+    final next = q.isEmpty
+        ? const <FoodCatalogItem>[]
+        : FoodCatalog.search(data, q, limit: 5, fuzzy: true);
+    setState(() => _catalogSuggestions = next);
+  }
+
+  void _applyCatalogPicks(List<FoodCatalogPick> picks) {
+    if (picks.isEmpty) return;
+    var totalKcal = 0.0;
+    var totalP = 0.0;
+    var totalC = 0.0;
+    var totalF = 0.0;
+    final items = <MealItem>[];
+    for (final p in picks) {
+      final scaled = p.item.scaleToGrams(p.grams);
+      totalKcal += scaled.kcal;
+      totalP += scaled.protein;
+      totalC += scaled.carbs;
+      totalF += scaled.fat;
+      items.add(
+        MealItem(
+          name: p.item.name,
+          amount: p.amountLabel,
+          kcal: scaled.kcal.round().clamp(0, 10000),
+          proteinG: scaled.protein,
+          carbsG: scaled.carbs,
+          fatG: scaled.fat,
+        ),
+      );
+    }
+    double round1(double v) => double.parse(v.toStringAsFixed(1));
+    final title = picks.length == 1
+        ? '${picks.first.item.name} ${picks.first.amountLabel}'
+        : picks.map((p) => p.item.name.split('（').first).take(3).join(' + ') +
+            (picks.length > 3 ? ' 等${picks.length}项' : '');
+    setState(() {
+      _suppressTitleListener = true;
+      _manualTitleCtrl.text = title;
+      _manualTitleCtrl.selection = TextSelection.collapsed(
+        offset: _manualTitleCtrl.text.length,
+      );
+      _suppressTitleListener = false;
+      _catalogPickedTitle = title;
+      _manualMealKcal = totalKcal.round().clamp(1, 9999);
+      _manualProteinG = round1(totalP);
+      _manualCarbsG = round1(totalC);
+      _manualFatG = round1(totalF);
+      _manualMealItems = items;
+      if (_manualNoteCtrl.text.trim().isEmpty || picks.length > 1) {
+        _manualNoteCtrl.text = picks.length == 1
+            ? '参考成分表 · 蛋白质 ${round1(totalP)}g / 碳水 ${round1(totalC)}g / 脂肪 ${round1(totalF)}g'
+            : picks.map((p) => '${p.item.name} ${p.amountLabel}').join(' · ');
+      }
+      _catalogSuggestions = const [];
+      _error = null;
+    });
+  }
+
+  Future<void> _openCatalogPicker() async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    final picks = await showFoodCatalogMultiPickerPage(
+      context,
+      confirmLabel: '填入这餐',
+    );
+    if (picks != null && picks.isNotEmpty && mounted) {
+      _applyCatalogPicks(picks);
+    }
+  }
+
+  Future<void> _pickSuggestionGrams(FoodCatalogItem item) async {
+    if (_busy) return;
+    FocusScope.of(context).unfocus();
+    final picked = await showFoodCatalogDetailSheet(
+      context,
+      item,
+      confirmLabel: '填入这餐',
+    );
+    if (picked != null && mounted) {
+      _applyCatalogPicks([picked]);
+    }
   }
 
   Future<void> _loadTemplates() async {
@@ -94,6 +213,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
 
   @override
   void dispose() {
+    _manualTitleCtrl.removeListener(_updateCatalogSuggestions);
     _aiTextCtrl.dispose();
     _manualTitleCtrl.dispose();
     _manualNoteCtrl.dispose();
@@ -191,6 +311,15 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         payload['kcal'] = _manualMealKcal;
         if (_manualProteinG != null && _manualProteinG! > 0) {
           payload['protein_g'] = _manualProteinG;
+        }
+        if (_manualCarbsG != null && _manualCarbsG! > 0) {
+          payload['carbs_g'] = _manualCarbsG;
+        }
+        if (_manualFatG != null && _manualFatG! > 0) {
+          payload['fat_g'] = _manualFatG;
+        }
+        if (_manualMealItems.isNotEmpty) {
+          payload['items'] = _manualMealItems.map((m) => m.toJson()).toList();
         }
         if (summary.isEmpty) summary = '饮食记录';
       } else if (_manualKind == EntryKinds.workout) {
@@ -355,194 +484,242 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Drag handle
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 4),
+    return Scaffold(
+      backgroundColor: kBackdrop,
+      resizeToAvoidBottomInset: true,
+      appBar: AppBar(
+        backgroundColor: kCanvas,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        centerTitle: true,
+        leadingWidth: 68,
+        leading: TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text('取消', style: TextStyle(fontSize: 15, color: kSub)),
+        ),
+        title: Text(
+          '记一笔',
+          style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: InkWell(
+                onTap: _busy ? null : _openComposerDatePicker,
+                borderRadius: BorderRadius.circular(8),
                 child: Container(
-                  width: 36,
-                  height: 4,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
+                    color: kSurface,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _formatComposerDateLabel(_composerDate),
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: kInk,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(Icons.arrow_drop_down_rounded, size: 16, color: kMuted),
+                    ],
                   ),
                 ),
               ),
-              // Header with Segmented Switch + Date + Cancel
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: kHairline)),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(2),
-                      decoration: BoxDecoration(
-                        color: kSurface,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _sheetSegment(
-                            'AI 智能拆解',
-                            _isAiMode,
-                            () {
-                              if (_busy) return;
-                              setState(() {
-                                _isAiMode = true;
-                                _error = null;
-                              });
-                            },
-                          ),
-                          _sheetSegment(
-                            '快捷手记',
-                            !_isAiMode,
-                            () {
-                              if (_busy) return;
-                              setState(() {
-                                _isAiMode = false;
-                                _error = null;
-                              });
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    InkWell(
-                      onTap: _busy ? null : _openComposerDatePicker,
-                      borderRadius: BorderRadius.circular(8),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: kSurface,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          _formatComposerDateLabel(_composerDate),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: kInk,
-                            fontFeatures: kTabularFigures,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton(
-                      onPressed: _busy ? null : () => Navigator.pop(context),
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                      ),
-                      child: Text('取消', style: TextStyle(fontSize: 14, color: kMuted)),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Frequent Quick-Repeat Templates Bar
-              if (_templates.isNotEmpty)
+            ),
+          ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: kHairline),
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
+              children: [
+                // Full-width mode switch
                 Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.fromLTRB(20, 10, 0, 4),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: kSurface,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
                     children: [
-                      Text(
-                        '常记一键复记',
-                        style: TextStyle(fontSize: 12, color: kMuted),
+                      Expanded(
+                        child: _sheetSegment(
+                          'AI 智能拆解',
+                          _isAiMode,
+                          () {
+                            if (_busy) return;
+                            setState(() {
+                              _isAiMode = true;
+                              _error = null;
+                            });
+                          },
+                        ),
                       ),
-                      const SizedBox(height: 6),
-                      ShaderMask(
-                        shaderCallback: (bounds) => const LinearGradient(
-                          begin: Alignment.centerLeft,
-                          end: Alignment.centerRight,
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Colors.transparent,
-                          ],
-                          stops: [0.0, 0.90, 1.0],
-                        ).createShader(bounds),
-                        blendMode: BlendMode.dstIn,
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          padding: const EdgeInsets.only(right: 28),
-                          child: Row(
-                            children: [
-                              for (final tpl in _templates)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 6),
-                                  child: InkWell(
-                                    onTap: _busy ? null : () => _applyTemplate(tpl),
-                                    borderRadius: BorderRadius.circular(999),
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                                      decoration: BoxDecoration(
-                                        color: kSurface,
-                                        borderRadius: BorderRadius.circular(999),
-                                        border: Border.all(color: kHairline),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Container(
-                                            width: 5,
-                                            height: 5,
-                                            decoration: BoxDecoration(
-                                              color: tpl.sample.kind == EntryKinds.workout
-                                                  ? kCobaltAccent
-                                                  : kAmberAccent,
-                                              shape: BoxShape.circle,
-                                            ),
-                                          ),
-                                          const SizedBox(width: 5),
-                                          ConstrainedBox(
-                                            constraints: const BoxConstraints(maxWidth: 130),
-                                            child: Text(
-                                              tpl.sample.summary,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w500,
-                                                color: kInk,
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            '${tpl.sample.kind == EntryKinds.workout ? tpl.sample.activeKcal : tpl.sample.kcal}',
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: kMuted,
-                                              fontFeatures: kTabularFigures,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+                      Expanded(
+                        child: _sheetSegment(
+                          '快捷手记',
+                          !_isAiMode,
+                          () {
+                            if (_busy) return;
+                            setState(() {
+                              _isAiMode = false;
+                              _error = null;
+                            });
+                          },
                         ),
                       ),
                     ],
                   ),
                 ),
 
-              if (_isAiMode) _buildAiModeBody() else _buildManualModeBody(),
+                // Frequent Quick-Repeat Templates Bar
+                if (_templates.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(left: 2, bottom: 6),
+                        child: Text(
+                          '常记一键复记',
+                          style: TextStyle(fontSize: 12, color: kMuted),
+                        ),
+                      ),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final tpl in _templates)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: InkWell(
+                                  onTap: _busy ? null : () => _applyTemplate(tpl),
+                                  borderRadius: BorderRadius.circular(999),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                                    decoration: BoxDecoration(
+                                      color: kCanvas,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: kHairline),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 5,
+                                          height: 5,
+                                          decoration: BoxDecoration(
+                                            color: tpl.sample.kind == EntryKinds.workout
+                                                ? kCobaltAccent
+                                                : kAmberAccent,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 6),
+                                        ConstrainedBox(
+                                          constraints: const BoxConstraints(maxWidth: 140),
+                                          child: Text(
+                                            tpl.sample.summary,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: kInk,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '${tpl.sample.kind == EntryKinds.workout ? tpl.sample.activeKcal : tpl.sample.kcal}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: kMuted,
+                                            fontFeatures: kTabularFigures,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+
+                const SizedBox(height: 14),
+                Container(
+                  decoration: BoxDecoration(
+                    color: kCanvas,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: _isAiMode ? _buildAiModeBody() : _buildManualModeBody(),
+                ),
+              ],
+            ),
+          ),
+          _buildBottomActionBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomActionBar() {
+    return Container(
+      decoration: BoxDecoration(
+        color: kCanvas,
+        border: Border(top: BorderSide(color: kHairline)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            children: [
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: _buildPhotoButtons(),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: _busy ? null : _submit,
+                style: FilledButton.styleFrom(
+                  backgroundColor: kInk,
+                  minimumSize: const Size(112, 42),
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: _busy
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: kMuted),
+                      )
+                    : Text(
+                        _isAiMode ? '拆解并记录' : '保存记录',
+                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                      ),
+              ),
             ],
           ),
         ),
@@ -802,14 +979,15 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
 
   Widget _buildAiModeBody() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
             controller: _aiTextCtrl,
-            maxLines: 3,
-            style: TextStyle(fontSize: 16, height: 1.5, color: kInk),
+            minLines: 4,
+            maxLines: 8,
+            style: TextStyle(fontSize: 16, height: 1.55, color: kInk),
             decoration: InputDecoration(
               hintText: '吃了什么、做了什么，直接写下来…',
               hintStyle: TextStyle(fontSize: 15, color: kMuted),
@@ -824,39 +1002,13 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           ),
           _buildImageStrip(showIndexBadge: true),
           if (_statusText != null && _busy) ...[
-            const SizedBox(height: 8),
-            Text(_statusText!, style: TextStyle(fontSize: 12, color: kSub)),
+            const SizedBox(height: 10),
+            Text(_statusText!, style: TextStyle(fontSize: 12.5, color: kSub)),
           ],
           if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(fontSize: 12, color: kDanger)),
+            const SizedBox(height: 10),
+            Text(_error!, style: TextStyle(fontSize: 12.5, color: kDanger)),
           ],
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _buildPhotoButtons(),
-              const Spacer(),
-              FilledButton(
-                onPressed: _busy ? null : _submit,
-                style: FilledButton.styleFrom(
-                  backgroundColor: kInk,
-                  minimumSize: const Size(112, 40),
-                  padding: const EdgeInsets.symmetric(horizontal: 18),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                child: _busy
-                    ? SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: kOnInk),
-                      )
-                    : const Text(
-                        '拆解并记录',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                      ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -864,7 +1016,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
 
   Widget _buildManualModeBody() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -880,7 +1032,20 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 3),
                     child: InkWell(
-                      onTap: _busy ? null : () => setState(() => _manualKind = k.$1),
+                      onTap: _busy
+                          ? null
+                          : () {
+                              setState(() {
+                                if (_manualKind != k.$1 && k.$1 != EntryKinds.meal) {
+                                  _manualMealItems = const [];
+                                  _manualCarbsG = null;
+                                  _manualFatG = null;
+                                  _catalogPickedTitle = null;
+                                }
+                                _manualKind = k.$1;
+                              });
+                              _updateCatalogSuggestions();
+                            },
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         height: 38,
@@ -952,7 +1117,15 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                         unit: 'kcal',
                         initialKeyboardMode: true,
                       );
-                      if (picked != null && mounted) setState(() => _manualMealKcal = picked);
+                      if (picked != null && mounted) {
+                        setState(() {
+                          _manualMealKcal = picked;
+                          _manualMealItems = const [];
+                          _manualCarbsG = null;
+                          _manualFatG = null;
+                          _catalogPickedTitle = null;
+                        });
+                      }
                     } else if (_manualKind == EntryKinds.workout) {
                       final picked = await showIosIntWheelPicker(
                         context,
@@ -994,7 +1167,75 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
+          if (_manualKind == EntryKinds.meal) ...[
+            SizedBox(
+              height: 34,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  GestureDetector(
+                    onTap: _busy ? null : _openCatalogPicker,
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: kSurface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: kHairline),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.menu_book_outlined, size: 14, color: kCobaltAccent),
+                          const SizedBox(width: 5),
+                          Text(
+                            '查热量表',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              color: kCobaltAccent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  for (final item in _catalogSuggestions) ...[
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: _busy ? null : () => _pickSuggestionGrams(item),
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: kCanvas,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: kHairline),
+                        ),
+                        child: Text(
+                          () {
+                            final u = FoodCatalog.defaultUnit(item);
+                            if (u == null) return '${item.name} · ${item.kcal}/100g';
+                            final k = item.scaleToGrams(u.grams).kcal.round();
+                            return '${item.name} · $k/${u.label}';
+                          }(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: kSub,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
           if (_manualKind == EntryKinds.meal || _manualKind == EntryKinds.workout) ...[
             _wheelFormField(
               label: _manualKind == EntryKinds.meal ? '蛋白质 g（可选）' : '距离 km（可选）',
@@ -1019,7 +1260,13 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                     unit: 'g',
                     initialKeyboardMode: true,
                   );
-                  if (picked != null && mounted) setState(() => _manualProteinG = picked);
+                  if (picked != null && mounted) {
+                    setState(() {
+                      _manualProteinG = picked;
+                      _manualMealItems = const [];
+                      _catalogPickedTitle = null;
+                    });
+                  }
                 } else {
                   final picked = await showIosDecimalWheelPicker(
                     context,
@@ -1043,29 +1290,9 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           ),
           _buildImageStrip(showIndexBadge: false),
           if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(_error!, style: TextStyle(fontSize: 12, color: kDanger)),
+            const SizedBox(height: 10),
+            Text(_error!, style: TextStyle(fontSize: 12.5, color: kDanger)),
           ],
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              _buildPhotoButtons(),
-              const Spacer(),
-              FilledButton(
-                onPressed: _busy ? null : _submit,
-                style: FilledButton.styleFrom(
-                  backgroundColor: kInk,
-                  minimumSize: const Size(112, 42),
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                child: const Text(
-                  '保存记录',
-                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -1074,12 +1301,13 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
   Widget _sheetSegment(String label, bool active, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(9),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: active ? kCanvas : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(9),
           boxShadow: active
               ? [BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 3)]
               : null,
