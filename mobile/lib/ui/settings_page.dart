@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../models/delta_models.dart';
+import '../models/voice_persona.dart';
 import 'settings/about_page.dart';
 import 'settings/ai_model_page.dart';
 import 'settings/body_tags_page.dart';
@@ -13,6 +14,7 @@ import 'settings/settings_shared.dart';
 import 'settings/trash_page.dart';
 import 'settings/weather_page.dart';
 import 'widgets/shared_widgets.dart';
+import 'widgets/voice_picker_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppDb db;
@@ -27,6 +29,10 @@ class SettingsPage extends StatefulWidget {
   final ValueChanged<double>? onFontScaleChanged;
   final String weightUnit;
   final ValueChanged<String>? onWeightUnitChanged;
+  final String uiMode;
+  final ValueChanged<String>? onUiModeChanged;
+  final VoiceStyle voiceStyle;
+  final ValueChanged<VoiceStyle>? onVoiceStyleChanged;
 
   const SettingsPage({
     super.key,
@@ -42,6 +48,10 @@ class SettingsPage extends StatefulWidget {
     this.onFontScaleChanged,
     this.weightUnit = 'jin',
     this.onWeightUnitChanged,
+    this.uiMode = UiModes.full,
+    this.onUiModeChanged,
+    this.voiceStyle = VoiceStyle.buddy,
+    this.onVoiceStyleChanged,
   });
 
   @override
@@ -524,6 +534,45 @@ class _SettingsPageState extends State<SettingsPage> {
                 : ListView(
                     padding: const EdgeInsets.only(top: 4, bottom: 36),
                     children: [
+                      settingsGroupHeader('界面与语气'),
+                      settingsGroupedContainer(
+                        children: [
+                          _categoryRow(
+                            icon: Icons.layers_outlined,
+                            iconBg: kAmberAccent,
+                            title: '界面模式',
+                            subtitle: widget.uiMode == UiModes.lite
+                                ? '轻量版 · 极简记录与陪伴'
+                                : '完整版 · 全部工具与明细（可一键切轻量版）',
+                            trailingText: widget.uiMode == UiModes.lite ? '切完整版' : '切轻量版',
+                            trailingColor: kAmberAccent,
+                            onTap: () {
+                              final next = widget.uiMode == UiModes.lite
+                                  ? UiModes.full
+                                  : UiModes.lite;
+                              widget.onUiModeChanged?.call(next);
+                            },
+                          ),
+                          Divider(height: 1, indent: 56, color: kHairline),
+                          _categoryRow(
+                            icon: Icons.chat_bubble_outline_rounded,
+                            iconBg: kCobaltAccent,
+                            title: '说话风格',
+                            subtitle: widget.voiceStyle.tagline,
+                            trailingText: widget.voiceStyle.label,
+                            onTap: () async {
+                              final picked = await showVoiceStylePickerSheet(
+                                context,
+                                current: widget.voiceStyle,
+                              );
+                              if (picked != null && picked != widget.voiceStyle) {
+                                widget.onVoiceStyleChanged?.call(picked);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+
                       settingsGroupHeader('个人与记录'),
                       settingsGroupedContainer(
                         children: [

@@ -24,8 +24,11 @@ Future<T?> showDeltaBottomSheet<T>({
       final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
       return SafeArea(
         top: false,
+        bottom: bottomInset == 0,
         child: Padding(
-          padding: padding.copyWith(bottom: padding.bottom + bottomInset),
+          padding: padding.copyWith(
+            bottom: bottomInset > 0 ? padding.bottom + bottomInset : padding.bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -41,7 +44,7 @@ Future<T?> showDeltaBottomSheet<T>({
                 ),
               ),
               const SizedBox(height: 14),
-              builder(ctx),
+              Flexible(child: builder(ctx)),
             ],
           ),
         ),

@@ -1,6 +1,6 @@
 # Delta · 轻迹
 
-**100% 纯本地（Local-First）**、零服务器运维的个人减脂与生活日志客户端（当前版本 **`v1.2.1+7`**），基于 Flutter + 本地 SQLite（WAL）构建，直连 OpenAI 兼容多模态 API，专为 **iOS 无签名侧载（LiveContainer / SideStore）** 与 **Android** 设计。
+**100% 纯本地（Local-First）**、零服务器运维的个人减脂与生活日志客户端（当前版本 **`v1.3.0+8`**），基于 Flutter + 本地 SQLite（WAL）构建，直连 OpenAI 兼容多模态 API，专为 **iOS 无签名侧载（LiveContainer / SideStore）** 与 **Android** 设计。
 
 最新版安装包可在仓库 [Releases](https://github.com/user121238/delta/releases) 下载：
 - **iOS（无签名侧载）**：`Delta-v*-ios-unsigned.ipa`（适配 LiveContainer / SideStore，零受限 Entitlement）

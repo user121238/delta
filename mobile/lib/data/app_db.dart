@@ -633,6 +633,32 @@ class AppDb {
     return _setSetting('weight_unit', clean);
   }
 
+  Future<String> getUiModeSetting() async {
+    final raw = ((await _getSetting('ui_mode')) ?? '').trim().toLowerCase();
+    return raw == 'lite' ? 'lite' : 'full';
+  }
+
+  Future<void> saveUiModeSetting(String mode) {
+    final clean = mode.trim().toLowerCase() == 'lite' ? 'lite' : 'full';
+    return _setSetting('ui_mode', clean);
+  }
+
+  Future<String> getVoiceStyleSetting() async {
+    final raw = ((await _getSetting('voice_style')) ?? '').trim().toLowerCase();
+    return switch (raw) {
+      'warm' || 'coach' || 'plain' || 'buddy' => raw,
+      _ => 'buddy',
+    };
+  }
+
+  Future<void> saveVoiceStyleSetting(String style) {
+    final clean = switch (style.trim().toLowerCase()) {
+      'warm' || 'coach' || 'plain' => style.trim().toLowerCase(),
+      _ => 'buddy',
+    };
+    return _setSetting('voice_style', clean);
+  }
+
   Future<WeatherSettings> getWeatherSettings() async {
     final raw = await _getSetting('weather_settings');
     if (raw == null || raw.trim().isEmpty) return const WeatherSettings();

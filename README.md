@@ -2,7 +2,7 @@
 
 > 记下三餐与风，静候微小的改变。
 
-**100% 纯本地（Local-First）** 的个人减脂与生活日志移动应用（当前版本 **`v1.2.1+7`**），基于 **Flutter + 本地 SQLite（WAL）** 构建，零服务器运维、直连 OpenAI 兼容多模态 API，并支持离线 `.zip / .json` 备份与恢复。
+**100% 纯本地（Local-First）** 的个人减脂与生活日志移动应用（当前版本 **`v1.3.0+8`**），基于 **Flutter + 本地 SQLite（WAL）** 构建，零服务器运维、直连 OpenAI 兼容多模态 API，并支持离线 `.zip / .json` 备份与恢复。
 
 最新版安装包可在仓库 [Releases](https://github.com/user121238/delta/releases) 下载：
 - **iOS（无签名侧载）**：`Delta-v*-ios-unsigned.ipa`（适配 LiveContainer / SideStore，零受限 Entitlement）
@@ -76,7 +76,7 @@ mobile/lib/
 
 ## 文档导航
 
-- [CHANGELOG.md](CHANGELOG.md)：各版本更新日志（至 `v1.2.1`）
+- [CHANGELOG.md](CHANGELOG.md)：各版本更新日志（至 `v1.3.0`）
 - [mobile/README.md](mobile/README.md)：移动端开发、真机调试与 CI 打包说明
 - [docs/MOBILE_FEATURES.md](docs/MOBILE_FEATURES.md)：历史功能清单参考
 - [docs/PROJECT_SUMMARY.md](docs/PROJECT_SUMMARY.md)：项目架构总结与演进记录

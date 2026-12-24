@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '1.2.1';
-const String kAppBuildNumber = '7';
+const String kAppVersion = '1.3.0';
+const String kAppBuildNumber = '8';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,28 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '1.3.0',
+    date: '2026-12-24',
+    summary: '新增轻量版模式与全局 4 种人性化说话风格，并合入离线食物库、自然计量单位与性能优化。',
+    sections: [
+      ChangelogSection(
+        title: '轻量版与说话风格',
+        items: [
+          '新增轻量版（今天 / 趋势 / 我）三页模式：默认仍进入完整版，可在设置页或「我」页一键无损切换，共享同一套本机 SQLite 数据。',
+          '全局 4 种说话风格（合拍损友 / 慢热老友 / 实在教练 / 安静白描）：同步作用于轻量版文案与 AI 复盘/解析提示词，设置本地持久化且不被覆盖恢复冲掉。',
+          '贴键盘极简输入条：轻量版底层页面锁定不随键盘变形，修复共享 showDeltaBottomSheet 缺少 Flexible 约束与底部重复留白；清理首页冗余「换语气」与「戳我听一句」入口。',
+        ],
+      ),
+      ChangelogSection(
+        title: '食物库、细节与性能',
+        items: [
+          '合入离线常见食物热量库、自然计量单位、餐盘选择器、在线每日一诗及详情页/AI 重算审计修复。',
+          '将 PBKDF2 PIN 校验移入后台 Isolate，并按业务域拆分 _reloadAll() 降低页面刷新开销。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '1.2.1',
     date: '2026-12-22',

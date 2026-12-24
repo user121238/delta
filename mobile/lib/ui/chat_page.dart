@@ -5,6 +5,7 @@ import '../data/app_db.dart';
 import '../data/media_store.dart';
 import '../data/solar_terms.dart';
 import '../models/delta_models.dart';
+import '../models/voice_persona.dart';
 import '../services/ai_client.dart';
 import 'entry_detail_page.dart';
 import 'settings/food_catalog_page.dart';
@@ -22,6 +23,7 @@ class ChatPage extends StatefulWidget {
   final UserProfile? profile;
   final Map<String, List<String>> bodyTags;
   final Map<String, DailyWeather> dailyWeather;
+  final VoiceStyle voiceStyle;
   final Future<void> Function() onRefresh;
   final void Function(EntryItem entry)? onJumpToEntry;
 
@@ -35,6 +37,7 @@ class ChatPage extends StatefulWidget {
     this.profile,
     this.bodyTags = const {},
     this.dailyWeather = const {},
+    this.voiceStyle = VoiceStyle.buddy,
     required this.onRefresh,
     this.onJumpToEntry,
   });
@@ -332,6 +335,7 @@ class _ChatPageState extends State<ChatPage> {
         history: history,
         userMessage: text,
         imageDataUrls: dataUrls,
+        voiceToneInstruction: widget.voiceStyle.aiToneInstruction,
         onProgress: (msg) {
           if (mounted) setState(() => _progressText = msg);
         },

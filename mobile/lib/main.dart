@@ -7,8 +7,12 @@ import 'package:path_provider/path_provider.dart';
 import 'data/app_db.dart';
 import 'data/media_store.dart';
 import 'models/delta_models.dart';
+import 'models/voice_persona.dart';
 import 'services/weather_service.dart';
 import 'ui/chat_page.dart';
+import 'ui/lite/lite_me_page.dart';
+import 'ui/lite/lite_today_page.dart';
+import 'ui/lite/lite_trends_page.dart';
 import 'ui/search_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/timeline_page.dart';
@@ -287,6 +291,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   bool _pinVerifying = false;
 
   int _tabIndex = 0;
+  int _liteTabIndex = 0;
+  String _uiMode = UiModes.full;
+  VoiceStyle _voiceStyle = VoiceStyle.buddy;
   int _trendWindowDays = 30;
   List<EntryItem> _entries = const [];
   List<ChatMessageItem> _messages = const [];
@@ -361,6 +368,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final savedTheme = parseThemeMode(await db.getThemeModeSetting());
     final savedFontScale = await db.getFontScaleSetting();
     final savedWeightUnit = await db.getWeightUnitSetting();
+    final savedUiMode = await db.getUiModeSetting();
+    final savedVoiceStyle = VoiceStyle.parse(await db.getVoiceStyleSetting());
     setDeltaWeightUnit(savedWeightUnit);
     widget.onThemeModeChanged?.call(savedTheme);
     widget.onFontScaleChanged?.call(savedFontScale);
@@ -370,6 +379,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     _media = media;
     _pinHash = pinHash;
     _autoLockOnBg = autoLock;
+    _uiMode = savedUiMode;
+    _voiceStyle = savedVoiceStyle;
     _pinLocked = pinHash != null && pinHash.isNotEmpty;
 
     if (!_pinLocked) {
@@ -501,6 +512,69 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     });
   }
 
+  Future<void> _setUiMode(String mode) async {
+    final clean = mode == UiModes.lite ? UiModes.lite : UiModes.full;
+    if (_uiMode == clean) return;
+    await _db?.saveUiModeSetting(clean);
+    if (!mounted) return;
+    setState(() {
+      _uiMode = clean;
+      if (clean == UiModes.lite) {
+        _liteTabIndex = 0;
+      } else {
+        _tabIndex = 0;
+      }
+    });
+    _showToast(VoicePersona(_voiceStyle).toastModeSwitched(clean));
+  }
+
+  Future<void> _setVoiceStyle(VoiceStyle style) async {
+    if (_voiceStyle == style) return;
+    await _db?.saveVoiceStyleSetting(style.code);
+    if (!mounted) return;
+    setState(() => _voiceStyle = style);
+    _showToast('说话风格已切换为「${style.label}」');
+  }
+
+  Future<void> _openLiteAskPage() async {
+    final db = _db;
+    final media = _media;
+    if (db == null || media == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (ctx) => Scaffold(
+          backgroundColor: kCanvas,
+          appBar: AppBar(
+            backgroundColor: kCanvas,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            title: Text(
+              '顺便聊聊 · ${_voiceStyle.label}',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+            ),
+            iconTheme: IconThemeData(color: kInk),
+          ),
+          body: ChatPage(
+            db: db,
+            media: media,
+            entries: _entries,
+            messages: _messages,
+            todaySummary: _trends?.today,
+            profile: _profile,
+            bodyTags: _bodyTags,
+            dailyWeather: _dailyWeather,
+            voiceStyle: _voiceStyle,
+            onRefresh: _reloadChatDomain,
+            onJumpToEntry: (entry) {
+              Navigator.of(ctx).pop();
+              _jumpToEntry(entry);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
   void _showToast(String msg) {
     if (!mounted) return;
     showAppToast(context, msg);
@@ -587,6 +661,10 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     final today = localTodayIso();
     final pendingAiCount = _trends?.today.pendingAiCount ?? 0;
 
+    if (_uiMode == UiModes.lite) {
+      return _buildLiteShell(today);
+    }
+
     return Scaffold(
       backgroundColor: kCanvas,
       body: SafeArea(
@@ -657,6 +735,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     profile: _profile,
                     bodyTags: _bodyTags,
                     dailyWeather: _dailyWeather,
+                    voiceStyle: _voiceStyle,
                     onRefresh: _reloadChatDomain,
                     onJumpToEntry: _jumpToEntry,
                   ),
@@ -670,6 +749,10 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     onFontScaleChanged: widget.onFontScaleChanged,
                     weightUnit: widget.weightUnit,
                     onWeightUnitChanged: widget.onWeightUnitChanged,
+                    uiMode: _uiMode,
+                    onUiModeChanged: _setUiMode,
+                    voiceStyle: _voiceStyle,
+                    onVoiceStyleChanged: _setVoiceStyle,
                     onChanged: () => _reloadAll(),
                     onLockNow: () => setState(() => _pinLocked = true),
                     refreshSignal: _reloadSeq,
@@ -754,6 +837,125 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLiteShell(String today) {
+    final fallbackTrends = TrendsSnapshot(
+      today: DailySummary(
+        date: today,
+        intakeKcal: 0,
+        proteinG: 0,
+        carbsG: 0,
+        fatG: 0,
+        workoutKcal: 0,
+        budgetKcal: _profile.dailyCalorieBudget,
+        remainingKcal: _profile.dailyCalorieBudget,
+        weightJin: null,
+        movingAvg7Jin: null,
+        hasHighSodium: false,
+        draftCount: 0,
+      ),
+      weightPoints: const [],
+      calorieDays: const [],
+    );
+
+    return Scaffold(
+      backgroundColor: kCanvas,
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: _liteTabIndex,
+          children: [
+            LiteTodayPage(
+              db: _db!,
+              media: _media!,
+              entries: _entries,
+              profile: _profile,
+              bodyTags: _bodyTags,
+              bodyTagOptions: _bodyTagOptions,
+              onToggleBodyTag: _toggleBodyTag,
+              dailyWeather: _dailyWeather,
+              dailyPoemEnabled: _dailyPoemEnabled,
+              selectedDate: _timelineDate,
+              onSelectDate: _selectTimelineDate,
+              calendarMonth: _calendarMonth,
+              onChangeCalendarMonth: (m) => setState(() => _calendarMonth = m),
+              voiceStyle: _voiceStyle,
+              onVoiceStyleChanged: _setVoiceStyle,
+              onOpenAsk: _openLiteAskPage,
+              onRefresh: _reloadTimelineDomain,
+              onToast: _showToast,
+            ),
+            LiteTrendsPage(
+              trends: _trends ?? fallbackTrends,
+              entries: _entries,
+              profile: _profile,
+              voiceStyle: _voiceStyle,
+              onVoiceStyleChanged: _setVoiceStyle,
+              onOpenAsk: _openLiteAskPage,
+            ),
+            LiteMePage(
+              db: _db!,
+              media: _media!,
+              profile: _profile,
+              latestWeightJin: _trends?.today.weightJin,
+              bodyTagOptions: _bodyTagOptions,
+              weatherSettings: _weatherSettings,
+              voiceStyle: _voiceStyle,
+              onVoiceStyleChanged: _setVoiceStyle,
+              onSwitchToFull: () => _setUiMode(UiModes.full),
+              onChanged: () => _reloadAll(),
+              onLockNow: () => setState(() => _pinLocked = true),
+              onJumpToEntry: _jumpToEntry,
+            ),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: kCanvas,
+          border: Border(top: BorderSide(color: kHairline)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 58,
+            child: Row(
+              children: [
+                _liteNavItem(0, Icons.access_time_outlined, Icons.access_time_filled, '今天'),
+                _liteNavItem(1, Icons.show_chart_rounded, Icons.show_chart_rounded, '趋势'),
+                _liteNavItem(2, Icons.person_outline_rounded, Icons.person_rounded, '我'),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _liteNavItem(int index, IconData icon, IconData activeIcon, String label) {
+    final active = _liteTabIndex == index;
+    return Expanded(
+      child: InkWell(
+        onTap: () => setState(() => _liteTabIndex = index),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(active ? activeIcon : icon, size: 21, color: active ? kInk : kMuted),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? kInk : kMuted,
+              ),
+            ),
+          ],
         ),
       ),
     );

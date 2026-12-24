@@ -206,6 +206,7 @@ class AiClient {
     required String defaultDate,
     String? rawText,
     List<String> imageDataUrls = const [],
+    String? voiceToneInstruction,
     void Function(String status)? onProgress,
   }) async {
     final prepared = await _prepareMultimodalInput(
@@ -220,12 +221,15 @@ class AiClient {
     }
 
     onProgress?.call('正在拆解记录与热量明细…');
+    final toneBlock = (voiceToneInstruction != null && voiceToneInstruction.trim().isNotEmpty)
+        ? '\n${voiceToneInstruction.trim()}\n'
+        : '';
     final systemPrompt = '''
 你是 Delta（个人减脂与生活时间线副驾驶）。
 当前本地日期：$defaultDate。
 $snapshot
 
-$_sharedDomainRules
+$_sharedDomainRules$toneBlock
 
 【任务】
 把用户的输入（及图片内容）拆解为 1~N 条时间线日志，并给出简练的一句话总评。
@@ -266,6 +270,7 @@ $_sharedEntrySchema
     required List<ChatMessageItem> history,
     String? userMessage,
     List<String> imageDataUrls = const [],
+    String? voiceToneInstruction,
     void Function(String status)? onProgress,
   }) async {
     final prepared = await _prepareMultimodalInput(
@@ -280,12 +285,15 @@ $_sharedEntrySchema
     }
 
     onProgress?.call('AI 正在结合账本生成复盘回复…');
+    final toneBlock = (voiceToneInstruction != null && voiceToneInstruction.trim().isNotEmpty)
+        ? '\n${voiceToneInstruction.trim()}\n'
+        : '';
     final systemPrompt = '''
 你是 Delta（个人减脂与生活时间线副驾驶）。
 当前本地日期：$defaultDate。
 $snapshot
 
-$_sharedDomainRules
+$_sharedDomainRules$toneBlock
 
 【职责】
 1. 结合动态状态快照，用简洁、直接的风格回答用户的饮食、运动、路线、作息或复盘问题。
