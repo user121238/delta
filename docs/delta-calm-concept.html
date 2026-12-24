@@ -1,0 +1,1272 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-palette="mist" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Delta · 轻迹 — 极简概念版</title>
+<style>
+/* ==========================================================================
+   TOKENS — Serene Editorial Palette × Light/Dark
+   ========================================================================== */
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Songti SC", "Noto Serif SC", "STSong", Georgia, serif;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-palette="mist"][data-theme="light"] {
+  --stage: #EDF2F1; --canvas: #F8FAF9; --surface: #FFFFFF; --tint: #EFF4F3;
+  --ink: #132527; --ink-2: #4B6264; --ink-3: #7A9092;
+  --line: rgba(19, 37, 39, 0.075);
+  --accent: #0E7490; --accent-soft: rgba(14, 116, 144, 0.09); --accent-fg: #FFFFFF;
+  --sage: #2D7A5E; --sage-soft: rgba(45, 122, 94, 0.10);
+  --warm: #C25E2C; --warm-soft: rgba(194, 94, 44, 0.10);
+  --indigo: #52509E;
+  --scrim: rgba(16, 28, 30, 0.34);
+  --shadow: 0 36px 80px -32px rgba(19, 37, 39, 0.24), 0 4px 16px rgba(19, 37, 39, 0.05);
+}
+[data-palette="mist"][data-theme="dark"] {
+  --stage: #090E0F; --canvas: #0E1517; --surface: #152023; --tint: #1B282C;
+  --ink: #EAF3F2; --ink-2: #9EB5B6; --ink-3: #6C8385;
+  --line: rgba(234, 243, 242, 0.08);
+  --accent: #4FD1DF; --accent-soft: rgba(79, 209, 223, 0.13); --accent-fg: #072125;
+  --sage: #64C9A1; --sage-soft: rgba(100, 201, 161, 0.13);
+  --warm: #F0A070; --warm-soft: rgba(240, 160, 112, 0.14);
+  --indigo: #A7A5E8;
+  --scrim: rgba(0, 0, 0, 0.62);
+  --shadow: 0 40px 90px -20px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+[data-palette="paper"][data-theme="light"] {
+  --stage: #EFECE6; --canvas: #F9F7F2; --surface: #FFFEFC; --tint: #F1EDE5;
+  --ink: #25201B; --ink-2: #5F564D; --ink-3: #8A8076;
+  --line: rgba(37, 32, 27, 0.08);
+  --accent: #3F6A58; --accent-soft: rgba(63, 106, 88, 0.10); --accent-fg: #FFFFFF;
+  --sage: #3F6A58; --sage-soft: rgba(63, 106, 88, 0.10);
+  --warm: #B8613C; --warm-soft: rgba(184, 97, 60, 0.10);
+  --indigo: #5A557E;
+  --scrim: rgba(28, 24, 20, 0.34);
+  --shadow: 0 36px 80px -32px rgba(45, 36, 26, 0.22), 0 4px 16px rgba(45, 36, 26, 0.05);
+}
+[data-palette="paper"][data-theme="dark"] {
+  --stage: #0D0C0B; --canvas: #141210; --surface: #1D1A17; --tint: #26221E;
+  --ink: #F2ECE3; --ink-2: #B3A89B; --ink-3: #7E7367;
+  --line: rgba(242, 236, 227, 0.08);
+  --accent: #7CC0A2; --accent-soft: rgba(124, 192, 162, 0.13); --accent-fg: #0D1D16;
+  --sage: #7CC0A2; --sage-soft: rgba(124, 192, 162, 0.13);
+  --warm: #E59872; --warm-soft: rgba(229, 152, 114, 0.14);
+  --indigo: #B0A9D8;
+  --scrim: rgba(0, 0, 0, 0.64);
+  --shadow: 0 40px 90px -20px rgba(0, 0, 0, 0.88), 0 0 0 1px rgba(255, 255, 255, 0.06);
+}
+
+[data-palette="ink"][data-theme="light"] {
+  --stage: #ECECEC; --canvas: #F8F8F8; --surface: #FFFFFF; --tint: #F0F0F0;
+  --ink: #111111; --ink-2: #525252; --ink-3: #858585;
+  --line: rgba(17, 17, 17, 0.075);
+  --accent: #111111; --accent-soft: rgba(17, 17, 17, 0.07); --accent-fg: #FFFFFF;
+  --sage: #1F7A5A; --sage-soft: rgba(31, 122, 90, 0.10);
+  --warm: #B85225; --warm-soft: rgba(184, 82, 37, 0.10);
+  --indigo: #434190;
+  --scrim: rgba(0, 0, 0, 0.34);
+  --shadow: 0 36px 80px -32px rgba(0, 0, 0, 0.2), 0 4px 16px rgba(0, 0, 0, 0.05);
+}
+[data-palette="ink"][data-theme="dark"] {
+  --stage: #080808; --canvas: #101010; --surface: #181818; --tint: #222222;
+  --ink: #F4F4F4; --ink-2: #A8A8A8; --ink-3: #707070;
+  --line: rgba(255, 255, 255, 0.08);
+  --accent: #F4F4F4; --accent-soft: rgba(255, 255, 255, 0.10); --accent-fg: #111111;
+  --sage: #64C9A1; --sage-soft: rgba(100, 201, 161, 0.13);
+  --warm: #F0A070; --warm-soft: rgba(240, 160, 112, 0.14);
+  --indigo: #A7A5E8;
+  --scrim: rgba(0, 0, 0, 0.68);
+  --shadow: 0 40px 90px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.07);
+}
+
+/* ==========================================================================
+   BASE
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; padding: 0; min-height: 100%; }
+body {
+  font-family: var(--font-sans);
+  background: var(--stage);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  transition: background 260ms var(--ease), color 260ms var(--ease);
+}
+button, input, textarea { font: inherit; color: inherit; }
+button { background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ==========================================================================
+   MINIMAL STAGE
+   ========================================================================== */
+.stage {
+  min-height: 100dvh;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 20px 16px 32px; gap: 16px;
+}
+.stage-top {
+  width: 100%; max-width: 390px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12.5px; color: var(--ink-2);
+}
+.stage-top a {
+  color: var(--ink-2); text-decoration: none;
+  padding: 4px 10px; border-radius: 99px;
+  transition: background 160ms, color 160ms;
+}
+.stage-top a:hover { background: var(--surface); color: var(--ink); }
+.stage-right { display: flex; align-items: center; gap: 10px; }
+.swatches { display: flex; gap: 7px; align-items: center; }
+.sw {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid transparent; padding: 1px;
+  transition: transform 150ms, border-color 150ms;
+}
+.sw i { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.sw.on { border-color: var(--ink); transform: scale(1.1); }
+.mode-btn {
+  padding: 4px 10px; border-radius: 99px; font-size: 12px; color: var(--ink-2);
+}
+.mode-btn:hover { background: var(--surface); color: var(--ink); }
+
+/* ==========================================================================
+   PHONE SHELL
+   ========================================================================== */
+.phone {
+  position: relative;
+  width: 390px; height: 844px;
+  border-radius: 46px;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  display: flex; flex-direction: column;
+  transition: background 260ms var(--ease), color 260ms var(--ease);
+}
+.sb {
+  flex: none; height: 44px; padding: 0 28px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 600;
+  position: relative;
+}
+.sb-pill {
+  position: absolute; left: 50%; top: 11px; transform: translateX(-50%);
+  width: 92px; height: 22px; border-radius: 99px; background: #090909;
+}
+.viewport {
+  position: relative; flex: 1; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.scroll {
+  flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none;
+  padding-bottom: 120px;
+}
+.scroll::-webkit-scrollbar { display: none; }
+.view { display: none; }
+.view.active { display: block; animation: rise 280ms var(--ease); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 480px) {
+  .stage { padding: 0; gap: 0; }
+  .stage-top, .sb, .home-bar { display: none; }
+  .phone { width: 100%; height: 100dvh; border-radius: 0; box-shadow: none; }
+}
+
+/* ==========================================================================
+   TODAY — Calm, Human, Spacious
+   ========================================================================== */
+.t-head {
+  padding: 16px 26px 0;
+  display: flex; align-items: baseline; justify-content: space-between;
+}
+.t-date {
+  font-size: 14px; font-weight: 600; color: var(--ink);
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 36px;
+}
+.t-date span { font-weight: 400; color: var(--ink-3); }
+.t-meta {
+  font-size: 12.5px; color: var(--ink-3);
+  display: inline-flex; align-items: center; gap: 10px;
+}
+.t-meta button { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; color: var(--ink-3); }
+.t-meta button:active { color: var(--ink); }
+.voice-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 10px; border-radius: 99px;
+  background: var(--tint); color: var(--ink-2);
+  font-size: 11.5px; font-weight: 500;
+  margin-bottom: 14px;
+  transition: background 160ms, color 160ms;
+}
+.voice-pill:active { background: var(--accent-soft); color: var(--accent); }
+.voice-pill i { width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.e-quip {
+  margin-top: 4px;
+  font-size: 12px; color: var(--ink-2);
+  font-style: normal;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+.poke-btn {
+  margin-top: 12px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; color: var(--accent); font-weight: 500;
+  padding: 4px 0;
+}
+.poke-btn:active { opacity: 0.65; }
+
+.hero {
+  padding: 34px 26px 28px;
+}
+.hero-line {
+  margin: 0;
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.42;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.hero-line .num {
+  color: var(--accent);
+  font-weight: 700;
+  padding: 0 2px;
+}
+.hero-sub {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 310px;
+}
+
+/* One razor-thin breath bar */
+.breath-wrap {
+  margin-top: 26px;
+  width: 100%; text-align: left;
+  padding: 6px 0;
+}
+.breath-wrap:active { opacity: 0.7; }
+.breath-track {
+  height: 4px; border-radius: 99px;
+  background: var(--line);
+  overflow: hidden;
+  position: relative;
+}
+.breath-fill {
+  height: 100%; border-radius: 99px;
+  background: var(--accent);
+  transition: width 420ms var(--ease);
+}
+.breath-fill.over { background: var(--warm); }
+.breath-caption {
+  margin-top: 9px;
+  display: flex; justify-content: space-between;
+  font-size: 12px; color: var(--ink-3);
+}
+.breath-caption b { color: var(--ink-2); font-weight: 500; }
+
+/* Whisper Timeline */
+.stream-label {
+  padding: 16px 26px 6px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; color: var(--ink-3); letter-spacing: 0.04em;
+}
+.stream { padding: 0 26px; }
+.entry {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 44px 14px 1fr auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 15px 0;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  transition: opacity 150ms;
+}
+.entry:last-child { border-bottom: 0; }
+.entry:active { opacity: 0.6; }
+.e-time { font-size: 12px; color: var(--ink-3); }
+.e-dot {
+  width: 7px; height: 7px; border-radius: 50%;
+  transform: translateY(-2px); justify-self: center;
+}
+.e-main { min-width: 0; }
+.e-title {
+  font-size: 15px; font-weight: 500; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.e-note {
+  margin-top: 3px;
+  font-size: 12.5px; color: var(--ink-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.e-right {
+  font-size: 14px; font-weight: 600; color: var(--ink);
+  white-space: nowrap;
+  display: flex; align-items: center; gap: 8px;
+}
+.e-right.muted { font-weight: 500; color: var(--ink-3); font-size: 12.5px; }
+.e-right.sage { color: var(--sage); }
+.e-ok {
+  padding: 4px 11px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent);
+  font-size: 12px; font-weight: 600;
+}
+.e-photo-dot {
+  width: 28px; height: 28px; border-radius: 8px;
+  display: grid; place-items: center; color: #FFF; font-size: 10px; font-weight: 700;
+}
+
+/* Poetic closing */
+.poem {
+  margin: 46px 26px 12px;
+  text-align: center;
+  width: calc(100% - 52px);
+}
+.poem-q {
+  font-family: var(--font-serif);
+  font-size: 15px; line-height: 1.85;
+  color: var(--ink-2);
+  letter-spacing: 0.04em;
+}
+.poem-by {
+  margin-top: 8px;
+  font-size: 11.5px; color: var(--ink-3);
+  letter-spacing: 0.06em;
+}
+.poem-full {
+  margin-top: 16px; padding-top: 14px;
+  border-top: 1px solid var(--line);
+  font-family: var(--font-serif);
+  font-size: 13.5px; line-height: 2; color: var(--ink-2);
+}
+
+/* ==========================================================================
+   TRENDS — Anti-Anxiety Horizon
+   ========================================================================== */
+.tr-hero { padding: 26px 26px 18px; }
+.tr-eyebrow { font-size: 12px; color: var(--ink-3); letter-spacing: 0.06em; }
+.tr-headline {
+  margin: 8px 0 6px;
+  font-size: 26px; font-weight: 600; line-height: 1.38; letter-spacing: -0.025em;
+}
+.tr-headline b { color: var(--sage); }
+.tr-sub { margin: 0; font-size: 13.5px; color: var(--ink-2); line-height: 1.6; }
+
+.curve-box { padding: 12px 18px 6px; }
+.curve-tip {
+  margin: 6px 8px 0;
+  font-size: 12.5px; color: var(--ink-2);
+  display: flex; justify-content: space-between; align-items: center;
+  min-height: 24px;
+}
+.curve-tip b { color: var(--ink); font-weight: 600; }
+
+.rhythm-sec { padding: 28px 26px 0; }
+.rhythm-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
+.rhythm-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.rhythm-head span { font-size: 12px; color: var(--ink-3); }
+.rhythm-bars {
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px;
+  align-items: end; height: 68px;
+}
+.rb { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
+.rb-bar { width: 100%; max-width: 18px; border-radius: 99px; background: var(--accent-soft); transition: height 320ms var(--ease); }
+.rb-bar.calm { background: var(--accent); opacity: 0.72; }
+.rb-bar.warm { background: var(--warm); opacity: 0.78; }
+.rb span { font-size: 11px; color: var(--ink-3); }
+
+.letter {
+  margin: 34px 26px 10px;
+  padding: 22px 20px;
+  border-radius: 22px;
+  background: var(--surface);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+}
+.letter-k { font-size: 11.5px; color: var(--ink-3); letter-spacing: 0.08em; margin-bottom: 10px; }
+.letter p {
+  margin: 0; font-size: 14.5px; line-height: 1.78; color: var(--ink);
+}
+.letter-cta {
+  margin-top: 16px;
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 13px; font-weight: 600; color: var(--accent);
+}
+
+/* ==========================================================================
+   ME — Quiet Sanctuary
+   ========================================================================== */
+.me-hero { padding: 34px 26px 26px; }
+.me-goal { font-size: 32px; font-weight: 700; letter-spacing: -0.03em; margin: 4px 0 6px; }
+.me-goal span { font-size: 15px; font-weight: 500; color: var(--ink-3); margin-left: 4px; }
+.me-list { padding: 8px 26px 0; }
+.me-row {
+  width: 100%; padding: 18px 0;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  text-align: left; border-bottom: 1px solid var(--line);
+}
+.me-row:last-child { border-bottom: 0; }
+.me-row:active { opacity: 0.6; }
+.me-row b { display: block; font-size: 15px; font-weight: 550; color: var(--ink); }
+.me-row small { display: block; font-size: 12.5px; color: var(--ink-3); margin-top: 3px; }
+.me-row .arr { color: var(--ink-3); display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+
+/* ==========================================================================
+   FLOATING CAPTURE PILL + QUIET 3-TAB BAR
+   ========================================================================== */
+.capture-dock {
+  position: absolute; left: 20px; right: 20px; bottom: 72px; z-index: 20;
+  display: flex; align-items: center; gap: 8px;
+}
+.cap-pill {
+  flex: 1; height: 48px; border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink-2);
+  padding: 0 18px;
+  display: flex; align-items: center; gap: 10px;
+  font-size: 14px;
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.16), 0 0 0 1px var(--line);
+  transition: transform 140ms var(--ease);
+}
+.cap-pill:active { transform: scale(0.985); }
+.cap-cam {
+  width: 48px; height: 48px; border-radius: 50%; flex: none;
+  background: var(--accent); color: var(--accent-fg);
+  display: grid; place-items: center;
+  box-shadow: 0 10px 26px -10px var(--accent);
+  transition: transform 140ms var(--ease);
+}
+.cap-cam:active { transform: scale(0.94); }
+
+.tabbar {
+  flex: none; height: 58px;
+  background: var(--canvas);
+  border-top: 1px solid var(--line);
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  z-index: 15;
+}
+.tab {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  font-size: 11px; color: var(--ink-3); font-weight: 500;
+  transition: color 150ms;
+}
+.tab.on { color: var(--ink); font-weight: 600; }
+.home-bar {
+  flex: none; height: 18px; background: var(--canvas);
+  display: grid; place-items: center;
+}
+.home-bar::before {
+  content: ""; width: 120px; height: 4px; border-radius: 99px;
+  background: var(--ink); opacity: 0.18;
+}
+
+/* ==========================================================================
+   SHEETS (Progressive Disclosure!)
+   ========================================================================== */
+.scrim {
+  position: absolute; inset: 0; z-index: 40;
+  background: var(--scrim);
+  opacity: 0; pointer-events: none;
+  transition: opacity 220ms var(--ease);
+}
+.scrim.on { opacity: 1; pointer-events: auto; }
+.sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 50;
+  max-height: 86%;
+  background: var(--surface);
+  border-radius: 28px 28px 0 0;
+  padding: 10px 24px 28px;
+  display: flex; flex-direction: column;
+  transform: translateY(105%);
+  transition: transform 280ms var(--ease);
+  overflow-y: auto; scrollbar-width: none;
+}
+.sheet::-webkit-scrollbar { display: none; }
+.sheet.on { transform: translateY(0); }
+.handle {
+  width: 36px; height: 4px; border-radius: 99px;
+  background: var(--line); margin: 0 auto 18px; flex: none;
+}
+.sh-title { font-size: 17px; font-weight: 650; margin: 0 0 6px; letter-spacing: -0.01em; }
+.sh-sub { font-size: 13px; color: var(--ink-3); margin: 0 0 18px; line-height: 1.5; }
+.sh-kv {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 12px 0; border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+.sh-kv span { color: var(--ink-2); }
+.sh-kv b { font-weight: 600; }
+.sh-kv:last-of-type { border-bottom: 0; }
+
+.big-textarea {
+  width: 100%; min-height: 112px;
+  border: 0; background: var(--tint); border-radius: 18px;
+  padding: 14px 16px; font-size: 15px; line-height: 1.6;
+  resize: none; outline: none;
+}
+.big-textarea::placeholder { color: var(--ink-3); }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chip {
+  padding: 7px 13px; border-radius: 99px;
+  background: var(--tint); color: var(--ink-2);
+  font-size: 12.5px; font-weight: 500;
+}
+.chip.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.primary-btn {
+  width: 100%; height: 48px; border-radius: 16px;
+  background: var(--accent); color: var(--accent-fg);
+  font-size: 15px; font-weight: 600; margin-top: 18px;
+}
+.primary-btn:active { opacity: 0.88; }
+.ghost-row { display: flex; gap: 10px; margin-top: 14px; }
+.ghost-btn {
+  flex: 1; height: 42px; border-radius: 14px;
+  background: var(--tint); color: var(--ink);
+  font-size: 13.5px; font-weight: 500;
+}
+.ghost-btn.danger { color: var(--warm); background: var(--warm-soft); }
+
+/* Soft follow-up conversation inside sheet */
+.ask-msg { margin-bottom: 12px; font-size: 14px; line-height: 1.65; }
+.ask-msg.me { text-align: right; color: var(--ink-2); }
+.ask-msg.ai { background: var(--tint); padding: 12px 14px; border-radius: 16px; color: var(--ink); }
+.ask-row { display: flex; gap: 8px; margin-top: 10px; }
+.ask-row input {
+  flex: 1; height: 42px; border-radius: 99px; border: 0;
+  background: var(--tint); padding: 0 16px; font-size: 14px; outline: none;
+}
+.ask-send {
+  width: 42px; height: 42px; border-radius: 50%; flex: none;
+  background: var(--accent); color: var(--accent-fg);
+  display: grid; place-items: center;
+}
+
+/* Toast */
+.toast {
+  position: absolute; left: 24px; right: 24px; top: 56px; z-index: 80;
+  background: var(--ink); color: var(--canvas);
+  border-radius: 16px; padding: 12px 16px;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 500;
+  opacity: 0; transform: translateY(-10px); pointer-events: none;
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+  box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.35);
+}
+.toast.on { opacity: 1; transform: translateY(0); pointer-events: auto; }
+.toast button { color: var(--accent); font-weight: 700; font-size: 13px; }
+[data-theme="light"] .toast button { color: #7EE3F0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="stage-top">
+    <a href="delta-mobile-ui.html" title="打开功能全量版进行对比">← 对比功能全量版</a>
+    <div class="stage-right">
+      <div class="swatches" role="group" aria-label="配色">
+        <button type="button" class="sw on" data-pal="mist" aria-label="雾青"><i style="background:#0E7490"></i></button>
+        <button type="button" class="sw" data-pal="paper" aria-label="宣纸"><i style="background:#3F6A58"></i></button>
+        <button type="button" class="sw" data-pal="ink" aria-label="墨黑"><i style="background:#111111"></i></button>
+      </div>
+      <button type="button" class="mode-btn" id="modeBtn">深色</button>
+    </div>
+  </div>
+
+  <div class="phone">
+    <div class="sb" aria-hidden="true">
+      <span>16:43</span>
+      <div class="sb-pill"></div>
+      <span style="font-size:12px;opacity:.7">5G · 92%</span>
+    </div>
+
+    <div class="viewport">
+      <div class="scroll" id="scrollArea">
+        <section class="view active" id="view-today"></section>
+        <section class="view" id="view-trends"></section>
+        <section class="view" id="view-me"></section>
+      </div>
+
+      <!-- Quiet Floating Capture Pill (visible on Today) -->
+      <div class="capture-dock" id="captureDock">
+        <button type="button" class="cap-pill" id="openCapText">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>说一句话，记下此刻…</span>
+        </button>
+        <button type="button" class="cap-cam" id="openCapPhoto" aria-label="拍照记录">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        </button>
+      </div>
+
+      <div class="scrim" id="scrim"></div>
+      <div class="sheet" id="sheet"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button type="button" class="tab on" data-tab="today">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span>今天</span>
+      </button>
+      <button type="button" class="tab" data-tab="trends">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 7-8"/></svg>
+        <span>趋势</span>
+      </button>
+      <button type="button" class="tab" data-tab="me">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>
+        <span>我</span>
+      </button>
+    </nav>
+    <div class="home-bar" aria-hidden="true"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n) => Math.round(n).toLocaleString('zh-CN');
+
+const COLORS = {
+  meal: 'var(--warm)',
+  workout: 'var(--accent)',
+  weight: 'var(--indigo)',
+  note: 'var(--ink-3)',
+};
+
+const VOICES = {
+  banter: {
+    name: '损友吐槽',
+    desc: '嘴欠心软，精准揭穿小心思',
+    heroOver: (k) => `哟，今天多吃了 <span class="num" style="color:var(--warm)">${fmt(k)}</span> kcal，嘴是过瘾了。`,
+    heroWorkout: (dist, r) => `真去骑了 ${dist}？太阳打西边出来了，今晚允许你安心吃 <span class="num">${fmt(r)}</span> kcal。`,
+    heroCalm: (r) => `今天挺老实，还留着 <span class="num">${fmt(r)}</span> kcal 的余量。`,
+    subHighNa: '中午那份卤鸭脖啃得挺香吧？明早秤要是涨了半斤，别来找我哭，先灌杯温水。',
+    subCalm: '难得没乱吃，继续保持，我就不吐槽你了。',
+    pokes: [
+      '你刚点了两下，是不是又在纠结晚上吃什么？',
+      '提醒一下：冰箱里的酸奶再不吃就要过期了。',
+      '今天骑了 16.4 km，允许你骄傲三分钟，仅限三分钟。',
+      '午饭咸成那样，你今晚要是敢点烧烤，我就记住这一笔。',
+    ],
+    trendHead: '居然真轻了 <b>3.8 斤</b>，有点东西。',
+    trendSub: '别盯着每天早上的起伏一惊一乍了——这条柔线稳着呢。按这德行，二月中旬差不多就能到 136 斤。',
+    letter: '说句公道话，这周你没偷懒：骑了两次车、跑了一次步，蛋白质也终于不再靠米饭凑数了。就是周五和今天中午那股咸味隔着屏幕都齁得慌——下周少啃点卤味，咱俩都省心。',
+    confirmToast: (t) => `行，「${t}」算你主动坦白了`,
+    halveToast: (h) => h ? '聪明，分一半出去就是双倍快乐一半热量' : '行吧，改回一整份，诚实加分',
+    delToast: '行，毁尸灭迹了——给你 3 秒后悔权',
+    memToast: (t) => `小本本记好了：下次「${t}」直接按你说的算`,
+    askIntro: '有啥想吐槽的或者心虚的，说吧，我听着呢。',
+    askFat: '明早可能会浮半斤左右——先别慌，那是你中午卤鸭脖锁住的水，不是突然长了块五花肉。多喝温水，后天就消停了。',
+    askDinner: (r) => `还剩 ${fmt(r)} kcal 呢，整份清蒸鳕鱼或白灼虾配半碗饭，吃饱了又不齁咸，够体面了吧？`,
+    captureSaved: (k) => {
+      if (k === 'milktea') return '全糖奶茶？！行，你开心就好，今天多喝两杯白水赎罪。';
+      if (k === 'fried') return '炸鸡腿都记下了，我假装没看见油锅。明天记得多走两步。';
+      if (k === 'late') return '又熬到 1 点？你这黑眼圈比我的代码还深。今晚早点躺吧。';
+      if (k === 'run') return '可以啊，没鸽！给你今天的晚饭预算悄悄加了点戏。';
+      if (k === 'coffee') return '续命水 +1，15 kcal 约等于喝了个寂寞。';
+      if (k === 'sleep') return '睡够 7 个半小时，今天代谢应该愿意给你面子。';
+      return '记好了，放心去忙你的吧，晚上我再帮你复盘。';
+    },
+  },
+  warm: {
+    name: '温柔鼓励',
+    desc: '先接住情绪，再陪你慢慢来',
+    heroOver: (k) => `今天多吃了 <span class="num" style="color:var(--warm)">${fmt(k)}</span> kcal，偶尔享受一顿也很幸福呀。`,
+    heroWorkout: (dist, r) => `骑了 ${dist} 真了不起，今晚可以安心吃 <span class="num">${fmt(r)}</span> kcal。`,
+    heroCalm: (r) => `今天节奏很舒服，还留有 <span class="num">${fmt(r)}</span> kcal 的余量。`,
+    subHighNa: '中午吃得偏咸，明早体重可能略微浮一点——不是长胖，睡前喝杯温水慢慢就回去了。',
+    subCalm: '照顾得很好，按平常胃口好好吃晚饭吧。',
+    pokes: [
+      '能坚持每天来记一下，就已经比昨天更照顾自己了。',
+      '累了就早点休息，减脂从来不是和自己较劲。',
+      '你这周真的有在稳稳变好，可能你自己还没发现。',
+      '今天吹晚风骑车的感觉不错吧？晚饭吃点热乎的。',
+    ],
+    trendHead: '你稳稳轻了 <b>3.8 斤</b>。',
+    trendSub: '不用盯着每天早上的起伏——这条柔线才是真正的方向。按现在的节奏，二月中旬就能遇见 136 斤的自己。',
+    letter: '这周骑了两次车、跑了一次步，蛋白质比上周稳了不少。唯一的小提醒：周五和今天中午都偏咸，下周试试顺手多点一份焯水青菜——不需要刻意少吃，身体会自己舒坦下来。',
+    confirmToast: (t) => `好啦，已经帮你记入「${t}」`,
+    halveToast: (h) => h ? '已经按两人份算好啦，分享的食物更香' : '已经帮你恢复成整份了',
+    delToast: '已经删掉啦，点错了随时撤回',
+    memToast: (t) => `记住啦，以后「${t}」都会更贴合你的习惯`,
+    askIntro: '我读完你这周的记录了，想聊聊晚餐、运动强度，还是单纯吐吐槽？',
+    askFat: '可能会浮 0.4–0.8 斤，多半是中午那顿盐分带来的水分滞留，不是长胖。今晚清淡一点、喝杯温水，后天就回去了。',
+    askDinner: (r) => `你今天骑了车、还有 ${fmt(r)} kcal 余量。来一份清蒸鳕鱼或白灼虾，配半碗杂粮饭和温热蔬菜汤，胃会很舒服。`,
+    captureSaved: (k) => {
+      if (k === 'milktea') return '偶尔喝一杯甜的哄哄自己也很好呀，记得多喝点水。';
+      if (k === 'fried') return '想吃的时候就痛快吃吧，明天照常规律吃饭就好。';
+      if (k === 'late') return '熬夜辛苦啦，今天如果犯困就找个时间眯 15 分钟。';
+      if (k === 'run') return '真棒！动起来之后整个人是不是轻快了很多？';
+      if (k === 'coffee') return '来杯冰美式提提神，上午也要记得补水哦。';
+      if (k === 'sleep') return '睡够 7 个半小时真舒服，身体今天一定很感谢你。';
+      return '已经悄悄记好啦，安心忙你的吧。';
+    },
+  },
+  coach: {
+    name: '毒舌教练',
+    desc: '短平快冷幽默，不煽情',
+    heroOver: (k) => `超了 <span class="num" style="color:var(--warm)">${fmt(k)}</span> kcal。不骂你，记得明天补回来。`,
+    heroWorkout: (dist, r) => `${dist} 达标。多给 <span class="num">${fmt(r)}</span> kcal 空间，别拿去点奶茶。`,
+    heroCalm: (r) => `余量 <span class="num">${fmt(r)}</span> kcal。执行得还行。`,
+    subHighNa: '钠超标了。明早的秤会给你上课，提前倒杯温水吧。',
+    subCalm: '数据干净，保持这个出勤率。',
+    pokes: [
+      '别光看屏幕，水杯还剩半杯没喝完。',
+      '16.4 km 算合格，下次把配速再稳住一点。',
+      '下午没乱加餐，给你记一笔好评。',
+      '睡眠欠账比热量欠账更难还，23:30 前放下手机。',
+    ],
+    trendHead: '30 天 <b>-3.8 斤</b>。合格。',
+    trendSub: '趋势线向下，噪点忽略。维持当前缺口，二月中旬碰 136 斤。',
+    letter: '周报只有三条：1. 有氧出勤 3 次，及格线以上；2. 蛋白达标率提升；3. 高钠出现 2 次，下周压到 1 次以内。完事。',
+    confirmToast: (t) => `已入账：${t}`,
+    halveToast: (h) => h ? '已折半。克制值得表扬' : '已改回整份',
+    delToast: '已移除。给你 3 秒反悔',
+    memToast: (t) => `已覆盖记忆：${t}`,
+    askIntro: '说重点，我给你算。',
+    askFat: '水分波动概率 90%，脂肪增加概率极低。补水 500ml，明天看后天。',
+    askDinner: (r) => `余量 ${fmt(r)} kcal。清蒸鱼 + 半碗饭 + 绿叶菜，零悬念方案。`,
+    captureSaved: (k) => {
+      if (k === 'milktea') return '全糖？糖分拉满了。今晚饭量自己看着减三分之一。';
+      if (k === 'fried') return '炸物入账。记住了，晚上别再碰碳水炸弹。';
+      if (k === 'late') return '熬夜会拉高皮质醇。明天早点睡，别扯借口。';
+      if (k === 'run') return '5 公里入账。配速不错，拉伸别忘了。';
+      if (k === 'coffee') return '无糖黑咖，准了。';
+      if (k === 'sleep') return '7.5 小时，达标。继续保持。';
+      return '入账完毕。';
+    },
+  },
+};
+
+const state = {
+  tab: 'today',
+  theme: 'light',
+  voice: 'banter', // banter | warm | coach
+  pokeIdx: 0,
+  baseBudget: 1750,
+  workoutFactor: 0.5,
+  targetJin: 136,
+  moodTags: ['高钠', '储水'],
+  poemOpen: false,
+  curveIdx: 11,
+  memories: [
+    { name: '楼下酱牛腱饭', kcal: 680 },
+    { name: '自制冰美式', kcal: 15 },
+    { name: '烤鸡腿（去皮）', kcal: 265 },
+  ],
+  entries: [
+    { id: '1', time: '07:25', type: 'weight', status: 'confirmed', title: '空腹晨重', val: '141.8 斤', note: '比昨天轻了 0.4 斤', jin: 141.8,
+      comment: { banter: '不错不错，稳稳掉了 0.4，昨晚没偷吃夜宵的功劳。', warm: '7 日均线稳稳下行，睡得不错也帮了忙。', coach: '-0.4 斤，趋势正常。' } },
+    { id: '2', time: '08:15', type: 'meal', status: 'confirmed', title: '全麦蛋配美式', kcal: 410, p: 23, c: 34, f: 16, note: '两片全麦 · 2 个水煮蛋 · 黑咖啡', photo: '#3F6A58',
+      comment: { banter: '打工人标准开局，挺体面，一上午应该不至于啃桌子。', warm: '蛋白质很扎实，上午不容易饿。', coach: '蛋白 23g，碳水干净。合格。' } },
+    { id: '3', time: '12:30', type: 'meal', status: 'confirmed', title: '酱牛腱糙米饭', kcal: 720, p: 48, c: 68, f: 22, highNa: true, note: '卤鸭脖半份 · 西兰花', photo: '#9A5B32',
+      comment: { banter: '蛋白质很优秀，但卤鸭脖盐分拉满了——明早秤见。', warm: '蛋白质拉满了，不过盐分偏高，今晚多喝点温水。', coach: '蛋白 48g 好评，钠偏高差评。' } },
+    { id: '4', time: '15:40', type: 'meal', status: 'draft', title: '希腊酸奶和巴旦木', kcal: 225, p: 19, c: 10, f: 13, note: 'AI 先帮你估了个大概',
+      comment: { banter: '比下午点奶茶强一百倍，顺手点个确认吧。', warm: '很舒服的下午加餐，能扛到晚饭。', coach: '优质加餐，确认入账。' } },
+    { id: '5', time: '17:50', type: 'workout', status: 'confirmed', title: '滨江晚间骑行', kcal: 460, note: '16.4 km · 48 分钟',
+      comment: { banter: '没放自己鸽子！这趟给你多挣了 230 kcal 晚饭额度。', warm: '吹着晚风动起来，今晚可以安安心心吃顿好的。', coach: '有氧 48 分钟达标，+230 kcal 额度。' } },
+    { id: '6', time: '19:05', type: 'meal', status: 'pending', title: '晚餐照片', kcal: 0, note: '清蒸鳕鱼和杂粮饭 · 联网后整理', photo: '#2C5E6B',
+      comment: { banter: '拍得挺勤快，网断了我先替你攥着，回头算账。', warm: '现在离线也没关系，联网后我会自动帮你补全。', coach: '离线暂存，待联网解析。' } },
+  ],
+  weights: [
+    { d:'11/25', raw:145.6, ma:145.5 }, { d:'11/27', raw:145.2, ma:145.3 },
+    { d:'11/30', raw:145.4, ma:145.1 }, { d:'12/03', raw:144.8, ma:144.9 },
+    { d:'12/06', raw:144.2, ma:144.5 }, { d:'12/09', raw:144.5, ma:144.2 },
+    { d:'12/12', raw:143.6, ma:143.9 }, { d:'12/15', raw:143.1, ma:143.4 },
+    { d:'12/18', raw:142.8, ma:143.0, tag:'晚睡' }, { d:'12/20', raw:142.5, ma:142.6 },
+    { d:'12/22', raw:142.2, ma:142.3 }, { d:'12/23', raw:141.8, ma:142.0, tag:'高钠' },
+  ],
+  rhythm: [
+    { d:'四', pct:78, ok:true }, { d:'五', pct:96, ok:false }, { d:'六', pct:72, ok:true },
+    { d:'日', pct:84, ok:true }, { d:'一', pct:76, ok:true }, { d:'二', pct:80, ok:true },
+    { d:'三', pct:57, ok:true },
+  ],
+  askHistory: [
+    { role: 'ai', text: '我读完你这周的记录了，想聊聊晚餐、运动强度，还是下周的节奏？' },
+  ],
+};
+
+const stats = () => {
+  const conf = state.entries.filter((e) => e.status === 'confirmed');
+  const intake = conf.filter((e) => e.type === 'meal').reduce((s, e) => s + (e.kcal || 0), 0);
+  const burn = conf.filter((e) => e.type === 'workout').reduce((s, e) => s + (e.kcal || 0), 0);
+  const bonus = Math.round(burn * state.workoutFactor);
+  const budget = state.baseBudget + bonus;
+  const remain = budget - intake;
+  const pct = Math.min(100, Math.round((intake / budget) * 100));
+  const p = conf.filter((e) => e.type === 'meal').reduce((s, e) => s + (e.p || 0), 0);
+  const c = conf.filter((e) => e.type === 'meal').reduce((s, e) => s + (e.c || 0), 0);
+  const f = conf.filter((e) => e.type === 'meal').reduce((s, e) => s + (e.f || 0), 0);
+  const highNa = conf.some((e) => e.highNa);
+  const workout = conf.find((e) => e.type === 'workout');
+  return { intake, burn, bonus, budget, remain, pct, p, c, f, highNa, workout };
+};
+
+let toastT = null;
+const toast = (msg, act, fn) => {
+  const el = $('toast');
+  el.innerHTML = `<span>${esc(msg)}</span>${act ? `<button type="button" id="tAct">${esc(act)}</button>` : ''}`;
+  el.classList.add('on');
+  if (act && fn) $('tAct').onclick = () => { el.classList.remove('on'); fn(); };
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.classList.remove('on'), 2800);
+};
+
+const openSheet = (html) => {
+  $('sheet').innerHTML = `<div class="handle"></div>${html}`;
+  $('scrim').classList.add('on');
+  $('sheet').classList.add('on');
+};
+const closeSheet = () => {
+  $('scrim').classList.remove('on');
+  $('sheet').classList.remove('on');
+};
+$('scrim').onclick = closeSheet;
+
+const getV = () => VOICES[state.voice];
+const getComment = (e) => {
+  if (!e || !e.comment) return '';
+  return typeof e.comment === 'string' ? e.comment : (e.comment[state.voice] || e.comment.banter || '');
+};
+
+/* ==========================================================================
+   RENDER: TODAY
+   ========================================================================== */
+const renderToday = () => {
+  const st = stats();
+  const V = getV();
+  const headline = st.remain < 0
+    ? V.heroOver(Math.abs(st.remain))
+    : st.workout
+    ? V.heroWorkout(st.workout.note.split(' · ')[0], st.remain)
+    : V.heroCalm(st.remain);
+
+  const subline = st.highNa ? V.subHighNa : V.subCalm;
+
+  $('view-today').innerHTML = `
+    <div class="t-head">
+      <button type="button" class="t-date" id="dateHint">12月23日 <span>周三</span></button>
+      <div class="t-meta">
+        <span>多云 9°</span>
+        <button type="button" id="openAskQuick" aria-label="问 AI">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 3l1.7 5.1L19 10l-5.3 1.9L12 17l-1.7-5.1L5 10l5.3-1.9z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="hero">
+      <button type="button" class="voice-pill" id="cycleVoiceBtn" title="点击切换说话风格"><i></i>${V.name} · 点我换个语气</button>
+      <h1 class="hero-line">${headline}</h1>
+      <p class="hero-sub">${subline}</p>
+      <button type="button" class="poke-btn" id="pokeBtn">戳我听一句 ›</button>
+
+      <button type="button" class="breath-wrap" id="openBudgetSheet" aria-label="查看今日详情">
+        <div class="breath-track">
+          <div class="breath-fill ${st.remain<0?'over':''}" style="width:${st.pct}%"></div>
+        </div>
+        <div class="breath-caption">
+          <span>已吃 <b>${fmt(st.intake)}</b> kcal</span>
+          <span>额度 <b>${fmt(st.budget)}</b> · 点开看明细</span>
+        </div>
+      </button>
+    </div>
+
+    <div class="stream-label">
+      <span>今日痕迹</span>
+      <span>${state.entries.length} 条</span>
+    </div>
+
+    <div class="stream">
+      ${state.entries.map((e) => {
+        let right = '';
+        if (e.status === 'draft') {
+          right = `<button type="button" class="e-ok" data-confirm="${e.id}">确认</button>`;
+        } else if (e.status === 'pending') {
+          right = `<span class="e-right muted">待整理</span>`;
+        } else if (e.type === 'meal') {
+          right = `<span class="e-right">${fmt(e.kcal)}</span>`;
+        } else if (e.type === 'workout') {
+          right = `<span class="e-right sage">-${fmt(e.kcal)}</span>`;
+        } else {
+          right = `<span class="e-right muted">${esc(e.val || '')}</span>`;
+        }
+        const quip = getComment(e);
+        return `<div class="entry" data-open="${e.id}" role="button" tabindex="0">
+          <span class="e-time">${e.time}</span>
+          <span class="e-dot" style="background:${COLORS[e.type]}"></span>
+          <div class="e-main">
+            <div class="e-title">${esc(e.title)}</div>
+            ${quip ? `<div class="e-quip">${esc(quip)}</div>` : (e.note ? `<div class="e-note">${esc(e.note)}</div>` : '')}
+          </div>
+          ${right}
+        </div>`;
+      }).join('')}
+    </div>
+
+    <button type="button" class="poem" id="poemBtn">
+      <div class="poem-q">“行到水穷处，坐看云起时。”</div>
+      <div class="poem-by">王维 · 冬至后一日</div>
+      ${state.poemOpen ? `<div class="poem-full">中岁颇好道，晚家南山陲。<br>兴来每独往，胜事空自知。<br><b style="color:var(--accent)">行到水穷处，坐看云起时。</b><br>偶然值林叟，谈笑无还期。</div>` : ''}
+    </button>
+  `;
+
+  $('dateHint').onclick = () => toast('月历与历史日期切换在详情层展开');
+  $('cycleVoiceBtn').onclick = () => {
+    const order = ['banter', 'warm', 'coach'];
+    state.voice = order[(order.indexOf(state.voice) + 1) % order.length];
+    state.askHistory = [{ role: 'ai', text: getV().askIntro }];
+    renderToday();
+    toast(`已切换为「${getV().name}」`);
+  };
+  $('pokeBtn').onclick = () => {
+    const list = V.pokes;
+    const line = list[state.pokeIdx % list.length];
+    state.pokeIdx += 1;
+    toast(line);
+  };
+  $('openAskQuick').onclick = openAskSheet;
+  $('openBudgetSheet').onclick = openBudgetSheet;
+  $('poemBtn').onclick = () => { state.poemOpen = !state.poemOpen; renderToday(); };
+  $('view-today').querySelectorAll('[data-confirm]').forEach((b) => {
+    b.onclick = (ev) => {
+      ev.stopPropagation();
+      const e = state.entries.find((x) => x.id === b.dataset.confirm);
+      if (e) { e.status = 'confirmed'; renderToday(); toast(V.confirmToast(e.title)); }
+    };
+  });
+  $('view-today').querySelectorAll('[data-open]').forEach((row) => {
+    row.onclick = (ev) => {
+      if (ev.target.closest('[data-confirm]')) return;
+      openDetailSheet(row.dataset.open);
+    };
+  });
+};
+
+/* ==========================================================================
+   RENDER: TRENDS — Anti-Anxiety Horizon
+   ========================================================================== */
+const renderTrends = () => {
+  const ws = state.weights;
+  const W = 354, H = 160, px = 16, py = 20;
+  const minV = 135.2, maxV = 146.5;
+  const xOf = (i) => px + (i / (ws.length - 1)) * (W - px * 2);
+  const yOf = (v) => py + (1 - (v - minV) / (maxV - minV)) * (H - py * 2);
+  const maPath = ws.map((p, i) => `${i?'L':'M'}${xOf(i).toFixed(1)},${yOf(p.ma).toFixed(1)}`).join(' ');
+  const areaPath = `${maPath} L${xOf(ws.length-1)},${H-py} L${xOf(0)},${H-py} Z`;
+  const fp = ws[state.curveIdx];
+
+  const V = getV();
+  $('view-trends').innerHTML = `
+    <div class="tr-hero">
+      <div class="tr-eyebrow">过去 30 天 · 已连续记录 14 天没鸽过</div>
+      <h1 class="tr-headline">${V.trendHead}</h1>
+      <p class="tr-sub">${V.trendSub}</p>
+    </div>
+
+    <div class="curve-box">
+      <svg id="trendSvg" viewBox="0 0 ${W} ${H}" width="100%" height="${H}" style="overflow:visible;touch-action:pan-y">
+        <defs>
+          <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--sage)" stop-opacity="0.18"/>
+            <stop offset="100%" stop-color="var(--sage)" stop-opacity="0"/>
+          </linearGradient>
+        </defs>
+        <line x1="${px}" y1="${yOf(state.targetJin)}" x2="${W-px}" y2="${yOf(state.targetJin)}" stroke="var(--line)" stroke-dasharray="4 4" stroke-width="1.2"/>
+        <text x="${W-px}" y="${yOf(state.targetJin)-6}" font-size="11" fill="var(--ink-3)" text-anchor="end">目标 136 斤</text>
+        <path d="${areaPath}" fill="url(#areaG)"/>
+        <path d="${maPath}" fill="none" stroke="var(--sage)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        ${ws.map((p, i) => `<circle cx="${xOf(i)}" cy="${yOf(p.raw)}" r="${i===state.curveIdx?4.5:2.4}" fill="${i===state.curveIdx?'var(--sage)':'var(--ink-3)'}" opacity="${i===state.curveIdx?1:0.35}" data-wi="${i}" style="cursor:pointer"/>`).join('')}
+      </svg>
+      <div class="curve-tip">
+        <span><b>${fp.d}</b> · 均线 <b>${fp.ma}</b> 斤</span>
+        <span>${fp.tag ? `当日 ${fp.tag}` : `晨重 ${fp.raw} 斤`}</span>
+      </div>
+    </div>
+
+    <div class="rhythm-sec">
+      <div class="rhythm-head">
+        <h3>这一周的呼吸感</h3>
+        <span>7 天里 6 天很从容</span>
+      </div>
+      <div class="rhythm-bars">
+        ${state.rhythm.map((r) => `<div class="rb"><div class="rb-bar ${r.ok?'calm':'warm'}" style="height:${r.pct}%"></div><span>${r.d}</span></div>`).join('')}
+      </div>
+    </div>
+
+    <div class="letter">
+      <div class="letter-k">写给这周的你 · ${V.name}版</div>
+      <p>${V.letter}</p>
+      <button type="button" class="letter-cta" id="letterAsk">顺便回一句 ›</button>
+    </div>
+  `;
+
+  $('view-trends').querySelectorAll('[data-wi]').forEach((c) => {
+    c.onclick = () => { state.curveIdx = +c.dataset.wi; renderTrends(); };
+  });
+  $('letterAsk').onclick = openAskSheet;
+};
+
+/* ==========================================================================
+   RENDER: ME
+   ========================================================================== */
+const renderMe = () => {
+  $('view-me').innerHTML = `
+    <div class="me-hero">
+      <div class="tr-eyebrow">目标</div>
+      <div class="me-goal">136 <span>斤 · 还有 5.8 斤</span></div>
+      <p class="tr-sub">一切数据只保存在你的手机里，没有云端账号，也没有排行榜。</p>
+    </div>
+
+    <div class="me-list">
+      <button type="button" class="me-row" id="meVoice">
+        <div><b>说话风格</b><small>当前：${getV().name}（${getV().desc}）</small></div>
+        <span class="arr">切换 ›</span>
+      </button>
+      <button type="button" class="me-row" id="meBudget">
+        <div><b>每日节奏与预算</b><small>基础 ${fmt(state.baseBudget)} kcal · 运动折算 ${Math.round(state.workoutFactor*100)}%</small></div>
+        <span class="arr">调整 ›</span>
+      </button>
+      <button type="button" class="me-row" id="meMemory">
+        <div><b>我记住的常吃菜</b><small>你改过一次，我就悄悄记住了 ${state.memories.length} 样</small></div>
+        <span class="arr">查看 ›</span>
+      </button>
+      <button type="button" class="me-row" id="meSafe">
+        <div><b>隐私与备份</b><small>PIN 锁已开启 · 上次备份在 16 天前</small></div>
+        <span class="arr">备份 ›</span>
+      </button>
+      <button type="button" class="me-row" id="meMore">
+        <div><b>高级与工具</b><small>离线食物表 · AI 接口 · 回收站 · 主题</small></div>
+        <span class="arr">展开 ›</span>
+      </button>
+    </div>
+  `;
+
+  $('meVoice').onclick = () => {
+    openSheet(`
+      <h2 class="sh-title">挑个顺耳的语气</h2>
+      <p class="sh-sub">换一个性格，整份日记的鼓励和吐槽都会跟着变。</p>
+      ${Object.entries(VOICES).map(([k, v]) => `<button type="button" class="sh-kv" style="width:100%;text-align:left" data-setv="${k}">
+        <span><b style="color:var(--ink)">${v.name}</b><br><small style="color:var(--ink-3)">${v.desc}</small></span>
+        <b style="color:var(--accent)">${state.voice===k?'使用中':''}</b>
+      </button>`).join('')}
+    `);
+    $('sheet').querySelectorAll('[data-setv]').forEach((b) => {
+      b.onclick = () => {
+        state.voice = b.dataset.setv;
+        state.askHistory = [{ role: 'ai', text: getV().askIntro }];
+        closeSheet(); renderMe(); toast(`已切换为「${getV().name}」`);
+      };
+    });
+  };
+  $('meBudget').onclick = openBudgetSheet;
+  $('meMemory').onclick = () => openSheet(`
+    <h2 class="sh-title">悄悄记住的菜</h2>
+    <p class="sh-sub">不需要你手动维护热量表。以后你在详情页修正任何一顿饭，我都会自动更新这里的记忆。</p>
+    ${state.memories.map((m) => `<div class="sh-kv"><span>${esc(m.name)}</span><b>${m.kcal} kcal</b></div>`).join('')}
+  `);
+  $('meSafe').onclick = () => openSheet(`
+    <h2 class="sh-title">隐私与备份</h2>
+    <p class="sh-sub">所有记录与照片都在本机 SQLite 里。导出 ZIP 后你可以自己存进网盘。</p>
+    <button type="button" class="primary-btn" id="doBackup">立即导出备份</button>
+  `) || ($('doBackup').onclick = () => { closeSheet(); toast('已生成备份 ZIP，随时可以分享保存'); });
+  $('meMore').onclick = () => toast('所有精密工具（1,676 种食物表、OCR 路由、回收站）都收在这一层，不打扰日常');
+};
+
+/* ==========================================================================
+   SHEETS (Budget, Detail, Capture, Ask)
+   ========================================================================== */
+const openBudgetSheet = () => {
+  const st = stats();
+  openSheet(`
+    <h2 class="sh-title">今天的能量与状态</h2>
+    <p class="sh-sub">平时不需要看这些，想核对数字时随时点开就行。</p>
+    <div class="sh-kv"><span>基础每日预算</span><b>${fmt(state.baseBudget)} kcal</b></div>
+    <div class="sh-kv"><span>运动加成（折算 ${Math.round(state.workoutFactor*100)}%）</span><b>+${fmt(st.bonus)} kcal</b></div>
+    <div class="sh-kv"><span>已确认摄入</span><b>${fmt(st.intake)} kcal</b></div>
+    <div class="sh-kv"><span>蛋白 / 碳水 / 脂肪</span><b>${st.p}g · ${st.c}g · ${st.f}g</b></div>
+    <div class="chip-row" style="margin-top:18px">
+      ${['晚睡','酸痛','高钠','储水'].map((t) => `<button type="button" class="chip ${state.moodTags.includes(t)?'on':''}" data-mood="${t}">${t}</button>`).join('')}
+    </div>
+  `);
+  $('sheet').querySelectorAll('[data-mood]').forEach((b) => {
+    b.onclick = () => {
+      const t = b.dataset.mood;
+      const i = state.moodTags.indexOf(t);
+      if (i >= 0) state.moodTags.splice(i, 1); else state.moodTags.push(t);
+      openBudgetSheet();
+      renderToday();
+    };
+  });
+};
+
+const openDetailSheet = (id) => {
+  const e = state.entries.find((x) => x.id === id);
+  if (!e) return;
+  const V = getV();
+  const cmt = getComment(e);
+  openSheet(`
+    <h2 class="sh-title">${esc(e.title)}</h2>
+    <p class="sh-sub">${e.time} · ${esc(e.note || '无补充备注')}</p>
+    ${cmt ? `<div class="ask-msg ai">${esc(cmt)}</div>` : ''}
+    ${e.type === 'meal' && e.status !== 'pending' ? `
+      <div class="sh-kv"><span>估算热量</span><b>${fmt(e.kcal)} kcal ${e.halved?'(÷2)':''}</b></div>
+      <div class="sh-kv"><span>蛋白 / 碳水 / 脂肪</span><b>${e.p||0}g · ${e.c||0}g · ${e.f||0}g</b></div>
+      <div class="ghost-row">
+        <button type="button" class="ghost-btn" id="dtHalve">${e.halved?'恢复整份':'两人分吃 ÷2'}</button>
+        <button type="button" class="ghost-btn" id="dtFix">改准一点并记住</button>
+      </div>
+    ` : ''}
+    <div class="ghost-row">
+      ${e.status === 'draft' ? `<button type="button" class="ghost-btn" id="dtOk">确认记入</button>` : ''}
+      <button type="button" class="ghost-btn danger" id="dtDel">删掉这一条</button>
+    </div>
+  `);
+  if ($('dtHalve')) $('dtHalve').onclick = () => {
+    const r = e.halved ? 2 : 0.5;
+    e.halved = !e.halved;
+    e.kcal = Math.round(e.kcal * r);
+    e.p = Math.round((e.p || 0) * r);
+    e.c = Math.round((e.c || 0) * r);
+    e.f = Math.round((e.f || 0) * r);
+    closeSheet(); renderToday(); toast(V.halveToast(e.halved));
+  };
+  if ($('dtFix')) $('dtFix').onclick = () => {
+    state.memories.unshift({ name: e.title, kcal: e.kcal });
+    closeSheet(); toast(V.memToast(e.title));
+  };
+  if ($('dtOk')) $('dtOk').onclick = () => { e.status = 'confirmed'; closeSheet(); renderToday(); toast(V.confirmToast(e.title)); };
+  $('dtDel').onclick = () => {
+    const idx = state.entries.findIndex((x) => x.id === e.id);
+    state.entries.splice(idx, 1);
+    closeSheet(); renderToday();
+    toast(V.delToast, '撤销', () => { state.entries.splice(idx, 0, e); renderToday(); });
+  };
+};
+
+const openCaptureSheet = (photoMode = false) => {
+  openSheet(`
+    <h2 class="sh-title">${photoMode ? '拍一张就够了' : '随便说一句话'}</h2>
+    <p class="sh-sub">点下面试试看「${getV().name}」会怎么接你的话。</p>
+    <textarea class="big-textarea" id="capInput" placeholder="${photoMode ? '已准备就绪，也可以顺手补一句，比如：只吃了一半…' : '例：点了一杯全糖奶茶，或者下楼跑了 5 公里'}"></textarea>
+    <div class="chip-row">
+      <button type="button" class="chip" data-q="点了一杯全糖奶茶">全糖奶茶</button>
+      <button type="button" class="chip" data-q="偷吃了一块炸鸡腿">炸鸡腿</button>
+      <button type="button" class="chip" data-q="昨晚熬到 1 点才睡">熬到 1 点</button>
+      <button type="button" class="chip" data-q="下楼跑了 5 公里">跑了 5 公里</button>
+      <button type="button" class="chip" data-q="喝了一杯无糖冰美式">冰美式</button>
+    </div>
+    <button type="button" class="primary-btn" id="capSave">记下来</button>
+  `);
+  $('sheet').querySelectorAll('[data-q]').forEach((c) => { c.onclick = () => { $('capInput').value = c.dataset.q; }; });
+  $('capSave').onclick = () => {
+    const text = $('capInput').value.trim();
+    if (!text && !photoMode) return toast('先写一句话再记吧');
+    const kind = text.includes('奶茶') ? 'milktea'
+      : text.includes('炸鸡') ? 'fried'
+      : text.includes('熬') ? 'late'
+      : text.includes('跑') || text.includes('骑') ? 'run'
+      : text.includes('美式') || text.includes('咖啡') ? 'coffee'
+      : text.includes('睡') ? 'sleep' : 'default';
+    const kcalMap = { milktea: 420, fried: 310, late: 0, run: 340, coffee: 15, sleep: 0, default: 360 };
+    const typeMap = { late: 'note', sleep: 'note', run: 'workout' };
+    const reply = getV().captureSaved(kind);
+    const entry = {
+      id: String(Date.now()),
+      time: new Date().toTimeString().slice(0, 5),
+      type: typeMap[kind] || 'meal',
+      status: 'confirmed',
+      title: text ? text.slice(0, 12) : '晚间随拍',
+      note: text || '已保存照片，待联网整理',
+      kcal: kcalMap[kind],
+      p: kind==='fried'?22:kind==='default'?24:2,
+      c: kind==='milktea'?62:kind==='default'?38:6,
+      f: kind==='fried'?18:kind==='milktea'?14:8,
+      val: kind==='late'?'熬夜':kind==='sleep'?'7.5h':'',
+      comment: reply,
+    };
+    state.entries.push(entry);
+    closeSheet();
+    renderToday();
+    toast(reply);
+  };
+  if (!photoMode) setTimeout(() => $('capInput') && $('capInput').focus(), 200);
+};
+
+const openAskSheet = () => {
+  const V = getV();
+  const draw = () => {
+    openSheet(`
+      <h2 class="sh-title">顺便聊聊 · ${V.name}</h2>
+      <p class="sh-sub">我知道你今天的吃、动和状态标签。</p>
+      <div id="askList">${state.askHistory.map((m) => `<div class="ask-msg ${m.role}">${esc(m.text)}</div>`).join('')}</div>
+      <div class="chip-row" style="margin-top:8px">
+        <button type="button" class="chip" data-askq="今晚吃什么最舒服？">今晚吃什么最舒服？</button>
+        <button type="button" class="chip" data-askq="明早会涨秤吗？">明早会涨秤吗？</button>
+      </div>
+      <div class="ask-row">
+        <input id="askIn" placeholder="问点什么…">
+        <button type="button" class="ask-send" id="askSend" aria-label="发送">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+      </div>
+    `);
+    const send = (txt) => {
+      const q = (txt || '').trim();
+      if (!q) return;
+      state.askHistory.push({ role: 'me', text: q });
+      const ans = q.includes('涨') ? V.askFat : V.askDinner(stats().remain);
+      state.askHistory.push({ role: 'ai', text: ans });
+      draw();
+    };
+    $('askSend').onclick = () => send($('askIn').value);
+    $('sheet').querySelectorAll('[data-askq]').forEach((b) => { b.onclick = () => send(b.dataset.askq); });
+  };
+  draw();
+};
+
+/* ==========================================================================
+   NAVIGATION & STAGE
+   ========================================================================== */
+const switchTab = (tab) => {
+  state.tab = tab;
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${tab}`));
+  document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+  $('captureDock').style.display = tab === 'today' ? 'flex' : 'none';
+  $('scrollArea').scrollTop = 0;
+  if (tab === 'today') renderToday();
+  else if (tab === 'trends') renderTrends();
+  else renderMe();
+};
+
+document.querySelectorAll('.tab').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
+$('openCapText').onclick = () => openCaptureSheet(false);
+$('openCapPhoto').onclick = () => openCaptureSheet(true);
+
+document.querySelectorAll('[data-pal]').forEach((b) => {
+  b.onclick = () => {
+    document.documentElement.setAttribute('data-palette', b.dataset.pal);
+    document.querySelectorAll('[data-pal]').forEach((x) => x.classList.toggle('on', x === b));
+  };
+});
+$('modeBtn').onclick = () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  $('modeBtn').textContent = state.theme === 'dark' ? '浅色' : '深色';
+};
+
+// Boot
+renderToday();
+})();
+</script>
+</body>
+</html>
