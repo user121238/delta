@@ -452,12 +452,12 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           mediaUrls: mediaUrls,
           summary: guessed.summary,
           payload: guessed.payload,
-          aiComment: '暂时连不上 AI，已先帮你存下，联网后可重试。',
+          aiComment: 'AI 暂时没整理出来，已先存下原话，稍后可以重新整理。',
           status: EntryStatuses.pendingAi,
         );
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
-        widget.onToast('暂时连不上 AI，已先存好，联网后可重试');
+        widget.onToast('AI 暂时没整理出来，已先存好原话');
         return;
       }
 

@@ -359,7 +359,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       await widget.onRefresh();
       if (mounted) widget.onToast('已识别完成 $okCount 条记录');
     } catch (_) {
-      if (mounted) widget.onToast('还有记录没识别出来，稍后再试');
+      if (mounted) widget.onToast('还有记录没整理出来，稍后再试');
     } finally {
       if (mounted) {
         setState(() {
@@ -609,7 +609,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                       ),
                       const SizedBox(width: 4),
                       Text(
-                        '${widget.pendingAiCount} 待解析',
+                        '${widget.pendingAiCount} 待整理',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -717,11 +717,11 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                       ),
                       child: Row(
                         children: [
-                          Icon(Icons.cloud_off_rounded, size: 15, color: kAmberAccent),
+                          Icon(Icons.pending_actions_rounded, size: 15, color: kAmberAccent),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${pendingAiEntries.length} 条记录待联网识别',
+                              '${pendingAiEntries.length} 条记录待整理',
                               style: TextStyle(fontSize: 12, color: kDraftFg),
                             ),
                           ),
@@ -731,7 +731,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                               minimumSize: const Size(0, 32),
                               padding: const EdgeInsets.symmetric(horizontal: 10),
                             ),
-                            child: Text('联网重试',
+                            child: Text('重新整理',
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kInk)),
                           ),
                         ],

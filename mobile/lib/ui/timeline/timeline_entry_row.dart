@@ -179,7 +179,7 @@ class TimelineEntryRow extends StatelessWidget {
                                         if (isDraft)
                                           _inlineTag('AI 草稿 · 点此确认', kDraftBg, kDraftFg),
                                         if (isPending)
-                                          _inlineTag('待联网解析', kDraftBg, kDraftFg),
+                                          _inlineTag('待整理', kDraftBg, kDraftFg),
                                         if (entry.isHalved) _inlineTag('÷2 折算', kSurface, kSub),
                                         if (entry.isHighSodium)
                                           _inlineTag('高钠', kHighSodiumBg, kDanger),

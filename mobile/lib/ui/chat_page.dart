@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import '../data/app_db.dart';
 import '../data/media_store.dart';
@@ -383,7 +385,8 @@ class _ChatPageState extends State<ChatPage> {
       await widget.onRefresh();
       _scrollToBottom();
     } catch (e) {
-      if (mounted) setState(() => _error = '发送失败: $e');
+      debugPrint('[ChatPage] send failed: $e');
+      if (mounted) setState(() => _error = '发送失败：${_formatSendError(e)}');
     } finally {
       if (mounted) {
         setState(() {
@@ -392,6 +395,27 @@ class _ChatPageState extends State<ChatPage> {
         });
       }
     }
+  }
+
+  String _formatSendError(Object e) {
+    final raw = e.toString();
+    final isNetwork = e is TimeoutException ||
+        e is SocketException ||
+        e is HandshakeException ||
+        e is http.ClientException ||
+        raw.contains('SocketException') ||
+        raw.contains('TimeoutException') ||
+        raw.contains('HandshakeException') ||
+        raw.contains('CERTIFICATE_VERIFY_FAILED') ||
+        raw.contains('Connection timed out') ||
+        raw.contains('Connection refused') ||
+        raw.contains('Failed host lookup');
+    if (isNetwork) {
+      return '连不上 AI：网络超时、代理或系统证书异常，请检查后再试';
+    }
+    if (e is StateError) return e.message;
+    if (e is FormatException) return e.message;
+    return raw;
   }
 
   Future<void> _confirmClearChat() async {

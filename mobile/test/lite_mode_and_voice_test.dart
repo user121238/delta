@@ -106,6 +106,28 @@ void main() {
       final plain = const VoicePersona(VoiceStyle.plain);
       expect(buddy.entryRemark(base, exerciseBonusRatio: 0.5), contains('盐'));
       expect(plain.entryRemark(base, exerciseBonusRatio: 0.5), '原生点评');
+
+      const pending = EntryItem(
+        id: 2,
+        occurredDate: '2026-12-24',
+        occurredAt: '2026-12-24 12:30:00',
+        kind: EntryKinds.note,
+        rawText: '中午吃了牛肉面',
+        mediaUrls: [],
+        summary: '中午吃了牛肉面',
+        payload: {},
+        aiComment: '',
+        status: EntryStatuses.pendingAi,
+        createdAt: '2026-12-24 12:30:00',
+      );
+      for (final style in VoiceStyle.values) {
+        final persona = VoicePersona(style);
+        final remark = persona.entryRemark(pending, exerciseBonusRatio: 0.5);
+        expect(remark, isNotEmpty);
+        expect(remark.contains('网'), isFalse);
+        expect(persona.toastQuickPending().contains('网'), isFalse);
+        expect(persona.toastQuickNoAi().contains('网'), isFalse);
+      }
     });
   });
 }

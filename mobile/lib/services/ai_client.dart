@@ -208,12 +208,16 @@ class AiClient {
     List<String> imageDataUrls = const [],
     String? voiceToneInstruction,
     void Function(String status)? onProgress,
+    Duration timeout = const Duration(seconds: 90),
+    http.Client? client,
   }) async {
     final prepared = await _prepareMultimodalInput(
       config,
       rawText,
       imageDataUrls,
       onProgress: onProgress,
+      timeout: timeout,
+      client: client,
     );
     final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
     if (route.apiKey.isEmpty) {
@@ -259,6 +263,8 @@ $_sharedEntrySchema
       model: route.model,
       messages: messages,
       wantJsonObject: prepared.remainingImages.isEmpty,
+      timeout: timeout,
+      client: client,
     );
     return _parseJsonResponse(raw, defaultDate, rawText, allowEmptyEntries: false);
   }
@@ -531,6 +537,7 @@ $_sharedEntrySchema
     List<String> imageDataUrls, {
     bool imagesAreSecondary = false,
     void Function(String status)? onProgress,
+    Duration timeout = const Duration(seconds: 90),
     http.Client? client,
   }) async {
     if (imageDataUrls.isEmpty) {
@@ -584,6 +591,7 @@ $_sharedEntrySchema
               _buildUserMessage(promptText, [imageDataUrls[imageIdx]]),
             ],
             wantJsonObject: false,
+            timeout: timeout,
             client: client,
           );
           results[imageIdx] = '【图$imageIdx 识别结果】\n${text.trim()}';
@@ -622,6 +630,7 @@ ${results.join('\n\n')}
     required String model,
     required List<Map<String, dynamic>> messages,
     required bool wantJsonObject,
+    Duration timeout = const Duration(seconds: 90),
     http.Client? client,
   }) async {
     final httpClient = client ?? _httpClient;
@@ -646,7 +655,7 @@ ${results.join('\n\n')}
           },
           body: jsonEncode(body),
         )
-        .timeout(const Duration(seconds: 90));
+        .timeout(timeout);
 
     if (resp.statusCode == 400 && wantJsonObject) {
       body.remove('response_format');
@@ -659,7 +668,7 @@ ${results.join('\n\n')}
             },
             body: jsonEncode(body),
           )
-          .timeout(const Duration(seconds: 90));
+          .timeout(timeout);
     }
 
     final bodyText = utf8.decode(resp.bodyBytes);

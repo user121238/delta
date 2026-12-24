@@ -292,16 +292,16 @@ class VoicePersona {
   }
 
   String entryRemark(EntryItem entry, {required double exerciseBonusRatio}) {
-    if (style == VoiceStyle.plain) {
-      return entry.aiComment.trim();
-    }
     if (entry.status == EntryStatuses.pendingAi) {
       return switch (style) {
-        VoiceStyle.buddy => '网断了我先替你攥着，回头连上网再慢慢算账。',
-        VoiceStyle.warm => '没网也没关系，我先替你好好收着，连上网再整理。',
-        VoiceStyle.coach => '离线暂存好了，联网后记得点重试入账。',
-        VoiceStyle.plain => '',
+        VoiceStyle.buddy => '原话先替你收着，点开可以重新整理。',
+        VoiceStyle.warm => '原话已经先记下来了，抽空点开重新整理就好。',
+        VoiceStyle.coach => '原文已暂存，点开重新整理入账。',
+        VoiceStyle.plain => '原文已暂存，待整理。',
       };
+    }
+    if (style == VoiceStyle.plain) {
+      return entry.aiComment.trim();
     }
     if (entry.status == EntryStatuses.draft) {
       return switch (style) {
@@ -547,6 +547,27 @@ class VoicePersona {
         VoiceStyle.warm => '已经帮你拿回来啦',
         VoiceStyle.coach => '已恢复原位',
         VoiceStyle.plain => '已撤销删除并恢复',
+      };
+
+  String toastQuickNoAi() => switch (style) {
+        VoiceStyle.buddy => '还没配 AI，先按原话帮你记下了，去设置里配好就能自动算热量。',
+        VoiceStyle.warm => '还没接入 AI，先把这句话原样记下啦，之后配好再整理也不迟。',
+        VoiceStyle.coach => '未配置 AI，原文已原样入账。',
+        VoiceStyle.plain => '未配置 AI，已原样保存。',
+      };
+
+  String toastQuickPending() => switch (style) {
+        VoiceStyle.buddy => 'AI 这会儿没整理出来，原话先替你存好了，点开还能重新整理。',
+        VoiceStyle.warm => 'AI 暂时没整理出来，原话已经好好存下，稍后再试也可以。',
+        VoiceStyle.coach => 'AI 整理失败，原文已暂存，点开可重试。',
+        VoiceStyle.plain => 'AI 未完成整理，原文已暂存，可重试。',
+      };
+
+  String toastQuickUnreachable() => switch (style) {
+        VoiceStyle.buddy => '没连上 AI（超时或代理/证书拦截），原话先替你存好，排查后再点「整理」。',
+        VoiceStyle.warm => '暂时连不上 AI，原话已经替你收好，检查下网络或代理后再点整理就好。',
+        VoiceStyle.coach => '连不上 AI，多半是超时或代理/证书问题，排查后点整理重试。',
+        VoiceStyle.plain => '连接 AI 失败，原文已暂存，请检查网络后重试。',
       };
 
   String toastCalibrated(String name) => switch (style) {

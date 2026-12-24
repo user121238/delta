@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '1.3.0';
-const String kAppBuildNumber = '8';
+const String kAppVersion = '1.3.1';
+const String kAppBuildNumber = '9';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,22 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '1.3.1',
+    date: '2026-12-24',
+    summary: '修复轻量版快捷记录误报断网：接入真实 AI 整理，增加超时与取消，并修正模糊的离线文案。',
+    sections: [
+      ChangelogSection(
+        title: '轻量版快捷记录修复',
+        items: [
+          '快捷输入接入真实 AI 拆分：配置 AI 后提交即先落库暂存并异步解析为待确认草稿；未配置 AI 时按原话如实记下，不再编造固定热量。',
+          '支持取消与 20 秒超时：顶部「正在整理」进度条新增「取消」按钮，取消会立即中止请求并收起转圈；超时后自动收起并给出原因提示。',
+          '修正误导文案：去掉 pendingAi 条目的「网断了 / 联网重试」字样，改为中性的「待整理 / 重新整理」；完整版录入与时间线同步清理。',
+          '网络/证书错误细分：轻量版与「顺便聊聊」对超时、代理/VPN、系统证书校验失败给出清晰提示，并保留原话供「整理」重试。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '1.3.0',
     date: '2026-12-24',

@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../../data/app_db.dart';
 import '../../data/daily_poems.dart';
 import '../../data/media_store.dart';
 import '../../data/solar_terms.dart';
 import '../../models/delta_models.dart';
 import '../../models/voice_persona.dart';
+import '../../services/ai_client.dart';
 import '../entry_detail_page.dart';
 import '../timeline/month_calendar_overlay.dart';
 import '../timeline/record_composer_sheet.dart';
@@ -61,6 +64,9 @@ class LiteTodayPage extends StatefulWidget {
 
 class _LiteTodayPageState extends State<LiteTodayPage> {
   bool _poemExpanded = false;
+  String? _quickParsingText;
+  int _quickParseToken = 0;
+  http.Client? _quickClient;
   DailyPoem? _cachedPoem;
   String? _cachedPoemDate;
 
@@ -77,6 +83,14 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       _poemExpanded = false;
       _loadPoemIfNeeded();
     }
+  }
+
+  @override
+  void dispose() {
+    _quickParseToken++;
+    _quickClient?.close();
+    _quickClient = null;
+    super.dispose();
   }
 
   Future<void> _loadPoemIfNeeded() async {
@@ -372,7 +386,19 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
             const SizedBox(height: 10),
             Row(
               children: [
-                if (entry.status == EntryStatuses.draft) ...[
+                if (entry.status == EntryStatuses.pendingAi) ...[
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _retryPendingEntry(entry);
+                      },
+                      style: FilledButton.styleFrom(backgroundColor: palette.ink),
+                      child: Text('重新整理', style: TextStyle(color: palette.onInk)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ] else if (entry.status == EntryStatuses.draft) ...[
                   Expanded(
                     child: FilledButton(
                       onPressed: () {
@@ -438,7 +464,6 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   }
 
   Future<void> _openQuickCaptureSheet({required int remainingKcal}) async {
-    final persona = VoicePersona(widget.voiceStyle);
     final palette = DeltaPalette.of(context);
     var openFullComposerAfter = false;
     final savedText = await showModalBottomSheet<String>(
@@ -463,68 +488,238 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       return;
     }
     if (savedText == null || savedText.trim().isEmpty || !mounted) return;
+    await _handleQuickCapture(savedText.trim(), remainingKcal: remainingKcal);
+  }
 
+  Future<void> _handleQuickCapture(
+    String text, {
+    required int remainingKcal,
+  }) async {
+    if (_quickParsingText != null) {
+      widget.onToast('稍等，上一句还在整理');
+      return;
+    }
+    final persona = VoicePersona(widget.voiceStyle);
     final now = DateTime.now();
     final hhmm =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     final targetDate = widget.selectedDate.compareTo(localTodayIso()) <= 0
         ? widget.selectedDate
         : localTodayIso();
-    final kindTag = VoicePersona.classifyTextKind(savedText);
-    final reaction = persona.captureReaction(
-      kindTag,
-      remainingKcal: remainingKcal,
-    );
+    final guessed = AiClient.guessSimpleEntry(text);
+    final aiConfig = await widget.db.getAiConfig();
+    final hasAi = aiConfig.resolveRoute(false).apiKey.trim().isNotEmpty;
 
-    String entryKind = EntryKinds.meal;
-    Map<String, dynamic> payload;
-    String status = EntryStatuses.confirmed;
-
-    if (kindTag == 'run') {
-      entryKind = EntryKinds.workout;
-      payload = {'active_kcal': 320, 'distance_km': 5.0, 'duration_min': 32};
-    } else if (kindTag == 'late' || kindTag == 'sleep') {
-      entryKind = EntryKinds.note;
-      payload = {'sleep_hours': kindTag == 'late' ? 5.5 : 7.5};
-    } else if (kindTag == 'weight') {
-      entryKind = EntryKinds.weight;
-      final m = RegExp(r'(\d+(?:\.\d+)?)').firstMatch(savedText);
-      final raw = m != null ? (double.tryParse(m.group(1)!) ?? 140.0) : 140.0;
-      final isKg = RegExp(r'kg|公斤', caseSensitive: false).hasMatch(savedText);
-      final jin = isKg ? raw * 2 : raw;
-      payload = {'jin': double.parse(jin.toStringAsFixed(2)), 'kg': double.parse((jin / 2).toStringAsFixed(2))};
-    } else if (kindTag == 'milktea') {
-      payload = {'kcal': 420, 'protein_g': 4.0, 'carbs_g': 62.0, 'fat_g': 14.0};
-      status = EntryStatuses.draft;
-    } else if (kindTag == 'fried') {
-      payload = {
-        'kcal': 310,
-        'protein_g': 22.0,
-        'carbs_g': 12.0,
-        'fat_g': 19.0,
-        'is_high_sodium': true,
-      };
-      status = EntryStatuses.draft;
-    } else if (kindTag == 'coffee') {
-      payload = {'kcal': 15, 'protein_g': 1.0, 'carbs_g': 2.0, 'fat_g': 0.0};
-    } else {
-      status = EntryStatuses.pendingAi;
-      payload = {'kcal': 0, 'protein_g': 0.0, 'carbs_g': 0.0, 'fat_g': 0.0};
+    if (!hasAi) {
+      await widget.db.insertEntry(
+        occurredDate: targetDate,
+        occurredAt: '$targetDate $hhmm:00',
+        kind: guessed.kind,
+        rawText: text,
+        mediaUrls: const [],
+        summary: guessed.summary,
+        payload: guessed.payload,
+        aiComment: '未配置 AI，已原样记下。',
+        status: EntryStatuses.confirmed,
+      );
+      await widget.onRefresh();
+      if (mounted) widget.onToast(persona.toastQuickNoAi());
+      return;
     }
 
-    await widget.db.insertEntry(
+    final placeholder = await widget.db.insertEntry(
       occurredDate: targetDate,
       occurredAt: '$targetDate $hhmm:00',
-      kind: entryKind,
-      rawText: savedText,
+      kind: guessed.kind,
+      rawText: text,
       mediaUrls: const [],
-      summary: savedText.length > 14 ? '${savedText.substring(0, 14)}…' : savedText,
-      payload: payload,
-      aiComment: reaction,
-      status: status,
+      summary: guessed.summary,
+      payload: guessed.payload,
+      aiComment: '',
+      status: EntryStatuses.pendingAi,
     );
     await widget.onRefresh();
-    if (mounted) widget.onToast(reaction);
+    final preview = text.length <= 12 ? text : '${text.substring(0, 12)}…';
+    final client = http.Client();
+    final token = ++_quickParseToken;
+    _quickClient?.close();
+    _quickClient = client;
+    if (mounted) {
+      setState(() => _quickParsingText = '正在整理「$preview」…');
+    }
+
+    try {
+      final snapshot = await widget.db.buildDynamicContextSnapshot(
+        localTodayIso(),
+        queryHint: text,
+      );
+      final parsed = await AiClient.parseTimelineLog(
+        config: aiConfig,
+        snapshot: snapshot,
+        defaultDate: targetDate,
+        rawText: text,
+        voiceToneInstruction: widget.voiceStyle.aiToneInstruction,
+        timeout: const Duration(seconds: 20),
+        client: client,
+        onProgress: (msg) {
+          if (mounted && token == _quickParseToken) {
+            setState(() => _quickParsingText = msg);
+          }
+        },
+      );
+      if (!mounted || token != _quickParseToken) return;
+      if (parsed.entries.isNotEmpty) {
+        await AiClient.applyPendingAiRetry(
+          db: widget.db,
+          pendingItem: placeholder,
+          items: parsed.entries,
+        );
+      } else {
+        final reply = parsed.reply.trim();
+        await widget.db.updateEntry(
+          placeholder.id,
+          occurredDate: targetDate,
+          occurredAt: placeholder.occurredAt,
+          kind: guessed.kind,
+          summary: guessed.summary,
+          payload: guessed.payload,
+          aiComment: reply.isNotEmpty ? reply : '已按原话记下。',
+          status: EntryStatuses.confirmed,
+          mediaUrls: const [],
+        );
+      }
+      await widget.onRefresh();
+      if (mounted) {
+        final reply = parsed.reply.trim();
+        widget.onToast(
+          reply.isNotEmpty
+              ? reply
+              : persona.captureReaction(
+                  VoicePersona.classifyTextKind(text),
+                  remainingKcal: remainingKcal,
+                ),
+        );
+      }
+    } catch (e) {
+      if (!mounted || token != _quickParseToken) return;
+      debugPrint('[LiteQuickCapture] parse failed: $e');
+      await widget.onRefresh();
+      if (mounted && token == _quickParseToken) {
+        widget.onToast(
+          _isQuickNetworkError(e)
+              ? persona.toastQuickUnreachable()
+              : persona.toastQuickPending(),
+        );
+      }
+    } finally {
+      if (identical(_quickClient, client)) _quickClient = null;
+      client.close();
+      if (mounted && token == _quickParseToken) {
+        setState(() => _quickParsingText = null);
+      }
+    }
+  }
+
+  bool _isQuickNetworkError(Object e) {
+    final raw = e.toString();
+    return e is TimeoutException ||
+        e is SocketException ||
+        e is HandshakeException ||
+        e is http.ClientException ||
+        raw.contains('SocketException') ||
+        raw.contains('TimeoutException') ||
+        raw.contains('HandshakeException') ||
+        raw.contains('CERTIFICATE_VERIFY_FAILED') ||
+        raw.contains('Connection timed out') ||
+        raw.contains('Connection refused') ||
+        raw.contains('Failed host lookup');
+  }
+
+  void _cancelQuickParsing() {
+    _quickParseToken++;
+    _quickClient?.close();
+    _quickClient = null;
+    if (mounted) {
+      setState(() => _quickParsingText = null);
+    }
+  }
+
+  Future<void> _retryPendingEntry(EntryItem entry) async {
+    if (_quickParsingText != null) {
+      widget.onToast('稍等，正在整理另一条');
+      return;
+    }
+    final persona = VoicePersona(widget.voiceStyle);
+    final aiConfig = await widget.db.getAiConfig();
+    if (aiConfig.resolveRoute(false).apiKey.trim().isEmpty) {
+      widget.onToast('请先去设置里配置 AI 服务');
+      return;
+    }
+    final preview =
+        entry.summary.trim().isEmpty ? '这条记录' : entry.summary.trim();
+    final client = http.Client();
+    final token = ++_quickParseToken;
+    _quickClient?.close();
+    _quickClient = client;
+    setState(() => _quickParsingText = '正在整理「$preview」…');
+
+    try {
+      final snapshot = await widget.db.buildDynamicContextSnapshot(
+        localTodayIso(),
+        queryHint: entry.rawText,
+      );
+      final dataUrls = await widget.media.loadAsDataUrls(entry.mediaUrls);
+      final parsed = await AiClient.parseTimelineLog(
+        config: aiConfig,
+        snapshot: snapshot,
+        defaultDate: entry.occurredDate,
+        rawText: entry.rawText,
+        imageDataUrls: dataUrls,
+        voiceToneInstruction: widget.voiceStyle.aiToneInstruction,
+        timeout: const Duration(seconds: 20),
+        client: client,
+        onProgress: (msg) {
+          if (mounted && token == _quickParseToken) {
+            setState(() => _quickParsingText = msg);
+          }
+        },
+      );
+      if (!mounted || token != _quickParseToken) return;
+      if (parsed.entries.isNotEmpty) {
+        await AiClient.applyPendingAiRetry(
+          db: widget.db,
+          pendingItem: entry,
+          items: parsed.entries,
+        );
+        await widget.onRefresh();
+        if (mounted) {
+          final reply = parsed.reply.trim();
+          widget.onToast(
+            reply.isNotEmpty ? reply : persona.toastConfirm(entry.summary),
+          );
+        }
+      } else {
+        await widget.onRefresh();
+        if (mounted) widget.onToast('没整理出有效内容，原话已保留');
+      }
+    } catch (e) {
+      if (!mounted || token != _quickParseToken) return;
+      debugPrint('[LiteQuickCapture] retry failed: $e');
+      await widget.onRefresh();
+      if (mounted && token == _quickParseToken) {
+        widget.onToast(
+          _isQuickNetworkError(e)
+              ? persona.toastQuickUnreachable()
+              : persona.toastQuickPending(),
+        );
+      }
+    } finally {
+      if (identical(_quickClient, client)) _quickClient = null;
+      client.close();
+      if (mounted && token == _quickParseToken) {
+        setState(() => _quickParsingText = null);
+      }
+    }
   }
 
   Future<void> _openFullComposer() async {
@@ -796,6 +991,52 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
             ),
 
             const SizedBox(height: 22),
+            if (_quickParsingText != null) ...[
+              Container(
+                margin: const EdgeInsets.only(bottom: 16),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: BoxDecoration(
+                  color: palette.surface,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: palette.amberAccent,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _quickParsingText!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: palette.sub,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _cancelQuickParsing,
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        '取消',
+                        style: TextStyle(fontSize: 12, color: palette.muted),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -995,9 +1236,24 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         ),
       );
     } else if (entry.status == EntryStatuses.pendingAi) {
-      right = Text(
-        '待整理',
-        style: TextStyle(fontSize: 12, color: palette.muted),
+      right = InkWell(
+        onTap: () => _retryPendingEntry(entry),
+        borderRadius: BorderRadius.circular(99),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: palette.amberSoftBg,
+            borderRadius: BorderRadius.circular(99),
+          ),
+          child: Text(
+            '整理',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: palette.amberAccent,
+            ),
+          ),
+        ),
       );
     } else if (entry.kind == EntryKinds.meal) {
       right = Text(
