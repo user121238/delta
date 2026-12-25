@@ -142,7 +142,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // Tap remaining kcal area -> shows budget/intake/burn tooltip
-    await tester.tap(find.text('今日剩余热量额度'));
+    await tester.tap(find.textContaining('今日剩余热量额度'));
     await tester.pumpAndSettle();
     expect(find.textContaining('有效预算 2,103 kcal'), findsOneWidget);
     expect(find.textContaining('摄入 1,032 kcal · 运动 405 kcal'), findsOneWidget);

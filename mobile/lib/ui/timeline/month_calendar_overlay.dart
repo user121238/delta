@@ -12,6 +12,7 @@ Future<void> showMonthCalendarSheet({
   required Map<String, DailyWeather> dailyWeather,
   required String initialSelectedDate,
   required String today,
+  UserProfile profile = const UserProfile(),
   required ValueChanged<DateTime> onChangeCalendarMonth,
   required ValueChanged<String> onSelectDate,
 }) {
@@ -31,6 +32,7 @@ Future<void> showMonthCalendarSheet({
       dailyWeather: dailyWeather,
       initialSelectedDate: initialSelectedDate,
       today: today,
+      profile: profile,
       onChangeCalendarMonth: onChangeCalendarMonth,
       onSelectDate: onSelectDate,
     ),
@@ -43,6 +45,7 @@ class _MonthCalendarSheetBody extends StatefulWidget {
   final Map<String, DailyWeather> dailyWeather;
   final String initialSelectedDate;
   final String today;
+  final UserProfile profile;
   final ValueChanged<DateTime> onChangeCalendarMonth;
   final ValueChanged<String> onSelectDate;
 
@@ -52,6 +55,7 @@ class _MonthCalendarSheetBody extends StatefulWidget {
     required this.dailyWeather,
     required this.initialSelectedDate,
     required this.today,
+    required this.profile,
     required this.onChangeCalendarMonth,
     required this.onSelectDate,
   });
@@ -127,6 +131,7 @@ class _MonthCalendarSheetBodyState extends State<_MonthCalendarSheetBody> {
     final todayParsed = DateTime.tryParse(widget.today) ?? DateTime.now();
     final activeDateKey = _selectedDate;
     final activeRollup = widget.rollups[activeDateKey] ?? const DayRollup();
+    final activeEnergy = activeRollup.resolveEnergy(widget.profile);
 
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -144,6 +149,7 @@ class _MonthCalendarSheetBodyState extends State<_MonthCalendarSheetBody> {
           selectedDate: _selectedDate,
           activeDateKey: activeDateKey,
           activeRollup: activeRollup,
+          activeEnergy: activeEnergy,
           today: widget.today,
           onChangeCalendarMonth: _changeMonth,
           onMonthPageChanged: (pageIdx) {
@@ -173,6 +179,7 @@ class MonthCalendarOverlay extends StatelessWidget {
   final String selectedDate;
   final String activeDateKey;
   final DayRollup activeRollup;
+  final DailyEnergySummary activeEnergy;
   final String today;
   final ValueChanged<DateTime> onChangeCalendarMonth;
   final ValueChanged<int> onMonthPageChanged;
@@ -191,6 +198,7 @@ class MonthCalendarOverlay extends StatelessWidget {
     required this.selectedDate,
     required this.activeDateKey,
     required this.activeRollup,
+    required this.activeEnergy,
     required this.today,
     required this.onChangeCalendarMonth,
     required this.onMonthPageChanged,
@@ -209,6 +217,18 @@ class MonthCalendarOverlay extends StatelessWidget {
         activeRollup.weightJin != null ||
         activeRollup.intakeKcal > 0 ||
         activeRollup.entryCount > 0;
+    final energyLine = !activeEnergy.hasConfirmedMeal
+        ? '尚未记录饮食 · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
+        : activeEnergy.hasUnknownMealEnergy
+            ? '已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} kcal · 热量待补充（不计算剩余） · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
+            : activeEnergy.remainingKcal == null
+                ? '已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} kcal · 预算待确认（不计算剩余） · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
+                : '已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} kcal · 有效预算 ${formatCommaInt(activeEnergy.effectiveBudgetKcal!)} kcal · '
+                    '${activeEnergy.remainingKcal! < 0 ? '超出 ${formatCommaInt(activeEnergy.remainingKcal!.abs())}' : '剩余 ${formatCommaInt(activeEnergy.remainingKcal!)}'} kcal · '
+                    '消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal';
+    final energyNote = activeEnergy.hasConfirmedMeal
+        ? '按已记内容估算${activeDateKey != today ? ' · 按当前设置回算' : ''}'
+        : (activeDateKey != today ? '按当前设置回算' : '');
 
     final atMinMonth = currentMonthIndex <= 0;
     return SafeArea(
@@ -403,13 +423,20 @@ class MonthCalendarOverlay extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '摄入 ${activeRollup.intakeKcal} kcal · 消耗 ${activeRollup.burnKcal} kcal',
+                                  energyLine,
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: kMuted,
                                     fontFeatures: kTabularFigures,
                                   ),
                                 ),
+                                if (energyNote.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    energyNote,
+                                    style: TextStyle(fontSize: 11, color: kMuted),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

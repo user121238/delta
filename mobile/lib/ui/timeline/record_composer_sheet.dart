@@ -9,6 +9,28 @@ import '../../services/ai_client.dart';
 import '../settings/food_catalog_page.dart';
 import '../widgets/shared_widgets.dart';
 
+/// Both quick-entry surfaces confirm a numeric weight before any write or AI call.
+/// The original text remains untouched; only the interpretation changes.
+Future<bool> confirmQuickWeight(BuildContext context, Map<String, dynamic> payload) async {
+  final jin = payload['jin'] as double;
+  final kg = jin / 2;
+  String label(double v) => v == v.truncateToDouble() ? v.toInt().toString() : v.toString();
+  final value = isWeightUnitKg
+      ? '${label(kg)} kg（${label(jin)} 斤）'
+      : '${label(jin)} 斤（${label(kg)} kg）';
+  return await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('确认体重'),
+      content: Text('将记录 $value'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('确认记录')),
+      ],
+    ),
+  ) ?? false;
+}
+
 Future<void> showRecordComposerSheet({
   required BuildContext context,
   required AppDb db,
@@ -389,18 +411,21 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
       return;
     }
 
+    final guessed = AiClient.guessSimpleEntry(raw, weightUnit: weightUnitLabel);
+    final isWeight = guessed.kind == EntryKinds.weight;
+    if (isWeight && !await confirmQuickWeight(context, guessed.payload)) return;
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
-      _statusText = _pickedImages.isNotEmpty ? '正在准备图片并调用 AI…' : '正在调用 AI 拆解…';
+      _statusText = isWeight ? '正在保存体重…' : _pickedImages.isNotEmpty ? '正在准备图片并调用 AI…' : '正在调用 AI 拆解…';
     });
 
     try {
       final aiConfig = await widget.db.getAiConfig();
       final route = aiConfig.resolveRoute(_pickedImages.isNotEmpty);
-      if (route.apiKey.isEmpty) {
+      if (isWeight || route.apiKey.isEmpty) {
         final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
-        final guessed = AiClient.guessSimpleEntry(raw);
         await widget.db.insertEntry(
           occurredDate: _composerDate,
           occurredAt: occurredAt,
@@ -409,12 +434,12 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           mediaUrls: mediaUrls,
           summary: guessed.summary,
           payload: guessed.payload,
-          aiComment: '未配置 AI，已直接记下。',
+          aiComment: isWeight ? '' : '未配置 AI，已直接记下。',
           status: EntryStatuses.confirmed,
         );
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
-        widget.onToast('未配置 AI，已直接保存');
+        widget.onToast(isWeight ? '体重已保存' : '未配置 AI，已直接保存');
         return;
       }
 
@@ -443,7 +468,6 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
         );
       } catch (_) {
         final mediaUrls = await widget.media.saveImageFiles(pickedSnapshot);
-        final guessed = AiClient.guessSimpleEntry(raw);
         await widget.db.insertEntry(
           occurredDate: _composerDate,
           occurredAt: occurredAt,

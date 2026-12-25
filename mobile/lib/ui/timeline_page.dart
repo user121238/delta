@@ -123,7 +123,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   }
 
   void _rebuildRollupCache() {
-    _rollups = computeDailyRollups(widget.entries);
+    _rollups = computeDailyRollups(widget.entries, profile: widget.profile);
     final today = localTodayIso();
     final wDates = _rollups.keys
         .where((d) => _rollups[d]!.weightJin != null)
@@ -219,6 +219,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       _pinnedEmptyDates.add(widget.selectedDate);
     }
     final entriesChanged = !identical(widget.entries, oldWidget.entries);
+    final profileChanged =
+        widget.profile.dailyCalorieBudget != oldWidget.profile.dailyCalorieBudget ||
+            widget.profile.exerciseBonusRatio != oldWidget.profile.exerciseBonusRatio;
     if (entriesChanged) {
       _pruneStaleCardKeys();
       if (widget.selectedDate != today) {
@@ -229,7 +232,9 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         }
       }
     }
-    if (entriesChanged || widget.selectedDate != oldWidget.selectedDate) {
+    if (entriesChanged ||
+        profileChanged ||
+        widget.selectedDate != oldWidget.selectedDate) {
       _rebuildRollupCache();
     }
     if (widget.highlightedEntryId != null &&
@@ -529,6 +534,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
       dailyWeather: widget.dailyWeather,
       initialSelectedDate: widget.selectedDate,
       today: localTodayIso(),
+      profile: widget.profile,
       onChangeCalendarMonth: widget.onChangeCalendarMonth,
       onSelectDate: widget.onSelectDate,
     );

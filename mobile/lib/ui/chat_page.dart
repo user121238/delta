@@ -184,6 +184,16 @@ class _ChatPageState extends State<ChatPage> {
     final todayTerm = getSolarTermForIsoDate(today);
     final foodCount = await widget.db.countCalibratedFoods();
     final injectedFoodCount = foodCount > 30 ? 30 : foodCount;
+    final energy = summary?.resolveEnergy(profile ?? const UserProfile());
+    final energyLine = energy == null || !energy.hasConfirmedMeal
+        ? '尚未记录饮食 · 不计算剩余'
+        : energy.hasUnknownMealEnergy
+            ? '已记小计 ${formatCommaInt(energy.intakeKcal)} · 热量待补充 · 不计算剩余'
+            : energy.remainingKcal == null
+                ? '已记小计 ${formatCommaInt(energy.intakeKcal)} · 预算待确认 · 不计算剩余'
+                : '已记 ${formatCommaInt(energy.intakeKcal)} / 有效预算 ${formatCommaInt(energy.effectiveBudgetKcal!)} / '
+                    '${energy.remainingKcal! < 0 ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())}' : '剩余 ${formatCommaInt(energy.remainingKcal!)}'} · '
+                    '消耗 ${formatCommaInt(energy.workoutKcal)} kcal';
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
@@ -234,9 +244,7 @@ class _ChatPageState extends State<ChatPage> {
               const SizedBox(height: 14),
               _ctxInfoRow(
                 '今日能量账本',
-                summary != null
-                    ? '摄入 ${summary.intakeKcal} / 消耗 ${summary.workoutKcal} / 剩余 ${summary.remainingKcal} kcal'
-                    : '暂无数据',
+                energyLine,
               ),
               _ctxInfoRow(
                 '动态预算与加成',
@@ -1166,7 +1174,7 @@ class _ChatPageState extends State<ChatPage> {
     final isDraft = item.status == EntryStatuses.draft;
 
     final metricNumber = item.kind == EntryKinds.meal
-        ? '${item.kcal}'
+        ? item.knownKcal?.toString()
         : item.kind == EntryKinds.workout
             ? '${item.activeKcal}'
             : item.kind == EntryKinds.weight && item.jin != null
@@ -1303,7 +1311,9 @@ class _ChatPageState extends State<ChatPage> {
                                       style: TextStyle(fontSize: 13, color: kSub),
                                     ),
                             ),
-                            if (metricNumber.isNotEmpty)
+                            if (metricNumber == null)
+                              Text('待补充', style: TextStyle(color: kMuted))
+                            else if (metricNumber.isNotEmpty)
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.baseline,
                                 textBaseline: TextBaseline.alphabetic,

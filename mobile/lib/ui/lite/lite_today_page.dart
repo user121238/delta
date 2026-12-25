@@ -150,7 +150,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   }
 
   Future<void> _openCalendar() async {
-    final rollups = computeDailyRollups(widget.entries);
+    final rollups = computeDailyRollups(widget.entries, profile: widget.profile);
     await showMonthCalendarSheet(
       context: context,
       initialMonth: widget.calendarMonth,
@@ -158,6 +158,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       dailyWeather: widget.dailyWeather,
       initialSelectedDate: widget.selectedDate,
       today: localTodayIso(),
+      profile: widget.profile,
       onChangeCalendarMonth: widget.onChangeCalendarMonth,
       onSelectDate: widget.onSelectDate,
     );
@@ -198,7 +199,10 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     }
   }
 
-  Future<void> _openBudgetSheet(DayRollup rollup, int bonus, int budget) async {
+  Future<void> _openBudgetSheet(
+    DayRollup rollup,
+    DailyEnergySummary energy,
+  ) async {
     final date = widget.selectedDate;
     final localTags = List<String>.from(widget.bodyTags[date] ?? const <String>[]);
     await showDeltaBottomSheet<void>(
@@ -227,17 +231,44 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                 style: TextStyle(fontSize: 12, color: palette.sub),
               ),
               const SizedBox(height: 14),
-              _kv(palette, '基础每日预算', '${formatCommaInt(widget.profile.dailyCalorieBudget)} kcal'),
+              _kv(
+                palette,
+                '基础每日预算',
+                energy.baseBudgetKcal == null
+                    ? '待确认'
+                    : '${formatCommaInt(energy.baseBudgetKcal!)} kcal',
+              ),
               _kv(
                 palette,
                 '运动加成 (${(widget.profile.exerciseBonusRatio * 100).round()}%)',
-                '+${formatCommaInt(bonus)} kcal',
+                energy.exerciseBonusKcal == null
+                    ? '待确认'
+                    : '+${formatCommaInt(energy.exerciseBonusKcal!)} kcal',
               ),
               _kv(
                 palette,
-                '有效预算 / 已摄入',
-                '${formatCommaInt(budget)} / ${formatCommaInt(rollup.intakeKcal)} kcal',
+                '有效预算 / 已记小计',
+                '${energy.effectiveBudgetKcal == null ? '待确认' : '${formatCommaInt(energy.effectiveBudgetKcal!)} kcal'} / '
+                    '${energy.hasConfirmedMeal ? '${formatCommaInt(energy.intakeKcal)} kcal' : '未记录'}',
               ),
+              _kv(
+                palette,
+                '剩余额度',
+                !energy.hasConfirmedMeal
+                    ? '未记录饮食'
+                    : energy.hasUnknownMealEnergy
+                        ? '热量待补充，不计算剩余'
+                        : energy.remainingKcal == null
+                            ? '预算待确认，不计算剩余'
+                            : energy.remainingKcal! < 0
+                                ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
+                                : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal',
+              ),
+              if (energy.hasConfirmedMeal)
+                Text(
+                  '按已记内容估算${date != localTodayIso() ? ' · 按当前设置回算' : ''}',
+                  style: TextStyle(fontSize: 11.5, color: palette.muted),
+                ),
               _kv(
                 palette,
                 '蛋白 / 碳水 / 脂肪',
@@ -279,6 +310,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
 
   Future<void> _openEntryDetailSheet(EntryItem entry) async {
     final persona = VoicePersona(widget.voiceStyle);
+    final knownKcal = entry.knownKcal;
     final remark = persona.entryRemark(
       entry,
       exerciseBonusRatio: widget.profile.exerciseBonusRatio,
@@ -331,7 +363,9 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
               _kv(
                 palette,
                 '估算热量',
-                '${formatCommaInt(entry.kcal)} kcal${entry.isHalved ? ' (÷2)' : ''}',
+                knownKcal == null
+                    ? '待补充${entry.isHalved ? ' (÷2)' : ''}'
+                    : '${formatCommaInt(knownKcal)} kcal${entry.isHalved ? ' (÷2)' : ''}',
               ),
               _kv(
                 palette,
@@ -357,26 +391,28 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        final name = entry.summary.trim().isNotEmpty
-                            ? entry.summary.trim()
-                            : '常用餐食';
-                        await widget.db.upsertCalibratedFood(
-                          CalibratedFood(
-                            id: '',
-                            name: name,
-                            portion: '1份',
-                            kcal: entry.kcal.toDouble(),
-                            protein: entry.proteinG,
-                            carbs: entry.carbsG,
-                            fat: entry.fatG,
-                            note: '轻量版记住',
-                            updatedAt: DateTime.now().toIso8601String(),
-                          ),
-                        );
-                        widget.onToast(persona.toastCalibrated(name));
-                      },
+                      onPressed: knownKcal == null
+                          ? null
+                          : () async {
+                              Navigator.pop(ctx);
+                              final name = entry.summary.trim().isNotEmpty
+                                  ? entry.summary.trim()
+                                  : '常用餐食';
+                              await widget.db.upsertCalibratedFood(
+                                CalibratedFood(
+                                  id: '',
+                                  name: name,
+                                  portion: '1份',
+                                  kcal: knownKcal.toDouble(),
+                                  protein: entry.proteinG,
+                                  carbs: entry.carbsG,
+                                  fat: entry.fatG,
+                                  note: '轻量版记住',
+                                  updatedAt: DateTime.now().toIso8601String(),
+                                ),
+                              );
+                              widget.onToast(persona.toastCalibrated(name));
+                            },
                       child: const Text('记住这道菜'),
                     ),
                   ),
@@ -463,7 +499,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     );
   }
 
-  Future<void> _openQuickCaptureSheet({required int remainingKcal}) async {
+  Future<void> _openQuickCaptureSheet({required int? remainingKcal}) async {
     final palette = DeltaPalette.of(context);
     var openFullComposerAfter = false;
     final savedText = await showModalBottomSheet<String>(
@@ -493,7 +529,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
 
   Future<void> _handleQuickCapture(
     String text, {
-    required int remainingKcal,
+    required int? remainingKcal,
   }) async {
     if (_quickParsingText != null) {
       widget.onToast('稍等，上一句还在整理');
@@ -506,11 +542,14 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     final targetDate = widget.selectedDate.compareTo(localTodayIso()) <= 0
         ? widget.selectedDate
         : localTodayIso();
-    final guessed = AiClient.guessSimpleEntry(text);
+    final guessed = AiClient.guessSimpleEntry(text, weightUnit: weightUnitLabel);
+    final isWeight = guessed.kind == EntryKinds.weight;
+    if (isWeight && !await confirmQuickWeight(context, guessed.payload)) return;
+    if (!mounted) return;
     final aiConfig = await widget.db.getAiConfig();
     final hasAi = aiConfig.resolveRoute(false).apiKey.trim().isNotEmpty;
 
-    if (!hasAi) {
+    if (isWeight || !hasAi) {
       await widget.db.insertEntry(
         occurredDate: targetDate,
         occurredAt: '$targetDate $hhmm:00',
@@ -519,11 +558,11 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         mediaUrls: const [],
         summary: guessed.summary,
         payload: guessed.payload,
-        aiComment: '未配置 AI，已原样记下。',
+        aiComment: isWeight ? '' : '未配置 AI，已原样记下。',
         status: EntryStatuses.confirmed,
       );
       await widget.onRefresh();
-      if (mounted) widget.onToast(persona.toastQuickNoAi());
+      if (mounted) widget.onToast(isWeight ? '体重已保存' : persona.toastQuickNoAi());
       return;
     }
 
@@ -550,7 +589,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
 
     try {
       final snapshot = await widget.db.buildDynamicContextSnapshot(
-        localTodayIso(),
+        targetDate,
         queryHint: text,
       );
       final parsed = await AiClient.parseTimelineLog(
@@ -597,6 +636,8 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
               : persona.captureReaction(
                   VoicePersona.classifyTextKind(text),
                   remainingKcal: remainingKcal,
+                  date: targetDate,
+                  draft: parsed.entries.isNotEmpty,
                 ),
         );
       }
@@ -665,7 +706,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
 
     try {
       final snapshot = await widget.db.buildDynamicContextSnapshot(
-        localTodayIso(),
+        entry.occurredDate,
         queryHint: entry.rawText,
       );
       final dataUrls = await widget.media.loadAsDataUrls(entry.mediaUrls);
@@ -695,7 +736,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         if (mounted) {
           final reply = parsed.reply.trim();
           widget.onToast(
-            reply.isNotEmpty ? reply : persona.toastConfirm(entry.summary),
+            reply.isNotEmpty ? reply : '${entry.occurredDate} · 草稿待确认，暂未计入。',
           );
         }
       } else {
@@ -773,8 +814,9 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     final today = localTodayIso();
     final isToday = date == today;
 
-    final rollups = computeDailyRollups(widget.entries);
+    final rollups = computeDailyRollups(widget.entries, profile: widget.profile);
     final rollup = rollups[date] ?? const DayRollup();
+    final energy = rollup.resolveEnergy(widget.profile);
     final dayEntries = widget.entries
         .where((e) => e.occurredDate == date)
         .toList()
@@ -789,11 +831,13 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     final sleepEntry = dayEntries
         .where((e) => e.kind == EntryKinds.note && e.sleepHours != null && e.sleepHours! > 0)
         .firstOrNull;
-    final bonus = (rollup.burnKcal * widget.profile.exerciseBonusRatio).round();
-    final effectiveBudget = widget.profile.dailyCalorieBudget + bonus;
-    final remaining = effectiveBudget - rollup.intakeKcal;
-    final ratio = (rollup.intakeKcal / (effectiveBudget > 0 ? effectiveBudget : 1900))
-        .clamp(0.0, 1.0);
+    final effectiveBudget = energy.effectiveBudgetKcal;
+    final remaining = energy.remainingKcal;
+    final ratio = energy.hasConfirmedMeal &&
+            effectiveBudget != null &&
+            effectiveBudget > 0
+        ? (energy.intakeKcal / effectiveBudget).clamp(0.0, 1.0)
+        : 0.0;
     final weather = widget.dailyWeather[date];
     final solarTerm = getSolarTermForIsoDate(date);
     final poem = (solarTerm == null && _cachedPoemDate == date && _cachedPoem != null)
@@ -803,15 +847,12 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     final parts = persona.heroHeadlineParts(
       isToday: isToday,
       dateShortLabel: _shortDate(date),
-      remainingKcal: remaining,
-      intakeKcal: rollup.intakeKcal,
+      energy: energy,
       workout: rollup.workoutEntry,
       weather: weather,
     );
     final subline = persona.heroSubline(
-      remainingKcal: remaining,
-      intakeKcal: rollup.intakeKcal,
-      burnKcal: rollup.burnKcal,
+      energy: energy,
       hasHighSodium: hasHighSodium,
       sleepHours: sleepEntry?.sleepHours,
       weightDeltaJin: rollup.weightDelta,
@@ -940,7 +981,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
             // Single 4px breath bar
             const SizedBox(height: 22),
             InkWell(
-              onTap: () => _openBudgetSheet(rollup, bonus, effectiveBudget),
+              onTap: () => _openBudgetSheet(rollup, energy),
               borderRadius: BorderRadius.circular(10),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
@@ -956,7 +997,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                         child: FractionallySizedBox(
                           widthFactor: ratio,
                           child: Container(
-                            color: remaining < 0
+                          color: remaining != null && remaining < 0
                                 ? palette.danger
                                 : palette.amberAccent,
                           ),
@@ -968,7 +1009,11 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          '已吃 ${formatCommaInt(rollup.intakeKcal)} kcal',
+                          energy.hasConfirmedMeal
+                              ? energy.hasUnknownMealEnergy
+                                  ? '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal'
+                                  : '已吃 ${formatCommaInt(energy.intakeKcal)} kcal'
+                              : '尚未记录饮食',
                           style: TextStyle(
                             fontSize: 12,
                             color: palette.muted,
@@ -976,7 +1021,14 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                           ),
                         ),
                         Text(
-                          '额度 ${formatCommaInt(effectiveBudget)} · 点开看明细',
+                          !energy.hasConfirmedMeal
+                              ? '不计算剩余额度'
+                              : energy.hasUnknownMealEnergy
+                                  ? '热量待补充 · 不计算剩余'
+                                  : remaining == null
+                                      ? '预算待确认 · 不计算剩余'
+                                      : '有效预算 ${formatCommaInt(effectiveBudget!)} · '
+                                          '${remaining < 0 ? '超出 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}',
                           style: TextStyle(
                             fontSize: 12,
                             color: palette.muted,
@@ -985,6 +1037,16 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                         ),
                       ],
                     ),
+                    if (energy.hasConfirmedMeal) ...[
+                      const SizedBox(height: 4),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '按已记内容估算${!isToday ? ' · 按当前设置回算' : ''}',
+                          style: TextStyle(fontSize: 11, color: palette.muted),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1256,12 +1318,13 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         ),
       );
     } else if (entry.kind == EntryKinds.meal) {
+      final knownKcal = entry.knownKcal;
       right = Text(
-        formatCommaInt(entry.kcal),
+        knownKcal == null ? '待补充' : formatCommaInt(knownKcal),
         style: TextStyle(
-          fontSize: 14,
+          fontSize: knownKcal == null ? 12.5 : 14,
           fontWeight: FontWeight.w600,
-          color: palette.ink,
+          color: knownKcal == null ? palette.muted : palette.ink,
           fontFeatures: kTabularFigures,
         ),
       );

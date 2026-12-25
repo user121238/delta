@@ -44,7 +44,7 @@ class _TrendsPageState extends State<TrendsPage> {
     if (_selectedCalorieDate == null && widget.trends.calorieDays.isNotEmpty) {
       _selectedCalorieDate = widget.trends.calorieDays
           .lastWhere(
-            (d) => d.intakeKcal > 0 || d.workoutKcal > 0,
+            (d) => d.hasConfirmedMeal || d.workoutKcal > 0,
             orElse: () => widget.trends.calorieDays.last,
           )
           .date;
@@ -80,6 +80,24 @@ class _TrendsPageState extends State<TrendsPage> {
         ? ''
         : ' (${weightDeltaDisplay == 0 ? '±0.0' : '${weightDeltaDisplay < 0 ? '↓' : '↑'}${weightDeltaDisplay.abs().toStringAsFixed(1)}'})';
     final bonusPct = (effectiveProfile.exerciseBonusRatio * 100).round();
+    final todayEnergy = today.resolveEnergy(effectiveProfile);
+    final todayIntakeValue = todayEnergy.hasConfirmedMeal
+        ? formatCommaInt(todayEnergy.intakeKcal)
+        : '未记录';
+    final todayRemainingValue = todayEnergy.hasConfirmedMeal &&
+            !todayEnergy.hasUnknownMealEnergy &&
+            todayEnergy.remainingKcal != null
+        ? (todayEnergy.remainingKcal! < 0
+            ? '超出 ${formatCommaInt(todayEnergy.remainingKcal!.abs())}'
+            : formatCommaInt(todayEnergy.remainingKcal!))
+        : '—';
+    final todayEnergyNote = !todayEnergy.hasConfirmedMeal
+        ? '尚未记录饮食，不计算剩余额度'
+        : todayEnergy.hasUnknownMealEnergy
+            ? '已记小计 ${formatCommaInt(todayEnergy.intakeKcal)} kcal · 热量待补充，不计算剩余额度'
+            : todayEnergy.remainingKcal == null
+                ? '已记小计 ${formatCommaInt(todayEnergy.intakeKcal)} kcal · 预算待确认，不计算剩余额度'
+                : '按已记内容估算 · 按当前设置回算';
     final todayShort = today.date.length >= 10 ? today.date.substring(5) : today.date;
 
     final activeDay = calorieDays.isEmpty
@@ -87,10 +105,23 @@ class _TrendsPageState extends State<TrendsPage> {
         : calorieDays.firstWhere(
             (d) => d.date == _selectedCalorieDate,
             orElse: () => calorieDays.lastWhere(
-              (d) => d.intakeKcal > 0 || d.workoutKcal > 0,
+              (d) => d.hasConfirmedMeal || d.workoutKcal > 0,
               orElse: () => calorieDays.last,
             ),
           );
+    final activeEnergy = activeDay?.resolveEnergy(effectiveProfile);
+    final activeDaySummary = activeDay == null || activeEnergy == null
+        ? null
+        : !activeEnergy.hasConfirmedMeal
+            ? '${activeDay.date.substring(5)} · 尚未记录饮食'
+                '${activeEnergy.workoutKcal > 0 ? ' · 运动 ${formatCommaInt(activeEnergy.workoutKcal)}' : ''}'
+            : activeEnergy.hasUnknownMealEnergy
+                ? '${activeDay.date.substring(5)} · 已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} · 热量待补充'
+                : activeEnergy.remainingKcal == null
+                    ? '${activeDay.date.substring(5)} · 已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} · 预算待确认'
+                    : '${activeDay.date.substring(5)} · 已记 ${formatCommaInt(activeEnergy.intakeKcal)} · '
+                        '有效预算 ${formatCommaInt(activeEnergy.effectiveBudgetKcal!)} · '
+                        '${activeEnergy.remainingKcal! < 0 ? '超出 ${formatCommaInt(activeEnergy.remainingKcal!.abs())}' : '剩余 ${formatCommaInt(activeEnergy.remainingKcal!)}'}';
 
     final latestWeightJin =
         weightPoints.isNotEmpty ? weightPoints.last.weightJin : today.weightJin;
@@ -172,7 +203,7 @@ class _TrendsPageState extends State<TrendsPage> {
                         padding: const EdgeInsets.only(right: 10),
                         child: _ledgerMetric(
                           label: '摄入',
-                          value: formatCommaInt(today.intakeKcal),
+                          value: todayIntakeValue,
                           color: kInk,
                         ),
                       ),
@@ -183,7 +214,7 @@ class _TrendsPageState extends State<TrendsPage> {
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: _ledgerMetric(
                           label: '运动消耗',
-                          value: formatCommaInt(today.workoutKcal),
+                          value: formatCommaInt(todayEnergy.workoutKcal),
                           color: kCobaltAccent,
                         ),
                       ),
@@ -194,8 +225,11 @@ class _TrendsPageState extends State<TrendsPage> {
                         padding: const EdgeInsets.only(left: 10),
                         child: _ledgerMetric(
                           label: '剩余额度',
-                          value: formatCommaInt(today.remainingKcal),
-                          color: today.remainingKcal < 0 ? kDanger : kEmeraldAccent,
+                          value: todayRemainingValue,
+                          color: todayEnergy.remainingKcal != null &&
+                                  todayEnergy.remainingKcal! < 0
+                              ? kDanger
+                              : kEmeraldAccent,
                         ),
                       ),
                     ),
@@ -204,14 +238,17 @@ class _TrendsPageState extends State<TrendsPage> {
               ),
               const SizedBox(height: 12),
               deltaTapTooltip(
-                message:
-                    '基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal'
-                    ' + 运动加成 ${(today.workoutKcal * effectiveProfile.exerciseBonusRatio).round()} kcal（折算 $bonusPct%）',
+                message: todayEnergy.effectiveBudgetKcal != null
+                    ? '基础预算 ${formatCommaInt(todayEnergy.baseBudgetKcal!)} kcal'
+                        ' + 运动加成 ${formatCommaInt(todayEnergy.exerciseBonusKcal ?? 0)} kcal（折算 $bonusPct%）'
+                    : '基础预算或运动折算比例待确认',
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      '今日预算 ${formatCommaInt(today.budgetKcal)} kcal',
+                      todayEnergy.effectiveBudgetKcal != null
+                          ? '今日预算 ${formatCommaInt(todayEnergy.effectiveBudgetKcal!)} kcal'
+                          : '今日预算待确认',
                       style: TextStyle(
                         fontSize: 12,
                         color: kMuted,
@@ -223,28 +260,55 @@ class _TrendsPageState extends State<TrendsPage> {
                   ],
                 ),
               ),
+              const SizedBox(height: 6),
+              Text(
+                todayEnergyNote,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  height: 1.4,
+                  color: todayEnergy.hasConfirmedMeal &&
+                          todayEnergy.remainingKcal != null &&
+                          todayEnergy.remainingKcal! < 0
+                      ? kDanger
+                      : kMuted,
+                ),
+              ),
               const SizedBox(height: 16),
 
-              _macroBar(
-                label: '蛋白质',
-                grams: today.proteinG,
-                goalGrams: effectiveProfile.effectiveProteinGoalG.toDouble(),
-                color: kInk,
-              ),
-              const SizedBox(height: 14),
-              _macroBar(
-                label: '碳水化合物',
-                grams: today.carbsG,
-                goalGrams: effectiveProfile.effectiveCarbsGoalG.toDouble(),
-                color: kAmberAccent.withValues(alpha: 0.85),
-              ),
-              const SizedBox(height: 14),
-              _macroBar(
-                label: '脂肪',
-                grams: today.fatG,
-                goalGrams: effectiveProfile.effectiveFatGoalG.toDouble(),
-                color: kSub.withValues(alpha: 0.65),
-              ),
+              if (!todayEnergy.hasConfirmedMeal)
+                Text(
+                  '尚未记录饮食，不计算营养进度',
+                  style: TextStyle(fontSize: 12.5, color: kMuted),
+                )
+              else ...[
+                _macroBar(
+                  label: '蛋白质',
+                  grams: today.proteinG,
+                  goalGrams: effectiveProfile.effectiveProteinGoalG.toDouble(),
+                  color: kInk,
+                ),
+                const SizedBox(height: 14),
+                _macroBar(
+                  label: '碳水化合物',
+                  grams: today.carbsG,
+                  goalGrams: effectiveProfile.effectiveCarbsGoalG.toDouble(),
+                  color: kAmberAccent.withValues(alpha: 0.85),
+                ),
+                const SizedBox(height: 14),
+                _macroBar(
+                  label: '脂肪',
+                  grams: today.fatG,
+                  goalGrams: effectiveProfile.effectiveFatGoalG.toDouble(),
+                  color: kSub.withValues(alpha: 0.65),
+                ),
+                if (todayEnergy.hasUnknownMealEnergy) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '部分记录的热量未知，营养数据可能不全',
+                    style: TextStyle(fontSize: 11.5, color: kMuted),
+                  ),
+                ],
+              ],
 
               if (today.hasHighSodium) ...[
                 const SizedBox(height: 14),
@@ -302,13 +366,13 @@ class _TrendsPageState extends State<TrendsPage> {
                             ),
                             const SizedBox(width: 5),
                             deltaTapTooltip(
-                              message: '7日均线用于平滑单日波动；拟合速率按当前时间窗内的体重线性回归估算。',
+                              message: '观察满 7 天且窗口内有至少 3 天记录才显示均重。周均变化比较近 7 天与此前 7 天，不预测达标日期。',
                               child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
                             ),
                           ],
                         ),
                         const SizedBox(height: 5),
-                        _buildChartLegend(),
+                        _buildChartLegend(weightPoints.any((p) => p.movingAvg7Jin != null)),
                       ],
                     ),
                   ),
@@ -390,6 +454,7 @@ class _TrendsPageState extends State<TrendsPage> {
                           ),
                           child: Text(
                             '${activeWeight.date.substring(5)} · 晨重 ${formatWeightNum(activeWeight.weightJin)}$weightDeltaStr'
+                            ' · ${activeWeight.sampleDays}/7 天'
                             '${activeWeight.movingAvg7Jin != null ? ' · 均线 ${formatWeightNum(activeWeight.movingAvg7Jin!, decimals: 2)}' : ''}',
                             style: TextStyle(
                               fontSize: 12,
@@ -512,7 +577,7 @@ class _TrendsPageState extends State<TrendsPage> {
                             const SizedBox(width: 5),
                             deltaTapTooltip(
                               message:
-                                  '深柱为摄入，蓝柱为运动。\n虚线为基础预算 ${formatCommaInt(widget.dailyBudgetKcal)} kcal，运动按 $bonusPct% 折算加成。',
+                                  '深柱为已记摄入，蓝柱为运动。\n虚线为当日有效预算：基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal + 当日运动按 $bonusPct% 折算（按当前设置回算）。',
                               child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
                             ),
                           ],
@@ -522,31 +587,15 @@ class _TrendsPageState extends State<TrendsPage> {
                       ],
                     ),
                   ),
-                  if (activeDay != null)
+                  if (activeDaySummary != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text.rich(
-                        TextSpan(
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: kSub,
-                            fontFeatures: kTabularFigures,
-                          ),
-                          children: [
-                            TextSpan(text: '${activeDay.date.substring(5)} · '),
-                            TextSpan(
-                              text: '${activeDay.intakeKcal}',
-                              style: TextStyle(fontWeight: FontWeight.w700, color: kInk),
-                            ),
-                            const TextSpan(text: ' / '),
-                            TextSpan(
-                              text: '${activeDay.workoutKcal}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.w700,
-                                color: kCobaltAccent,
-                              ),
-                            ),
-                          ],
+                      child: Text(
+                        activeDaySummary,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: kSub,
+                          fontFeatures: kTabularFigures,
                         ),
                       ),
                     ),
@@ -556,7 +605,7 @@ class _TrendsPageState extends State<TrendsPage> {
               _buildRhythmBarChart(
                 calorieDays,
                 activeDay?.date,
-                effectiveProfile.exerciseBonusRatio,
+                effectiveProfile,
               ),
             ],
           ),
@@ -613,14 +662,14 @@ class _TrendsPageState extends State<TrendsPage> {
               child: CustomPaint(painter: _HorizontalDashPainter(color: kMuted)),
             ),
             const SizedBox(width: 4),
-            Text('预算线', style: TextStyle(fontSize: 12, color: kMuted)),
+            Text('有效预算线', style: TextStyle(fontSize: 12, color: kMuted)),
           ],
         ),
       ],
     );
   }
 
-  Widget _buildChartLegend() {
+  Widget _buildChartLegend(bool showAverage) {
     return Wrap(
       spacing: 12,
       runSpacing: 4,
@@ -642,6 +691,7 @@ class _TrendsPageState extends State<TrendsPage> {
             Text('晨重', style: TextStyle(fontSize: 12, color: kMuted)),
           ],
         ),
+        if (showAverage)
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -732,40 +782,20 @@ class _TrendsPageState extends State<TrendsPage> {
 
   Widget _buildPaceStrip(WeeklySummary weekly) {
     final rate = weekly.weeklyRateJin!;
-    final arrow = rate <= 0 ? '↓' : '↑';
+    final arrow = rate == 0 ? '±' : rate < 0 ? '↓' : '↑';
     final rateColor = weightDeltaColor(rate);
-    final eta = weekly.estimatedGoalDate;
-    final etaShort = eta != null && eta.length >= 10 ? eta.substring(5) : eta;
-
-    return Row(
+    return Wrap(
+      spacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: rateColor.withValues(alpha: 0.10),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            '拟合速率 $arrow${jinToDisplayWeight(rate).abs().toStringAsFixed(2)} $weightUnitLabel/周',
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: rateColor,
-              fontFeatures: kTabularFigures,
-            ),
-          ),
+        Text(
+          '周均变化 $arrow${jinToDisplayWeight(rate).abs().toStringAsFixed(2)} $weightUnitLabel',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: rateColor),
         ),
-        if (etaShort != null) ...[
-          const SizedBox(width: 8),
-          Text(
-            '预计 $etaShort 达标',
-            style: TextStyle(
-              fontSize: 12,
-              color: kSub,
-              fontFeatures: kTabularFigures,
-            ),
-          ),
-        ],
+        Text(
+          '近 7 天（${weekly.currentWeightDays} 天）对比前 7 天（${weekly.previousWeightDays} 天）',
+          style: TextStyle(fontSize: 12, color: kSub),
+        ),
       ],
     );
   }
@@ -774,7 +804,7 @@ class _TrendsPageState extends State<TrendsPage> {
     final ma = weekly.maDeltaJin;
     final maText = ma == null
         ? '--'
-        : '${ma <= 0 ? '↓' : '↑'}${formatWeightDeltaNum(ma)} $weightUnitLabel';
+        : '${ma == 0 ? '±' : ma < 0 ? '↓' : '↑'}${formatWeightDeltaNum(ma)} $weightUnitLabel';
     final maColor = ma == null ? kMuted : weightDeltaColor(ma);
 
     return Container(
@@ -926,123 +956,142 @@ class _TrendsPageState extends State<TrendsPage> {
   Widget _buildRhythmBarChart(
     List<CalorieDay> days,
     String? selectedDate,
-    double exerciseBonusRatio,
+    UserProfile profile,
   ) {
     if (days.isEmpty) return const SizedBox.shrink();
-    var maxVal = max(2400, widget.dailyBudgetKcal + 300);
-    for (final d in days) {
-      maxVal = max(maxVal, max(d.intakeKcal, d.workoutKcal));
+    final energies = <String, DailyEnergySummary>{
+      for (final day in days) day.date: day.resolveEnergy(profile),
+    };
+    var maxVal = max(2400, profile.dailyCalorieBudget + 300).toDouble();
+    for (final energy in energies.values) {
+      maxVal = max(maxVal, energy.intakeKcal.toDouble());
+      maxVal = max(maxVal, energy.workoutKcal.toDouble());
+      if (energy.effectiveBudgetKcal != null) {
+        maxVal = max(maxVal, energy.effectiveBudgetKcal!.toDouble());
+      }
     }
 
     const chartH = 104.0;
-    final budgetRatio = (widget.dailyBudgetKcal / maxVal).clamp(0.0, 1.0);
-    final budgetTopOffset = chartH - (chartH * budgetRatio);
-
     return SizedBox(
       height: chartH + 22,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 0,
-            right: 0,
-            top: budgetTopOffset,
-            child: CustomPaint(
-              size: const Size(double.infinity, 1),
-              painter: _HorizontalDashPainter(color: kChartMuted),
-            ),
-          ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: List.generate(days.length, (i) {
-              final d = days[i];
-              final isSel = d.date == selectedDate;
-              final isEmptyDay = d.intakeKcal == 0 && d.workoutKcal == 0;
-              final inH = d.intakeKcal > 0
-                  ? max(6.0, (d.intakeKcal / maxVal) * chartH)
-                  : 0.0;
-              final burnH = d.workoutKcal > 0
-                  ? max(6.0, (d.workoutKcal / maxVal) * chartH)
-                  : 0.0;
-              final over =
-                  d.intakeKcal > d.budgetKcal + (d.workoutKcal * exerciseBonusRatio).round();
-              final showLabel = i == 0 || i == days.length ~/ 2 || i == days.length - 1;
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: List.generate(days.length, (i) {
+          final d = days[i];
+          final energy = energies[d.date]!;
+          final isSel = d.date == selectedDate;
+          final inH = energy.hasConfirmedMeal
+              ? (energy.intakeKcal > 0
+                  ? max(6.0, energy.intakeKcal / maxVal * chartH)
+                  : 3.0)
+              : 0.0;
+          final burnH = energy.workoutKcal > 0
+              ? max(6.0, energy.workoutKcal / maxVal * chartH)
+              : 0.0;
+          final budgetRatio = energy.effectiveBudgetKcal == null
+              ? null
+              : (energy.effectiveBudgetKcal! / maxVal).clamp(0.0, 1.0);
+          final showLabel =
+              i == 0 || i == days.length ~/ 2 || i == days.length - 1;
 
-              return Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _selectedCalorieDate = d.date),
-                  borderRadius: BorderRadius.circular(6),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Container(
-                        height: chartH,
-                        alignment: Alignment.bottomCenter,
-                        decoration: isSel
-                            ? BoxDecoration(
-                                color: kSurface,
-                                borderRadius: BorderRadius.circular(4),
-                              )
-                            : null,
-                        child: isEmptyDay
-                            ? Container(
-                                width: 11,
-                                height: 14,
-                                decoration: BoxDecoration(
-                                  color: kChartMuted.withValues(alpha: 0.55),
-                                  borderRadius: BorderRadius.circular(2.5),
-                                ),
-                              )
-                            : Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
-                                children: [
-                                  if (inH > 0)
-                                    Container(
-                                      width: 7.5,
-                                      height: inH.clamp(6.0, chartH),
-                                      decoration: BoxDecoration(
-                                        color: over ? kAmberAccent : kInk,
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                  if (inH > 0 && burnH > 0) const SizedBox(width: 1.5),
-                                  if (burnH > 0)
-                                    Container(
-                                      width: 4.5,
-                                      height: burnH.clamp(6.0, chartH),
-                                      decoration: BoxDecoration(
-                                        color: kCobaltAccent,
-                                        borderRadius: BorderRadius.circular(2),
-                                      ),
-                                    ),
-                                ],
+          return Expanded(
+            child: InkWell(
+              onTap: () => setState(() => _selectedCalorieDate = d.date),
+              borderRadius: BorderRadius.circular(6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Container(
+                    height: chartH,
+                    decoration: isSel
+                        ? BoxDecoration(
+                            color: kSurface,
+                            borderRadius: BorderRadius.circular(4),
+                          )
+                        : null,
+                    child: Stack(
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        if (budgetRatio != null)
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: chartH * budgetRatio,
+                            child: CustomPaint(
+                              size: const Size(double.infinity, 1),
+                              painter: _HorizontalDashPainter(
+                                color: kChartMuted,
                               ),
-                      ),
-                      const SizedBox(height: 5),
-                      SizedBox(
-                        height: 16,
-                        child: showLabel
-                            ? FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  d.date.substring(5),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: isSel ? kInk : kMuted,
-                                    fontWeight: isSel ? FontWeight.w600 : FontWeight.w400,
-                                    fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (energy.hasConfirmedMeal)
+                                Container(
+                                  key: ValueKey('full-intake-${d.date}'),
+                                  width: 7.5,
+                                  height: inH.clamp(3.0, chartH),
+                                  decoration: BoxDecoration(
+                                    color: energy.hasUnknownMealEnergy
+                                        ? Colors.transparent
+                                        : energy.isOverBudget
+                                            ? kAmberAccent
+                                            : kInk,
+                                    border: energy.hasUnknownMealEnergy
+                                        ? Border.all(
+                                            color: kAmberAccent,
+                                            width: 1.5,
+                                          )
+                                        : null,
+                                    borderRadius: BorderRadius.circular(2),
                                   ),
                                 ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
+                              if (energy.hasConfirmedMeal && burnH > 0)
+                                const SizedBox(width: 1.5),
+                              if (burnH > 0)
+                                Container(
+                                  key: ValueKey('full-workout-${d.date}'),
+                                  width: 4.5,
+                                  height: burnH.clamp(6.0, chartH),
+                                  decoration: BoxDecoration(
+                                    color: kCobaltAccent,
+                                    borderRadius: BorderRadius.circular(2),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              );
-            }),
-          ),
-        ],
+                  const SizedBox(height: 5),
+                  SizedBox(
+                    height: 16,
+                    child: showLabel
+                        ? FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              d.date.substring(5),
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: isSel ? kInk : kMuted,
+                                fontWeight:
+                                    isSel ? FontWeight.w600 : FontWeight.w400,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
       ),
     );
   }
@@ -1205,25 +1254,19 @@ class _WeightChartPainter extends CustomPainter {
       );
     }
 
-    final maOffsets = <Offset>[];
+    final averagePaint = Paint()
+      ..color = kInk
+      ..strokeWidth = 2.3
+      ..strokeCap = StrokeCap.round;
+    Offset? previousAverage;
     for (var i = 0; i < points.length; i++) {
       final ma = points[i].movingAvg7Jin;
-      if (ma != null) maOffsets.add(Offset(xOf(i), yOf(jinToDisplayWeight(ma))));
-    }
-    if (maOffsets.length >= 2) {
-      final maPath = Path()..moveTo(maOffsets[0].dx, maOffsets[0].dy);
-      for (var i = 1; i < maOffsets.length; i++) {
-        maPath.lineTo(maOffsets[i].dx, maOffsets[i].dy);
+      final point = ma == null ? null : Offset(xOf(i), yOf(jinToDisplayWeight(ma)));
+      if (point != null) {
+        if (previousAverage != null) canvas.drawLine(previousAverage, point, averagePaint);
+        canvas.drawCircle(point, 1.6, averagePaint);
       }
-      canvas.drawPath(
-        maPath,
-        Paint()
-          ..color = kInk
-          ..strokeWidth = 2.3
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round
-          ..style = PaintingStyle.stroke,
-      );
+      previousAverage = point;
     }
 
     for (var i = 0; i < points.length; i++) {

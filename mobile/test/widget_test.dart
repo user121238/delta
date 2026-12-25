@@ -90,7 +90,8 @@ void main() {
     expect(find.text('酸痛'), findsOneWidget);
     expect(find.text('7日均重差'), findsOneWidget);
     expect(find.textContaining('今日预算 2,102 kcal'), findsOneWidget);
-    expect(find.textContaining('拟合速率 ↓0.85 斤/周'), findsOneWidget);
+    expect(find.textContaining('周均变化 ↓0.85 斤'), findsOneWidget);
+    expect(find.textContaining('预计 01-20 达标'), findsNothing);
 
     await tester.tap(find.text('90天'));
     await tester.pumpAndSettle();

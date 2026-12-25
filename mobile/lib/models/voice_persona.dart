@@ -85,13 +85,39 @@ class VoicePersona {
   List<({String text, bool isAccent, bool isOver})> heroHeadlineParts({
     required bool isToday,
     required String dateShortLabel,
-    required int remainingKcal,
-    required int intakeKcal,
+    required DailyEnergySummary energy,
     required EntryItem? workout,
     required DailyWeather? weather,
   }) {
+    final intakeStr = formatCommaInt(energy.intakeKcal);
+    if (!energy.hasConfirmedMeal) {
+      final pending = energy.hasPendingMeal;
+      return [
+        (
+          text: isToday
+              ? (pending ? '今天的饮食记录还在待确认。' : '今天还没记录饮食。')
+              : '$dateShortLabel ${pending ? '的饮食记录还在待确认。' : '还没有饮食记录。'}',
+          isAccent: false,
+          isOver: false,
+        ),
+      ];
+    }
+    if (energy.hasUnknownMealEnergy) {
+      return [
+        (text: isToday ? '今天已记小计 ' : '$dateShortLabel 已记小计 ', isAccent: false, isOver: false),
+        (text: intakeStr, isAccent: true, isOver: false),
+        (text: ' kcal，另有热量待补充。', isAccent: false, isOver: false),
+      ];
+    }
+    if (energy.remainingKcal == null) {
+      return [
+        (text: isToday ? '今天已记小计 ' : '$dateShortLabel 已记小计 ', isAccent: false, isOver: false),
+        (text: intakeStr, isAccent: true, isOver: false),
+        (text: ' kcal，预算待确认。', isAccent: false, isOver: false),
+      ];
+    }
+    final remainingKcal = energy.remainingKcal!;
     final absRem = formatCommaInt(remainingKcal.abs());
-    final intakeStr = formatCommaInt(intakeKcal);
     final temp = weather?.tempCurrent?.round() ?? weather?.tempMax?.round();
     final isCold = temp != null && temp <= 10;
     final workoutDist =
@@ -102,22 +128,22 @@ class VoicePersona {
     if (!isToday) {
       return switch (style) {
         VoiceStyle.buddy => [
-            (text: '翻回 $dateShortLabel，那天一共吃了 ', isAccent: false, isOver: false),
+            (text: '翻回 $dateShortLabel，那天已记小计 ', isAccent: false, isOver: false),
             (text: intakeStr, isAccent: true, isOver: false),
             (text: ' kcal。', isAccent: false, isOver: false),
           ],
         VoiceStyle.warm => [
-            (text: '$dateShortLabel 那天，一共吃了 ', isAccent: false, isOver: false),
+            (text: '$dateShortLabel 那天，已记小计 ', isAccent: false, isOver: false),
             (text: intakeStr, isAccent: true, isOver: false),
             (text: ' kcal。', isAccent: false, isOver: false),
           ],
         VoiceStyle.coach => [
-            (text: '$dateShortLabel 复盘：摄入 ', isAccent: false, isOver: false),
+            (text: '$dateShortLabel 复盘：已记小计 ', isAccent: false, isOver: false),
             (text: intakeStr, isAccent: true, isOver: false),
             (text: ' kcal。', isAccent: false, isOver: false),
           ],
         VoiceStyle.plain => [
-            (text: '$dateShortLabel 共摄入 ', isAccent: false, isOver: false),
+            (text: '$dateShortLabel 已记小计 ', isAccent: false, isOver: false),
             (text: intakeStr, isAccent: true, isOver: false),
             (text: ' kcal。', isAccent: false, isOver: false),
           ],
@@ -212,39 +238,63 @@ class VoicePersona {
   }
 
   String heroSubline({
-    required int remainingKcal,
-    required int intakeKcal,
-    required int burnKcal,
+    required DailyEnergySummary energy,
     required bool hasHighSodium,
     required double? sleepHours,
     required double? weightDeltaJin,
   }) {
+    if (!energy.hasConfirmedMeal) {
+      if (energy.hasPendingMeal) {
+        return switch (style) {
+          VoiceStyle.buddy => '待确认的饮食还没入账，先不替你评价今天。',
+          VoiceStyle.warm => '饮食还在待确认，没入账的部分先不下结论。',
+          VoiceStyle.coach => '尚无已确认饮食，暂不评价摄入或剩余。',
+          VoiceStyle.plain => '饮食记录待确认，不计算剩余额度。',
+        };
+      }
+      return switch (style) {
+        VoiceStyle.buddy => '还没记下饮食，先不替你评价今天。',
+        VoiceStyle.warm => '今天还没有饮食记录，没记下的部分不急着下结论。',
+        VoiceStyle.coach => '尚无已确认饮食，暂不评价摄入或剩余。',
+        VoiceStyle.plain => '尚未记录饮食，不计算剩余额度。',
+      };
+    }
+    if (energy.hasUnknownMealEnergy) {
+      return switch (style) {
+        VoiceStyle.buddy => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，另有热量待补充；先不报确定余额。',
+        VoiceStyle.warm => '目前只能按已记内容估算，${formatCommaInt(energy.intakeKcal)} kcal 之外还有热量待补充。',
+        VoiceStyle.coach => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，热量信息不完整，不计算确定剩余。',
+        VoiceStyle.plain => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，热量待补充，不计算确定剩余额度。',
+      };
+    }
+    if (energy.remainingKcal == null) {
+      return switch (style) {
+        VoiceStyle.buddy => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，预算还没确认，先不算余额。',
+        VoiceStyle.warm => '预算待确认，目前只保留已记小计 ${formatCommaInt(energy.intakeKcal)} kcal。',
+        VoiceStyle.coach => '预算待确认，不计算剩余额度。',
+        VoiceStyle.plain => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，预算待确认，不计算剩余额度。',
+      };
+    }
+    final remainingKcal = energy.remainingKcal!;
+    final balance = remainingKcal < 0
+        ? '超出 ${formatCommaInt(remainingKcal.abs())} kcal'
+        : '剩余 ${formatCommaInt(remainingKcal)} kcal';
     final shortSleep = sleepHours != null && sleepHours > 0 && sleepHours < 7.0;
+    if (hasHighSodium || shortSleep) {
+      final note = hasHighSodium && shortSleep
+          ? '已记内容里有高钠和偏短睡眠，明早体重可能受水分影响；'
+          : hasHighSodium
+              ? '已记内容里有高钠记录，明早体重可能受水分影响；'
+              : '已记睡眠偏短；';
+      return '$note按已记内容估算当前$balance，不代表全天结论。';
+    }
     return switch (style) {
-      VoiceStyle.buddy => hasHighSodium && shortSleep
-          ? '昨夜才睡 ${sleepHours.toStringAsFixed(1)}h、中午又吃咸了——明早秤要是浮半斤，别自己吓自己，那是盐在留水，今晚早点躺比再跑两公里管用。'
-          : hasHighSodium
-              ? '今天吃得稍微有点咸吧？明早秤要是浮半斤，真不是一夜长肉，睡前喝杯温水就行。'
-              : remainingKcal < 0
-                  ? '偶尔放纵一顿天塌不下来，别破罐破摔，明天照平常胃口吃就行。'
-                  : (weightDeltaJin != null && weightDeltaJin <= -0.2)
-                      ? '早上还比前一次轻了 ${formatWeightDeltaNum(weightDeltaJin)} $weightUnitLabel，晚上别乱点重油夜宵，这波稳住。'
-                      : '今天节奏没毛病，按自己舒服的胃口好好吃下一顿。',
-      VoiceStyle.warm => hasHighSodium && shortSleep
-          ? '昨夜睡得稍短（${sleepHours.toStringAsFixed(1)}h），口味也重了些。明早体重如果轻微浮动，只是身体累了和存水，早点休息就好。'
-          : hasHighSodium
-              ? '今天稍微偏咸，明早秤上也许会多一点水分。那不是退步，晚上多喝几口温水，后天就落回去了。'
-              : remainingKcal < 0
-                  ? '照顾好心情和照顾好身体一样重要，明天照平常的节奏慢慢来就行。'
-                  : '按平常舒服的胃口吃饭就好，不用太紧绷。',
-      VoiceStyle.coach => hasHighSodium
-          ? '今天钠偏高，明早秤大概率跟你开个玩笑。别理它，今晚补够 500ml 水，看后天。'
-          : shortSleep
-              ? '睡了 ${sleepHours.toStringAsFixed(1)}h 偏短，皮质醇容易高。今天别硬冲强度，先把觉补上。'
-              : '蛋白和缺口都在轨道上，稳住这个出勤率。',
-      VoiceStyle.plain => hasHighSodium
-          ? '当日存在高钠记录，次日体重可能因水分滞留出现短期波动。'
-          : '已确认摄入 ${formatCommaInt(intakeKcal)} kcal，运动消耗 ${formatCommaInt(burnKcal)} kcal。',
+      VoiceStyle.buddy =>
+        '按已记内容估算，当前$balance；这只是已记小计，不代表全天结论。',
+      VoiceStyle.warm => '按已记内容估算，当前$balance；没记全的部分先不下结论。',
+      VoiceStyle.coach => '按已记内容估算，当前$balance；仅统计已确认记录，不评价全天。',
+      VoiceStyle.plain =>
+        '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，运动消耗 ${formatCommaInt(energy.workoutKcal)} kcal；$balance（按已记内容估算）。',
     };
   }
 
@@ -320,14 +370,10 @@ class VoicePersona {
       };
     }
     if (entry.kind == EntryKinds.workout) {
-      final bonus = (entry.activeKcal * exerciseBonusRatio).round();
       return switch (style) {
-        VoiceStyle.buddy => bonus > 0
-            ? '没放自己鸽子！这趟给你多挣了 $bonus kcal 晚饭空间。'
-            : '没放自己鸽子，动起来就赚到了！',
+        VoiceStyle.buddy => '没放自己鸽子，动起来就赚到了；当天运动会合计后再折算额度。',
         VoiceStyle.warm => '动完这一场，整个人应该轻快了不少。',
-        VoiceStyle.coach =>
-          bonus > 0 ? '有效消耗到位，+$bonus kcal 额度。' : '出勤达标，记得拉伸。',
+        VoiceStyle.coach => '运动已记录，日末按当天合计折算额度，记得拉伸。',
         VoiceStyle.plain => '',
       };
     }
@@ -369,41 +415,27 @@ class VoicePersona {
     };
   }
 
-  String captureReaction(String kind, {required int remainingKcal}) {
-    final rem = formatCommaInt(remainingKcal < 0 ? 0 : remainingKcal);
-    return switch (style) {
-      VoiceStyle.buddy => switch (kind) {
-          'milktea' => '全糖奶茶？！行吧，今天肯定挺耗神的，喝完开心就行——晚饭咱清淡点找补。',
-          'fried' => '炸鸡腿记上了，我假装没看见油锅。香是真的香，明天顺路多走两站地扯平。',
-          'late' => '又熬到 1 点？黑眼圈都快掉地上了，明天中午记得眯一会儿。',
-          'run' => '真去动了？可以啊，没找借口躺平，今晚额度给你悄悄加了点戏。',
-          'coffee' => '续命水 +1，15 kcal 约等于喝了个寂寞，提提神就好。',
-          'sleep' => '睡饱了比什么补剂都管用，今天代谢应该很愿意给你面子。',
-          'weight' => '晨重记下来了，涨跌看周线，别跟单日数字较劲。',
-          _ => '记好了，今天还留着约 $rem kcal，踏实忙你的去吧。',
-        },
-      VoiceStyle.warm => switch (kind) {
-          'milktea' => '突然想喝一杯甜的，大概今天耗神太多了。慢慢喝完它，不用愧疚。',
-          'fried' => '想吃的时候就痛快吃吧，偶尔的满足感能让你走得更远。',
-          'late' => '熬夜辛苦啦，今天如果犯困就抽空闭眼眯 15 分钟。',
-          'run' => '真好，动起来之后心情是不是也敞亮了一些？记得做做拉伸。',
-          'coffee' => '来杯咖啡醒醒神，上午也要记得穿插喝点温水。',
-          'sleep' => '睡够了真舒服，身体今天一定很感谢你。',
-          'weight' => '记下来啦，放轻松，咱们只看长期趋势。',
-          _ => '已经悄悄记好啦，安心忙你的事吧。',
-        },
-      VoiceStyle.coach => switch (kind) {
-          'milktea' => '全糖入账。糖分拉满了——晚饭主食减半，明天照常训练，问题不大。',
-          'fried' => '炸物记上了。明天多走 3000 步抵掉一半。',
-          'late' => '熬夜拉高皮质醇。今晚别扯借口，早睡。',
-          'run' => '运动入账，执行力在线。跑完记得拉伸。',
-          'coffee' => '无糖黑咖，准了。',
-          'sleep' => '睡够 7 小时以上，恢复分拉满。',
-          'weight' => '晨重入库，看 7 日均线趋势。',
-          _ => '入账完毕，继续按节奏走。',
-        },
+  String captureReaction(String kind, {
+    required int? remainingKcal,
+    String? date,
+    bool draft = false,
+  }) {
+    final prefix = date == null ? '' : '$date · ';
+    final subject = switch (kind) {
+      'coffee' => '咖啡',
+      'run' => '运动',
+      'weight' => '体重',
+      _ => '记录',
+    };
+    final status = draft ? '$subject 草稿待确认，暂未计入。' : switch (style) {
+      VoiceStyle.buddy => '记好啦。',
+      VoiceStyle.warm => '已经悄悄记下啦。',
+      VoiceStyle.coach => '已记录。',
       VoiceStyle.plain => '已保存至本地时间线。',
     };
+    if (remainingKcal == null) return '$prefix$status不急着算剩余。';
+    final direction = remainingKcal < 0 ? '超出' : '剩余';
+    return '$prefix$status按已确认记录估算，$direction ${formatCommaInt(remainingKcal.abs())} kcal。';
   }
 
   List<({String text, bool isBold})> trendHeadlineParts({
@@ -411,7 +443,7 @@ class VoicePersona {
   }) {
     if (lossJin == null) {
       return switch (style) {
-        VoiceStyle.buddy => [(text: '再称两天，我就能给你画出走势啦。', isBold: false)],
+        VoiceStyle.buddy => [(text: '再多记几次，先看实测体重。', isBold: false)],
         VoiceStyle.warm => [(text: '慢慢记着，柔线会替你留住变化。', isBold: false)],
         VoiceStyle.coach => [(text: '样本不足，继续记录晨重。', isBold: false)],
         VoiceStyle.plain => [(text: '暂无足够体重趋势数据', isBold: false)],
@@ -470,41 +502,47 @@ class VoicePersona {
     return [(text: '近期体重很稳，几乎持平。', isBold: false)];
   }
 
-  String trendSubline(String? etaLabel) {
-    return switch (style) {
-      VoiceStyle.buddy =>
-        '别盯着每天早上那零点几的起伏一惊一乍了——均线稳着呢。${etaLabel != null ? '照这劲头，大概 $etaLabel 就能碰着目标。' : '按这个节奏慢慢走就对。'}',
-      VoiceStyle.warm =>
-        '每天早上的数字只是潮汐，这条柔线才是真正的方向。${etaLabel != null ? '不慌不忙地走，$etaLabel 左右就能抵达目标。' : '慢慢来，身体最喜欢稳妥的节奏。'}',
-      VoiceStyle.coach =>
-        '日波动是噪音，7 日均线才是真趋势。${etaLabel != null ? '保持执行度，预计 $etaLabel 触达目标线。' : '稳住当前热量缺口即可。'}',
-      VoiceStyle.plain =>
-        '7 日移动平均线平滑短期水分波动。${etaLabel != null ? '按当前斜率预计 $etaLabel 达标。' : ''}',
-    };
-  }
+  String trendSubline() => switch (style) {
+    VoiceStyle.buddy => '看两周均重的差，别跟单日的数字较劲。',
+    VoiceStyle.warm => '把近 7 天和此前 7 天的均重放在一起看。',
+    VoiceStyle.coach => '比较最近两个 7 日窗口的均重，不按短期波动推算达标日。',
+    VoiceStyle.plain => '周均变化 = 近 7 日均重 − 前 7 日均重。',
+  };
 
   String weeklyLetter({
     required double workoutKm7,
     required int workoutCount7,
     required int highSodiumDays7,
+    int dietRecordedDays7 = 0,
+    bool hasUnknownMealEnergy7 = false,
+    int overBudgetDays7 = 0,
   }) {
     final kmStr = workoutKm7 > 0 ? '${workoutKm7.toStringAsFixed(1)} km' : '';
     final movePart = workoutCount7 > 0
-        ? (kmStr.isNotEmpty ? '动了 $workoutCount7 次（累计 $kmStr）' : '动了 $workoutCount7 次')
-        : '运动不多，但也在坚持记录';
-    final saltPart = highSodiumDays7 > 0
-        ? '就是有 $highSodiumDays7 天吃得偏咸'
-        : '口味控制得挺清爽';
+        ? (kmStr.isNotEmpty
+            ? '运动记录 $workoutCount7 次（累计 $kmStr）'
+            : '运动记录 $workoutCount7 次')
+        : '没有运动记录';
+    final dietPart = dietRecordedDays7 == 0
+        ? '没有饮食记录，不评价摄入或达标'
+        : hasUnknownMealEnergy7
+            ? '饮食记录 $dietRecordedDays7 天，其中含热量待补充记录，只保留已知小计'
+            : overBudgetDays7 > 0
+                ? '饮食记录 $dietRecordedDays7 天，其中 $overBudgetDays7 天按已记小计超出有效预算，不评价全天'
+                : '饮食记录 $dietRecordedDays7 天，按已记内容估算，不评价全天';
+    final saltPart = dietRecordedDays7 > 0 && highSodiumDays7 > 0
+        ? '已记饮食里有 $highSodiumDays7 天高钠记录'
+        : '';
 
     return switch (style) {
-      VoiceStyle.buddy =>
-        '说句实在话，这周你没偷懒：$movePart，$saltPart。${highSodiumDays7 > 0 ? '下周点外卖顺手备注一句少盐，咱俩都省心。' : '继续这么稳下去，目标真不远了。'}',
-      VoiceStyle.warm =>
-        '这周$movePart，$saltPart。${highSodiumDays7 > 0 ? '天冷想吃热乎重口很正常，下次顺手加一份清淡青菜汤，身体会自己舒坦下来。' : '不需要刻意紧绷，这样舒服的节奏最能走远。'}',
-      VoiceStyle.coach =>
-        '本周小结：1. $movePart；2. $saltPart；${highSodiumDays7 > 0 ? '3. 下周高钠压到 1 天以内。' : '3. 保持当前出勤和缺口。'}整体算你过了。',
-      VoiceStyle.plain =>
-        '近 7 日$movePart，高钠天数 $highSodiumDays7 天。建议保持记录连续性与蛋白质摄入。',
+      VoiceStyle.buddy => '这周先看记录覆盖：$movePart；$dietPart。'
+          '${saltPart.isNotEmpty ? '$saltPart。' : ''}没记全的部分不拿来下结论。',
+      VoiceStyle.warm => '这周$movePart；$dietPart。'
+          '${saltPart.isNotEmpty ? '$saltPart。' : ''}只陈述已经记下的内容。',
+      VoiceStyle.coach => '本周小结：$movePart；$dietPart。'
+          '${saltPart.isNotEmpty ? '$saltPart。' : ''}仅统计覆盖和已记小计。',
+      VoiceStyle.plain => '近 7 日$movePart；$dietPart。'
+          '${saltPart.isNotEmpty ? '$saltPart。' : ''}',
     };
   }
 

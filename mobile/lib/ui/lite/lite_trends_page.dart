@@ -52,9 +52,8 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
     final palette = DeltaPalette.of(context);
     final persona = VoicePersona(widget.voiceStyle);
     final pts = widget.trends.weightPoints;
-    final lossJin = pts.length >= 2
-        ? double.parse((pts.last.weightJin - pts.first.weightJin).toStringAsFixed(1))
-        : null;
+    final weekly = widget.trends.weeklySummary;
+    final lossJin = weekly.weeklyRateJin;
 
     // 7-day summary for the weekly letter
     final today = DateTime.tryParse(widget.trends.today.date) ?? DateTime.now();
@@ -71,11 +70,30 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
         .toSet()
         .length;
 
-    // Calm 7-day breath rhythm
+    // 7-day record coverage; blank days never enter the denominator.
     final last7Days = widget.trends.calorieDays.length > 7
         ? widget.trends.calorieDays.sublist(widget.trends.calorieDays.length - 7)
         : widget.trends.calorieDays;
-    final calmCount = last7Days.where((d) => d.intakeKcal <= d.budgetKcal).length;
+    final dayEnergies = <String, DailyEnergySummary>{
+      for (final day in last7Days) day.date: day.resolveEnergy(widget.profile),
+    };
+    final dietDays = dayEnergies.values.where((d) => d.hasConfirmedMeal).length;
+    final hasUnknownMealEnergy7 =
+        dayEnergies.values.any((d) => d.hasUnknownMealEnergy);
+    final overBudgetDays7 =
+        dayEnergies.values.where((d) => d.isOverBudget).length;
+    var chartMax = 1;
+    for (final energy in dayEnergies.values) {
+      chartMax = max(chartMax, energy.intakeKcal);
+      chartMax = max(chartMax, energy.workoutKcal);
+      if (energy.effectiveBudgetKcal != null) {
+        chartMax = max(chartMax, energy.effectiveBudgetKcal!);
+      }
+    }
+    final latestEnergy = last7Days.isEmpty
+        ? null
+        : dayEnergies[last7Days.last.date]!;
+    final latestSummary = _latestEnergySummary(latestEnergy);
 
     final activeIdx = pts.isEmpty
         ? null
@@ -151,7 +169,9 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
         ),
         const SizedBox(height: 10),
         Text(
-          persona.trendSubline(null),
+          lossJin == null
+              ? '近 7 天称重 ${weekly.currentWeightDays} 天 · 前 7 天 ${weekly.previousWeightDays} 天。观察满 14 天且两周各有至少 3 天记录后，再比较均重。'
+              : persona.trendSubline(),
           style: TextStyle(fontSize: 13.5, height: 1.6, color: palette.sub),
         ),
         const SizedBox(height: 18),
@@ -180,11 +200,13 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
           if (activePoint != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 4,
                 children: [
                   Text(
-                    '${_shortMd(activePoint.date)} · 均线 ${formatWeight(activePoint.movingAvg7Jin ?? activePoint.weightJin)}',
+                    '${_shortMd(activePoint.date)} · ${activePoint.sampleDays}/7 天'
+                    '${activePoint.movingAvg7Jin == null ? '' : ' · 均线 ${formatWeight(activePoint.movingAvg7Jin!)}'}',
                     style: TextStyle(
                       fontSize: 12.5,
                       color: palette.sub,
@@ -213,7 +235,9 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
               borderRadius: BorderRadius.circular(18),
             ),
             child: Text(
-              '记录满两天晨重后，这里会出现温柔的均线',
+              pts.length == 1
+                  ? '已记晨重 ${formatWeight(pts.single.weightJin)} · 1/7 天'
+                  : '还没有体重记录',
               style: TextStyle(fontSize: 13, color: palette.muted),
             ),
           ),
@@ -232,7 +256,7 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
             ),
             if (last7Days.isNotEmpty)
               Text(
-                '${last7Days.length} 天里 $calmCount 天很从容',
+                dietDays == 0 ? '尚无饮食记录' : '有饮食记录 $dietDays 天 · 已记小计',
                 style: TextStyle(fontSize: 12, color: palette.muted),
               ),
           ],
@@ -245,31 +269,92 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
             children: [
               for (final day in last7Days)
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      Container(
-                        width: 16,
-                        height: (day.intakeKcal / max(1, day.budgetKcal))
-                            .clamp(0.18, 1.0) *
-                            46,
-                        decoration: BoxDecoration(
-                          color: day.intakeKcal > day.budgetKcal
-                              ? palette.amberAccent.withValues(alpha: 0.78)
-                              : palette.cobaltAccent.withValues(alpha: 0.72),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _shortDayChar(day.date),
-                        style: TextStyle(fontSize: 11, color: palette.muted),
-                      ),
-                    ],
+                  child: Builder(
+                    builder: (context) {
+                      final energy = dayEnergies[day.date]!;
+                      final intakeHeight = energy.hasConfirmedMeal
+                          ? max(3.0, energy.intakeKcal / chartMax * 46)
+                              .clamp(3.0, 46.0)
+                          : 0.0;
+                      final workoutHeight = energy.workoutKcal > 0
+                          ? max(3.0, energy.workoutKcal / chartMax * 46)
+                              .clamp(3.0, 46.0)
+                          : 0.0;
+                      return Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          SizedBox(
+                            height: 46,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                if (energy.hasConfirmedMeal)
+                                  Container(
+                                    key: ValueKey('lite-intake-${day.date}'),
+                                    width: 12,
+                                    height: intakeHeight,
+                                    decoration: BoxDecoration(
+                                      color: energy.hasUnknownMealEnergy
+                                          ? Colors.transparent
+                                          : energy.isOverBudget
+                                              ? palette.amberAccent
+                                                  .withValues(alpha: 0.78)
+                                              : palette.cobaltAccent
+                                                  .withValues(alpha: 0.72),
+                                      border: energy.hasUnknownMealEnergy
+                                          ? Border.all(
+                                              color: palette.amberAccent,
+                                              width: 1.5,
+                                            )
+                                          : null,
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                                if (energy.hasConfirmedMeal &&
+                                    workoutHeight > 0)
+                                  const SizedBox(width: 3),
+                                if (workoutHeight > 0)
+                                  Container(
+                                    key: ValueKey('lite-workout-${day.date}'),
+                                    width: 6,
+                                    height: workoutHeight,
+                                    decoration: BoxDecoration(
+                                      color: palette.emeraldAccent
+                                          .withValues(alpha: 0.76),
+                                      borderRadius: BorderRadius.circular(99),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _shortDayChar(day.date),
+                            style: TextStyle(fontSize: 11, color: palette.muted),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
             ],
           ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          latestSummary,
+          style: TextStyle(
+            fontSize: 12.5,
+            height: 1.5,
+            color: palette.sub,
+            fontFeatures: kTabularFigures,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          '按当前设置回算 · 仅统计已确认记录',
+          style: TextStyle(fontSize: 11, color: palette.muted),
         ),
 
         const SizedBox(height: 28),
@@ -292,10 +377,14 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
               ),
               const SizedBox(height: 10),
               Text(
+                key: const ValueKey('weekly-letter'),
                 persona.weeklyLetter(
                   workoutKm7: km7,
                   workoutCount7: workouts7.length,
                   highSodiumDays7: highNaDays7,
+                  dietRecordedDays7: dietDays,
+                  hasUnknownMealEnergy7: hasUnknownMealEnergy7,
+                  overBudgetDays7: overBudgetDays7,
                 ),
                 style: TextStyle(
                   fontSize: 14,
@@ -341,6 +430,31 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
     if (dt == null) return '';
     const chars = ['一', '二', '三', '四', '五', '六', '日'];
     return chars[dt.weekday - 1];
+  }
+
+  String _latestEnergySummary(DailyEnergySummary? energy) {
+    if (energy == null) return '尚无饮食记录 · 不计算剩余额度';
+    final date = _shortMd(energy.date);
+    final workout = energy.workoutKcal > 0
+        ? ' · 运动消耗 ${formatCommaInt(energy.workoutKcal)} kcal'
+        : '';
+    if (!energy.hasConfirmedMeal) {
+      return '最近记录 $date：尚未记录饮食$workout · 不计算剩余额度';
+    }
+    if (energy.hasUnknownMealEnergy) {
+      return '最近记录 $date：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
+          '热量待补充（不计算剩余）$workout';
+    }
+    if (energy.remainingKcal == null) {
+      return '最近记录 $date：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
+          '预算待确认（不计算剩余）$workout';
+    }
+    final balance = energy.remainingKcal! < 0
+        ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
+        : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal';
+    return '最近记录 $date：已记 ${formatCommaInt(energy.intakeKcal)} kcal · '
+        '有效预算 ${formatCommaInt(energy.effectiveBudgetKcal!)} kcal · '
+        '$balance$workout（按已记内容估算）';
   }
 }
 
@@ -397,38 +511,21 @@ class _CalmWeightPainter extends CustomPainter {
     )..layout();
     tp.paint(canvas, Offset(size.width - padX - tp.width, targetY - tp.height - 4));
 
-    // Smooth MA line & subtle fill
-    final path = Path();
+    // Never substitute a raw reading for an unavailable average.
+    final averagePaint = Paint()
+      ..color = lineColor
+      ..strokeWidth = 2.6
+      ..strokeCap = StrokeCap.round;
+    Offset? previous;
     for (var i = 0; i < points.length; i++) {
-      final y = yOf(points[i].movingAvg7Jin ?? points[i].weightJin);
-      if (i == 0) {
-        path.moveTo(xOf(i), y);
-      } else {
-        path.lineTo(xOf(i), y);
+      final ma = points[i].movingAvg7Jin;
+      final dot = ma == null ? null : Offset(xOf(i), yOf(ma));
+      if (dot != null) {
+        if (previous != null) canvas.drawLine(previous, dot, averagePaint);
+        canvas.drawCircle(dot, 2, averagePaint);
       }
+      previous = dot;
     }
-    final area = Path.from(path)
-      ..lineTo(xOf(points.length - 1), size.height - padY)
-      ..lineTo(xOf(0), size.height - padY)
-      ..close();
-    canvas.drawPath(
-      area,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [lineColor.withValues(alpha: 0.20), lineColor.withValues(alpha: 0.0)],
-        ).createShader(Rect.fromLTWH(0, padY, size.width, size.height - padY)),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = lineColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.6
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
 
     // Subtle raw weight dots
     for (var i = 0; i < points.length; i++) {

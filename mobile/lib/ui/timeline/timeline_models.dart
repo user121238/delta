@@ -12,6 +12,7 @@ class DayRollup {
   final double fatG;
   final EntryItem? workoutEntry;
   final int entryCount;
+  final DailyEnergySummary? energy;
 
   const DayRollup({
     this.intakeKcal = 0,
@@ -23,10 +24,27 @@ class DayRollup {
     this.fatG = 0,
     this.workoutEntry,
     this.entryCount = 0,
+    this.energy,
   });
+
+  DailyEnergySummary resolveEnergy(UserProfile profile) {
+    return energy ??
+        DailyEnergySummary.fromTotals(
+          date: '',
+          baseBudgetKcal: profile.dailyCalorieBudget,
+          exerciseBonusRatio: profile.exerciseBonusRatio,
+          workoutKcal: burnKcal,
+          knownIntakeKcal: intakeKcal,
+          confirmedMealCount: intakeKcal > 0 ? 1 : 0,
+          hasConfirmedMeal: intakeKcal > 0,
+        );
+  }
 }
 
-Map<String, DayRollup> computeDailyRollups(List<EntryItem> entries) {
+Map<String, DayRollup> computeDailyRollups(
+  List<EntryItem> entries, {
+  UserProfile profile = const UserProfile(),
+}) {
   final byDate = <String, List<EntryItem>>{};
   for (final e in entries) {
     if (e.occurredDate.isEmpty) continue;
@@ -38,8 +56,12 @@ Map<String, DayRollup> computeDailyRollups(List<EntryItem> entries) {
 
   for (final date in sortedDates) {
     final list = byDate[date]!;
-    var intake = 0;
-    var burn = 0;
+    final energy = DailyEnergySummary.fromEntries(
+      date: date,
+      entries: list,
+      baseBudgetKcal: profile.dailyCalorieBudget,
+      exerciseBonusRatio: profile.exerciseBonusRatio,
+    );
     double protein = 0;
     double carbs = 0;
     double fat = 0;
@@ -49,12 +71,10 @@ Map<String, DayRollup> computeDailyRollups(List<EntryItem> entries) {
     for (final e in list) {
       if (e.status != EntryStatuses.confirmed) continue;
       if (e.kind == EntryKinds.meal) {
-        intake += e.kcal;
         protein += e.proteinG;
         carbs += e.carbsG;
         fat += e.fatG;
       } else if (e.kind == EntryKinds.workout) {
-        burn += e.activeKcal;
         workoutEntry ??= e;
       } else if (e.kind == EntryKinds.weight && weightJin == null && e.jin != null && e.jin! > 0) {
         weightJin = e.jin;
@@ -70,8 +90,8 @@ Map<String, DayRollup> computeDailyRollups(List<EntryItem> entries) {
     }
 
     rollups[date] = DayRollup(
-      intakeKcal: intake,
-      burnKcal: burn,
+      intakeKcal: energy.intakeKcal,
+      burnKcal: energy.workoutKcal,
       weightJin: weightJin,
       weightDelta: delta,
       proteinG: double.parse(protein.toStringAsFixed(1)),
@@ -79,6 +99,7 @@ Map<String, DayRollup> computeDailyRollups(List<EntryItem> entries) {
       fatG: double.parse(fat.toStringAsFixed(1)),
       workoutEntry: workoutEntry,
       entryCount: list.length,
+      energy: energy,
     );
   }
   return rollups;
@@ -93,8 +114,9 @@ String formatWorkoutMetaText(EntryItem w, int totalBurn) {
 }
 
 (String, Color) formatEntryMetric(EntryItem entry) {
-  if (entry.kind == EntryKinds.meal && entry.kcal > 0) {
-    return ('${entry.kcal} kcal', kInk);
+  if (entry.kind == EntryKinds.meal) {
+    final kcal = entry.knownKcal;
+    return kcal == null ? ('待补充', kMuted) : ('$kcal kcal', kInk);
   }
   if (entry.kind == EntryKinds.workout && entry.activeKcal > 0) {
     return ('${entry.activeKcal} kcal', kCobaltAccent);

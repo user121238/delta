@@ -268,7 +268,20 @@ class EntryItem {
     this.updatedAt = '',
   });
 
-  int get kcal => _toInt(payload['kcal']);
+  /// Explicit zero is known energy; a missing or invalid kcal value is unknown.
+  int? get knownKcal {
+    final raw = payload['kcal'];
+    double? value;
+    if (raw is num) {
+      value = raw.toDouble();
+    } else if (raw is String) {
+      value = double.tryParse(raw.trim());
+    }
+    if (value == null || !value.isFinite || value < 0) return null;
+    return value.round();
+  }
+
+  int get kcal => knownKcal ?? 0;
   double get proteinG => _toDouble(payload['protein_g']) ?? 0;
   double get carbsG => _toDouble(payload['carbs_g']) ?? 0;
   double get fatG => _toDouble(payload['fat_g']) ?? 0;
@@ -774,6 +787,123 @@ class AiConfig {
       };
 }
 
+class DailyEnergySummary {
+  final String date;
+  final int? baseBudgetKcal;
+  final int workoutKcal;
+  final int? exerciseBonusKcal;
+  final int? effectiveBudgetKcal;
+  final int intakeKcal;
+  final int? remainingKcal;
+  final int confirmedMealCount;
+  final bool hasConfirmedMeal;
+  final bool hasUnknownMealEnergy;
+  final bool hasPendingMeal;
+
+  const DailyEnergySummary({
+    required this.date,
+    required this.baseBudgetKcal,
+    required this.workoutKcal,
+    required this.exerciseBonusKcal,
+    required this.effectiveBudgetKcal,
+    required this.intakeKcal,
+    required this.remainingKcal,
+    required this.confirmedMealCount,
+    required this.hasConfirmedMeal,
+    required this.hasUnknownMealEnergy,
+    required this.hasPendingMeal,
+  });
+
+  bool get hasDeterminedRemaining => remainingKcal != null;
+  bool get isOverBudget => remainingKcal != null && remainingKcal! < 0;
+
+  factory DailyEnergySummary.fromTotals({
+    required String date,
+    required int? baseBudgetKcal,
+    required double? exerciseBonusRatio,
+    required int workoutKcal,
+    required int knownIntakeKcal,
+    int confirmedMealCount = 0,
+    required bool hasConfirmedMeal,
+    bool hasUnknownMealEnergy = false,
+    bool hasPendingMeal = false,
+  }) {
+    int? exerciseBonusKcal;
+    if (exerciseBonusRatio != null && exerciseBonusRatio.isFinite) {
+      exerciseBonusKcal = (workoutKcal * exerciseBonusRatio).round();
+    }
+    int? effectiveBudgetKcal;
+    if (baseBudgetKcal != null && exerciseBonusKcal != null) {
+      effectiveBudgetKcal = baseBudgetKcal + exerciseBonusKcal;
+    }
+    int? remainingKcal;
+    if (hasConfirmedMeal &&
+        !hasUnknownMealEnergy &&
+        effectiveBudgetKcal != null) {
+      remainingKcal = effectiveBudgetKcal - knownIntakeKcal;
+    }
+    return DailyEnergySummary(
+      date: date,
+      baseBudgetKcal: baseBudgetKcal,
+      workoutKcal: workoutKcal,
+      exerciseBonusKcal: exerciseBonusKcal,
+      effectiveBudgetKcal: effectiveBudgetKcal,
+      intakeKcal: knownIntakeKcal,
+      remainingKcal: remainingKcal,
+      confirmedMealCount: confirmedMealCount,
+      hasConfirmedMeal: hasConfirmedMeal,
+      hasUnknownMealEnergy: hasUnknownMealEnergy,
+      hasPendingMeal: hasPendingMeal,
+    );
+  }
+
+  factory DailyEnergySummary.fromEntries({
+    required String date,
+    required Iterable<EntryItem> entries,
+    required int? baseBudgetKcal,
+    required double? exerciseBonusRatio,
+  }) {
+    var workoutKcal = 0;
+    var intakeKcal = 0;
+    var confirmedMealCount = 0;
+    var hasUnknownMealEnergy = false;
+    var hasPendingMeal = false;
+
+    for (final entry in entries) {
+      if (entry.occurredDate != date) continue;
+      if (entry.status == EntryStatuses.confirmed) {
+        if (entry.kind == EntryKinds.meal) {
+          confirmedMealCount++;
+          final kcal = entry.knownKcal;
+          if (kcal == null) {
+            hasUnknownMealEnergy = true;
+          } else {
+            intakeKcal += kcal;
+          }
+        } else if (entry.kind == EntryKinds.workout) {
+          workoutKcal += entry.activeKcal;
+        }
+      } else if (entry.kind == EntryKinds.meal ||
+          (entry.kind == EntryKinds.note &&
+              entry.status == EntryStatuses.pendingAi)) {
+        hasPendingMeal = true;
+      }
+    }
+
+    return DailyEnergySummary.fromTotals(
+      date: date,
+      baseBudgetKcal: baseBudgetKcal,
+      exerciseBonusRatio: exerciseBonusRatio,
+      workoutKcal: workoutKcal,
+      knownIntakeKcal: intakeKcal,
+      confirmedMealCount: confirmedMealCount,
+      hasConfirmedMeal: confirmedMealCount > 0,
+      hasUnknownMealEnergy: hasUnknownMealEnergy,
+      hasPendingMeal: hasPendingMeal,
+    );
+  }
+}
+
 class DailySummary {
   final String date;
   final int intakeKcal;
@@ -788,6 +918,7 @@ class DailySummary {
   final bool hasHighSodium;
   final int draftCount;
   final int pendingAiCount;
+  final DailyEnergySummary? energy;
 
   const DailySummary({
     required this.date,
@@ -803,12 +934,37 @@ class DailySummary {
     required this.hasHighSodium,
     required this.draftCount,
     this.pendingAiCount = 0,
+    this.energy,
   });
+
+  bool get hasConfirmedMeal => energy?.hasConfirmedMeal ?? intakeKcal > 0;
+  bool get hasUnknownMealEnergy => energy?.hasUnknownMealEnergy ?? false;
+  bool get hasPendingMeal => energy?.hasPendingMeal ?? false;
+
+  DailyEnergySummary resolveEnergy(UserProfile profile) {
+    if (energy != null) return energy!;
+    final hasMeal = intakeKcal > 0;
+    final bonus = budgetKcal - profile.dailyCalorieBudget;
+    return DailyEnergySummary(
+      date: date,
+      baseBudgetKcal: profile.dailyCalorieBudget,
+      workoutKcal: workoutKcal,
+      exerciseBonusKcal: bonus >= 0 ? bonus : null,
+      effectiveBudgetKcal: budgetKcal,
+      intakeKcal: intakeKcal,
+      remainingKcal: hasMeal ? remainingKcal : null,
+      confirmedMealCount: hasMeal ? 1 : 0,
+      hasConfirmedMeal: hasMeal,
+      hasUnknownMealEnergy: false,
+      hasPendingMeal: false,
+    );
+  }
 }
 
 class WeightPoint {
   final String date;
   final double weightJin;
+  final int sampleDays;
   final double? movingAvg7Jin;
   final String? note;
   final List<String> bodyTags;
@@ -817,6 +973,7 @@ class WeightPoint {
     required this.date,
     required this.weightJin,
     required this.movingAvg7Jin,
+    this.sampleDays = 1,
     this.note,
     this.bodyTags = const [],
   });
@@ -826,6 +983,8 @@ class WeeklySummary {
   final double distanceKm;
   final int? avgHr;
   final double? maDeltaJin;
+  final int currentWeightDays;
+  final int previousWeightDays;
   final double? weeklyRateJin;
   final String? estimatedGoalDate;
 
@@ -833,6 +992,8 @@ class WeeklySummary {
     this.distanceKm = 0,
     this.avgHr,
     this.maDeltaJin,
+    this.currentWeightDays = 0,
+    this.previousWeightDays = 0,
     this.weeklyRateJin,
     this.estimatedGoalDate,
   });
@@ -843,13 +1004,30 @@ class CalorieDay {
   final int intakeKcal;
   final int workoutKcal;
   final int budgetKcal;
+  final DailyEnergySummary? energy;
 
   const CalorieDay({
     required this.date,
     required this.intakeKcal,
     required this.workoutKcal,
     required this.budgetKcal,
+    this.energy,
   });
+
+  bool get hasConfirmedMeal => energy?.hasConfirmedMeal ?? intakeKcal > 0;
+
+  DailyEnergySummary resolveEnergy(UserProfile profile) {
+    return energy ??
+        DailyEnergySummary.fromTotals(
+          date: date,
+          baseBudgetKcal: profile.dailyCalorieBudget,
+          exerciseBonusRatio: profile.exerciseBonusRatio,
+          workoutKcal: workoutKcal,
+          knownIntakeKcal: intakeKcal,
+          confirmedMealCount: intakeKcal > 0 ? 1 : 0,
+          hasConfirmedMeal: intakeKcal > 0,
+        );
+  }
 }
 
 class TrendsSnapshot {

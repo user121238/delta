@@ -87,6 +87,7 @@ class HeroBand extends StatelessWidget {
   final String today;
   final DayRollup rollup;
   final UserProfile profile;
+  final DailyEnergySummary? energy;
   final double? displayWeight;
   final double? displayDelta;
   final List<String> dayTags;
@@ -103,6 +104,7 @@ class HeroBand extends StatelessWidget {
     required this.today,
     required this.rollup,
     required this.profile,
+    this.energy,
     this.displayWeight,
     this.displayDelta,
     required this.dayTags,
@@ -143,13 +145,20 @@ class HeroBand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effBudget =
-        profile.dailyCalorieBudget + (rollup.burnKcal * profile.exerciseBonusRatio).round();
-    final remaining = effBudget - rollup.intakeKcal;
-    final denom = effBudget > 0 ? effBudget : 1900;
-    final rawRatio = rollup.intakeKcal / denom;
-    final ringProgress = rawRatio.clamp(0.0, 1.0);
-    final pctLabel = '${(rawRatio * 100).round()}%';
+    final resolved = energy ?? rollup.resolveEnergy(profile);
+    final hasMeal = resolved.hasConfirmedMeal;
+    final hasUnknownMealEnergy = resolved.hasUnknownMealEnergy;
+    final effectiveBudget = resolved.effectiveBudgetKcal;
+    final remaining = resolved.remainingKcal;
+    final rawRatio = hasMeal &&
+            !hasUnknownMealEnergy &&
+            effectiveBudget != null &&
+            effectiveBudget > 0
+        ? resolved.intakeKcal / effectiveBudget
+        : null;
+    final ringProgress = rawRatio?.clamp(0.0, 1.0) ?? 0.0;
+    final pctLabel =
+        rawRatio == null ? '—' : '${(rawRatio * 100).round()}%';
 
     final chipTags = <String>[
       ...tagOptions,
@@ -158,9 +167,19 @@ class HeroBand extends StatelessWidget {
     ];
 
     final dateHeading = formatDayHeading(activeDateKey);
-    final budgetTooltipMsg = '有效预算 ${formatCommaInt(effBudget)} kcal'
-        '${rollup.burnKcal > 0 ? '（基础 ${formatCommaInt(profile.dailyCalorieBudget)} + 运动加成 ${(rollup.burnKcal * profile.exerciseBonusRatio).round()}）' : ''}'
-        '\n摄入 ${formatCommaInt(rollup.intakeKcal)} kcal · 运动 ${formatCommaInt(rollup.burnKcal)} kcal';
+    final bonus = resolved.exerciseBonusKcal;
+    final intakeText = !hasMeal
+        ? '未记录饮食'
+        : hasUnknownMealEnergy
+            ? '已记小计 ${formatCommaInt(resolved.intakeKcal)} kcal · 热量待补充'
+            : '摄入 ${formatCommaInt(resolved.intakeKcal)} kcal';
+    final budgetText = effectiveBudget == null
+        ? '有效预算待确认'
+        : '有效预算 ${formatCommaInt(effectiveBudget)} kcal'
+            '${resolved.baseBudgetKcal != null && bonus != null && bonus > 0 ? '（基础 ${formatCommaInt(resolved.baseBudgetKcal!)} + 运动加成 ${formatCommaInt(bonus)}）' : ''}';
+    final budgetTooltipMsg = '$budgetText\n$intakeText · 运动 ${formatCommaInt(resolved.workoutKcal)} kcal'
+        '${remaining == null ? '\n不计算剩余额度' : '\n按已记内容估算'}'
+        '${activeDateKey != today ? '\n按当前设置回算' : ''}';
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -286,34 +305,56 @@ class HeroBand extends StatelessWidget {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              formatCommaInt(remaining),
+                              !hasMeal
+                                  ? (resolved.hasPendingMeal ? '饮食待确认' : '未记录饮食')
+                                  : hasUnknownMealEnergy || remaining == null
+                                      ? formatCommaInt(resolved.intakeKcal)
+                                      : remaining < 0
+                                          ? '超出 ${formatCommaInt(remaining.abs())}'
+                                          : formatCommaInt(remaining),
                               style: TextStyle(
-                                fontSize: 34,
+                                fontSize: !hasMeal ? 26 : 34,
                                 height: 1.05,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.8,
-                                color: remaining < 0 ? kDanger : kInk,
+                                color: remaining != null && remaining < 0
+                                    ? kDanger
+                                    : kInk,
                                 fontFeatures: kTabularFigures,
                               ),
                             ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'kcal',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w500,
-                                color: kSub,
-                                fontFeatures: kTabularFigures,
+                            if (hasMeal) ...[
+                              const SizedBox(width: 5),
+                              Text(
+                                'kcal',
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: kSub,
+                                  fontFeatures: kTabularFigures,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        activeDateKey == today
-                            ? '今日剩余热量额度'
-                            : '${activeDateKey.substring(5)} 剩余热量额度',
+                        !hasMeal
+                            ? (resolved.hasPendingMeal
+                                ? '饮食记录待确认，不估算剩余'
+                                : activeDateKey == today
+                                    ? '今日尚未记录饮食'
+                                    : '${activeDateKey.substring(5)} 尚未记录饮食')
+                            : hasUnknownMealEnergy
+                                ? '已记小计 · 热量待补充（不计算剩余）'
+                                : remaining == null
+                                    ? '已记小计 · 预算待确认（不计算剩余）'
+                                    : remaining < 0
+                                        ? '已超有效预算 · 按已记内容估算'
+                                        : activeDateKey == today
+                                            ? '今日剩余热量额度 · 按已记内容估算'
+                                            : '${activeDateKey.substring(5)} 剩余热量额度 · 按已记内容估算（按当前设置回算）',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -328,8 +369,9 @@ class HeroBand extends StatelessWidget {
               const SizedBox(width: 16),
               deltaTapTooltip(
                 verticalOffset: 34,
-                message:
-                    '已摄入占今日有效预算的比例\n${formatCommaInt(rollup.intakeKcal)} / ${formatCommaInt(effBudget)} kcal（${remaining < 0 ? '已超 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}）',
+                message: rawRatio == null
+                    ? '尚无确定摄入占比\n仅统计已确认饮食记录'
+                    : '已摄入占${activeDateKey == today ? '今日' : '当日'}有效预算的比例\n${formatCommaInt(resolved.intakeKcal)} / ${formatCommaInt(effectiveBudget!)} kcal（${remaining! < 0 ? '已超 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}）',
                 child: SizedBox(
                   width: 60,
                   height: 60,
@@ -341,7 +383,8 @@ class HeroBand extends StatelessWidget {
                         painter: _HeroRingPainter(
                           progress: ringProgress,
                           trackColor: kCanvas,
-                          arcColor: remaining < 0 ? kDanger : kAmberAccent,
+                          arcColor:
+                              remaining != null && remaining < 0 ? kDanger : kAmberAccent,
                         ),
                       ),
                       Text(

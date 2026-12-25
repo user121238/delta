@@ -64,13 +64,29 @@ class AiClient {
     String? solarTermName,
   }) {
     final slot = mealSlotForHour(hour);
-    final remKcal = summary?.remainingKcal ?? profile.dailyCalorieBudget;
+    final energy = summary?.resolveEnergy(profile);
+    final remainingText = energy == null || !energy.hasConfirmedMeal
+        ? '未确定（尚无已确认饮食；已记小计 0 kcal）'
+        : energy.hasUnknownMealEnergy
+            ? '未确定（已记小计 ${_formatCommaInt(energy.intakeKcal)} kcal，热量待补充）'
+            : energy.remainingKcal == null
+                ? '未确定（已记小计 ${_formatCommaInt(energy.intakeKcal)} kcal，预算待确认）'
+                : energy.remainingKcal! < 0
+                    ? '超出 ${_formatCommaInt(energy.remainingKcal!.abs())} kcal（按已记内容估算）'
+                    : '${energy.remainingKcal} kcal（按已记内容估算）';
+    final budgetText = energy?.effectiveBudgetKcal == null
+        ? '待确认'
+        : '${_formatCommaInt(energy!.effectiveBudgetKcal!)} kcal'
+            '${energy.baseBudgetKcal != null && energy.exerciseBonusKcal != null ? '（基础 ${energy.baseBudgetKcal} + 运动加成 ${energy.exerciseBonusKcal}；按当前设置回算）' : ''}';
     final remP = (profile.effectiveProteinGoalG - (summary?.proteinG ?? 0)).round();
     final remC = (profile.effectiveCarbsGoalG - (summary?.carbsG ?? 0)).round();
     final remF = (profile.effectiveFatGoalG - (summary?.fatG ?? 0)).round();
     final parts = <String>[
       '$nextMealPromptMarker 请根据我当前的实时状态推荐「$slot」方案：',
-      '- 今日剩余热量额度：$remKcal kcal（运动折算 ${(profile.exerciseBonusRatio * 100).round()}%）',
+      '- 今日剩余热量额度：$remainingText（运动折算 ${(profile.exerciseBonusRatio * 100).round()}%）',
+      if (energy != null && energy.hasConfirmedMeal)
+        '- 已记小计 ${_formatCommaInt(energy.intakeKcal)} kcal（按已记内容估算）',
+      '- 今日有效预算 $budgetText',
       '- 营养缺口：蛋白 ${remP}g / 碳水 ${remC}g / 脂肪 ${remF}g',
       if (profile.preferences.trim().isNotEmpty) '- 个人偏好：${profile.preferences.trim()}',
       if (todayTags.isNotEmpty) '- 今日身体状态：${todayTags.join('、')}${todayTags.contains('高钠') ? '（注意清淡控钠）' : ''}',
@@ -86,11 +102,20 @@ class AiClient {
     required DailySummary? summary,
     required UserProfile profile,
   }) {
-    final remKcal = summary?.remainingKcal ?? profile.dailyCalorieBudget;
+    final energy = summary?.resolveEnergy(profile);
+    final remainingText = energy == null || !energy.hasConfirmedMeal
+        ? '未确定（尚无已确认饮食）'
+        : energy.hasUnknownMealEnergy
+            ? '未确定（已记小计 ${_formatCommaInt(energy.intakeKcal)} kcal，热量待补充）'
+            : energy.remainingKcal == null
+                ? '未确定（预算待确认）'
+                : energy.remainingKcal! < 0
+                    ? '超出 ${_formatCommaInt(energy.remainingKcal!.abs())} kcal（按已记内容估算）'
+                    : '${energy.remainingKcal} kcal（按已记内容估算）';
     final pDone = (summary?.proteinG ?? 0).round();
     final cDone = (summary?.carbsG ?? 0).round();
     final fDone = (summary?.fatG ?? 0).round();
-    return '$nutritionGapPromptMarker 请结合我今日已摄入与目标：剩余 $remKcal kcal，'
+    return '$nutritionGapPromptMarker 请结合我今日已记小计与目标：剩余额度：$remainingText，'
         '蛋白 $pDone/${profile.effectiveProteinGoalG}g，碳水 $cDone/${profile.effectiveCarbsGoalG}g，'
         '脂肪 $fDone/${profile.effectiveFatGoalG}g，简炼指出今天最该补/该控什么，不要新建 entries 记录。';
   }
@@ -921,23 +946,22 @@ ${results.join('\n\n')}
   }
 
   static ({String kind, String summary, Map<String, dynamic> payload}) guessSimpleEntry(
-    String rawText,
+    String rawText, {String? weightUnit}
   ) {
-    final weightMatch = RegExp(
+    final match = RegExp(
       r'^\s*(?:体重\s*[:：]?\s*)?(\d{2,3}(?:\.\d{1,2})?)\s*(斤|kg|公斤)?\s*$',
       caseSensitive: false,
     ).firstMatch(rawText);
-    if (weightMatch != null) {
-      final val = double.tryParse(weightMatch.group(1) ?? '');
-      if (val != null && val > 0) {
-        final unit = (weightMatch.group(2) ?? '').toLowerCase();
-        final isKg = unit == 'kg' || unit == '公斤' || (unit.isEmpty && val < 100);
-        final jin = double.parse((isKg ? val * 2.0 : val).toStringAsFixed(2));
-        final kg = double.parse((jin / 2.0).toStringAsFixed(2));
+    if (match != null) {
+      final value = double.parse(match[1]!);
+      final unit = (match[2] ?? weightUnit)?.toLowerCase();
+      final isKg = unit == 'kg' || unit == '公斤';
+      if (value > 0 && (isKg || unit == 'jin' || unit == '斤')) {
+        final jin = isKg ? value * 2 : value;
         return (
           kind: EntryKinds.weight,
-          summary: '空腹体重 $jin 斤',
-          payload: {'jin': jin, 'kg': kg},
+          summary: '体重 $jin 斤',
+          payload: {'jin': jin, 'kg': jin / 2},
         );
       }
     }
@@ -973,4 +997,14 @@ ${results.join('\n\n')}
     if (clean.isEmpty) return '记录';
     return clean.length <= 28 ? clean : '${clean.substring(0, 28)}…';
   }
+}
+
+String _formatCommaInt(int value) {
+  final digits = value.abs().toString();
+  final buffer = StringBuffer();
+  for (var i = 0; i < digits.length; i++) {
+    if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');
+    buffer.write(digits[i]);
+  }
+  return value < 0 ? '-$buffer' : buffer.toString();
 }

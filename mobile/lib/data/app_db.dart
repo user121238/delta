@@ -1167,79 +1167,90 @@ class AppDb {
   Future<TrendsSnapshot> getTrends(String todayDate, {int days = 30}) async {
     final profile = await getProfile();
     final allBodyTags = await getAllBodyTags();
-    final todayParsed = DateTime.parse(todayDate);
-    final clampedDays = days.clamp(7, 3650);
-    final fromParsed = todayParsed.subtract(Duration(days: clampedDays));
-    final fromStr = _fmtDate(fromParsed);
-
-    final entries = await getEntries(fromDate: fromStr, toDate: todayDate, limit: 10000);
+    // Compare local date keys as calendar days, not elapsed local hours across DST.
+    final todayParsed = DateTime.parse('${todayDate}T00:00:00Z');
+    String daysAgo(int count) => _fmtDate(todayParsed.subtract(Duration(days: count)));
+    final firstVisible = daysAgo(days.clamp(7, 3650) - 1);
+    final entries = await getEntries(fromDate: daysAgo(13), toDate: todayDate, limit: 10000);
     final pendingAiCount = await countPendingAiEntries();
 
-    final seenWeightDates = <String>{};
-    final weightRaw = <({String date, double jin, String note})>[];
-    for (final e in entries) {
-      if (e.kind == EntryKinds.weight &&
-          e.status == EntryStatuses.confirmed &&
-          e.jin != null &&
-          e.jin! > 0 &&
-          seenWeightDates.add(e.occurredDate)) {
-        weightRaw.add((
-          date: e.occurredDate,
-          jin: e.jin!,
-          note: e.summary.trim().isNotEmpty ? e.summary : e.rawText,
-        ));
-      }
+    // Only weights need the long history. A separate read prevents meals from
+    // displacing early weights at the entry limit. Rows are newest first.
+    final weights = await getEntries(kind: EntryKinds.weight, toDate: todayDate, limit: 100000);
+    final daily = <String, EntryItem>{};
+    for (final entry in weights) {
+      final jin = entry.jin;
+      if (entry.status != EntryStatuses.confirmed || jin == null || !jin.isFinite || jin <= 0) continue;
+      daily.putIfAbsent(entry.occurredDate, () => entry);
     }
-    weightRaw.sort((a, b) => a.date.compareTo(b.date));
+    final firstDate = daily.keys.lastOrNull;
+    // Seven date lookups per window; no interpolation and no rounding per sample.
+    ({int count, double? mean}) window(String end) {
+      final date = DateTime.parse('${end}T00:00:00Z');
+      var total = 0.0;
+      var count = 0;
+      for (var i = 0; i < 7; i++) {
+        final key = _fmtDate(date.subtract(Duration(days: i)));
+        final value = daily[key]?.jin;
+        if (value == null) continue;
+        total += value;
+        count++;
+      }
+      final start = _fmtDate(date.subtract(const Duration(days: 6)));
+      final covered = firstDate != null && firstDate.compareTo(start) <= 0;
+      return (count: count, mean: covered && count >= 3 ? total / count : null);
+    }
 
     final weightPoints = <WeightPoint>[];
-    final parsedDates = weightRaw.map((w) => DateTime.parse(w.date)).toList();
-    var winStart = 0;
-    var winSum = 0.0;
-    for (var i = 0; i < weightRaw.length; i++) {
-      final curDate = parsedDates[i];
-      winSum += weightRaw[i].jin;
-      while (curDate.difference(parsedDates[winStart]).inDays > 6) {
-        winSum -= weightRaw[winStart].jin;
-        winStart++;
-      }
-      final winCount = i - winStart + 1;
-      final avg7 = winCount == 0
-          ? null
-          : double.parse((winSum / winCount).toStringAsFixed(2));
+    for (final day in daily.keys.toList().reversed) {
+      if (day.compareTo(firstVisible) < 0) continue;
+      final row = daily[day]!;
+      final rolling = window(day);
       weightPoints.add(WeightPoint(
-        date: weightRaw[i].date,
-        weightJin: double.parse(weightRaw[i].jin.toStringAsFixed(2)),
-        movingAvg7Jin: avg7,
-        note: weightRaw[i].note,
-        bodyTags: allBodyTags[weightRaw[i].date] ?? const [],
+        date: day,
+        weightJin: double.parse(row.jin!.toStringAsFixed(2)),
+        movingAvg7Jin: rolling.mean == null ? null : double.parse(rolling.mean!.toStringAsFixed(2)),
+        sampleDays: rolling.count,
+        note: row.summary.trim().isNotEmpty ? row.summary : row.rawText,
+        bodyTags: allBodyTags[day] ?? const [],
       ));
+    }
+    final currentWeek = window(todayDate);
+    final previousWeek = window(daysAgo(7));
+    final change = currentWeek.mean == null || previousWeek.mean == null
+        ? null
+        : double.parse((currentWeek.mean! - previousWeek.mean!).toStringAsFixed(2));
+
+    final energyByDate = <String, DailyEnergySummary>{};
+    DailyEnergySummary energyForDate(String date) {
+      return energyByDate.putIfAbsent(
+        date,
+        () => DailyEnergySummary.fromEntries(
+          date: date,
+          entries: entries,
+          baseBudgetKcal: profile.dailyCalorieBudget,
+          exerciseBonusRatio: profile.exerciseBonusRatio,
+        ),
+      );
     }
 
     final calorieDays = <CalorieDay>[];
     for (var offset = 13; offset >= 0; offset--) {
       final d = _fmtDate(todayParsed.subtract(Duration(days: offset)));
-      final dayConfirmed =
-          entries.where((e) => e.occurredDate == d && e.status == EntryStatuses.confirmed);
-      final intake = dayConfirmed
-          .where((e) => e.kind == EntryKinds.meal)
-          .fold<int>(0, (acc, e) => acc + e.kcal);
-      final burn = dayConfirmed
-          .where((e) => e.kind == EntryKinds.workout)
-          .fold<int>(0, (acc, e) => acc + e.activeKcal);
+      final energy = energyForDate(d);
       calorieDays.add(CalorieDay(
         date: d,
-        intakeKcal: intake,
-        workoutKcal: burn,
-        budgetKcal: profile.dailyCalorieBudget,
+        intakeKcal: energy.intakeKcal,
+        workoutKcal: energy.workoutKcal,
+        budgetKcal: energy.effectiveBudgetKcal ?? profile.dailyCalorieBudget,
+        energy: energy,
       ));
     }
 
     final todayAll = entries.where((e) => e.occurredDate == todayDate).toList();
     final todayConfirmed = todayAll.where((e) => e.status == EntryStatuses.confirmed).toList();
-    final todayIntake = todayConfirmed
-        .where((e) => e.kind == EntryKinds.meal)
-        .fold<int>(0, (acc, e) => acc + e.kcal);
+    final todayEnergy = energyForDate(todayDate);
+    final todayIntake = todayEnergy.intakeKcal;
     final todayProtein = double.parse(todayConfirmed
         .where((e) => e.kind == EntryKinds.meal)
         .fold<double>(0, (acc, e) => acc + e.proteinG)
@@ -1252,18 +1263,14 @@ class AppDb {
         .where((e) => e.kind == EntryKinds.meal)
         .fold<double>(0, (acc, e) => acc + e.fatG)
         .toStringAsFixed(1));
-    final todayBurn = todayConfirmed
-        .where((e) => e.kind == EntryKinds.workout)
-        .fold<int>(0, (acc, e) => acc + e.activeKcal);
+    final todayBurn = todayEnergy.workoutKcal;
     final hasHighSodium =
         todayConfirmed.any((e) => e.kind == EntryKinds.meal && e.isHighSodium);
     final draftCount = todayAll.where((e) => e.status == EntryStatuses.draft).length;
 
     final effectiveBudget =
-        profile.dailyCalorieBudget + (todayBurn * profile.exerciseBonusRatio).round();
-    final todayWeight =
-        weightRaw.where((w) => w.date == todayDate).map((w) => w.jin).firstOrNull;
-    final latestWeight = weightPoints.isEmpty ? null : weightPoints.last;
+        todayEnergy.effectiveBudgetKcal ?? profile.dailyCalorieBudget;
+    final latestWeight = weightPoints.lastOrNull;
 
     // 7-day summary (rolling last 7 calendar days ending todayDate)
     final weekStartStr = _fmtDate(todayParsed.subtract(const Duration(days: 6)));
@@ -1284,57 +1291,6 @@ class AppDb {
         }
       }
     }
-    final weekMaPoints = weightPoints
-        .where(
-          (w) =>
-              w.movingAvg7Jin != null &&
-              w.date.compareTo(weekStartStr) >= 0 &&
-              w.date.compareTo(todayDate) <= 0,
-        )
-        .toList();
-    double? maDeltaJin;
-    if (weekMaPoints.length >= 2) {
-      maDeltaJin = double.parse(
-        (weekMaPoints.last.movingAvg7Jin! - weekMaPoints.first.movingAvg7Jin!).toStringAsFixed(1),
-      );
-    } else if (weightPoints.length >= 2 &&
-        weightPoints.last.movingAvg7Jin != null &&
-        weightPoints.first.movingAvg7Jin != null) {
-      maDeltaJin = double.parse(
-        (weightPoints.last.movingAvg7Jin! - weightPoints.first.movingAvg7Jin!).toStringAsFixed(1),
-      );
-    }
-
-    // Weight change pace (jin/week) & ETA to target weight
-    // For wide windows (>90d / "All"), prefer the recent 30 days for pace/ETA.
-    double? weeklyRateJin;
-    String? estimatedGoalDate;
-    List<WeightPoint> pacePoints = weightPoints;
-    if (clampedDays > 90 && weightPoints.length >= 2) {
-      final cutoff = _fmtDate(todayParsed.subtract(const Duration(days: 30)));
-      final recent = weightPoints.where((w) => w.date.compareTo(cutoff) >= 0).toList();
-      if (recent.length >= 2) pacePoints = recent;
-    }
-    if (pacePoints.length >= 2) {
-      final firstPt = pacePoints.first;
-      final lastPt = pacePoints.last;
-      final spanDays = DateTime.parse(lastPt.date).difference(DateTime.parse(firstPt.date)).inDays;
-      if (spanDays >= 2) {
-        final startVal = firstPt.movingAvg7Jin ?? firstPt.weightJin;
-        final endVal = lastPt.movingAvg7Jin ?? lastPt.weightJin;
-        final rate = (endVal - startVal) / spanDays * 7.0;
-        weeklyRateJin = double.parse(rate.toStringAsFixed(2));
-
-        final remainingToLose = endVal - profile.targetWeightJin;
-        if (remainingToLose > 0 && rate < -0.05) {
-          final daysNeeded = (remainingToLose / (-rate) * 7.0).round();
-          if (daysNeeded > 0 && daysNeeded <= 365 * 2) {
-            final eta = DateTime.parse(lastPt.date).add(Duration(days: daysNeeded));
-            estimatedGoalDate = _fmtDate(eta);
-          }
-        }
-      }
-    }
 
     return TrendsSnapshot(
       today: DailySummary(
@@ -1345,21 +1301,23 @@ class AppDb {
         fatG: todayFat,
         workoutKcal: todayBurn,
         budgetKcal: effectiveBudget,
-        remainingKcal: effectiveBudget - todayIntake,
-        weightJin: todayWeight ?? latestWeight?.weightJin,
-        movingAvg7Jin: latestWeight?.movingAvg7Jin,
+        remainingKcal: todayEnergy.remainingKcal ?? 0,
+        weightJin: latestWeight?.weightJin,
+        movingAvg7Jin: currentWeek.mean == null ? null : double.parse(currentWeek.mean!.toStringAsFixed(2)),
         hasHighSodium: hasHighSodium,
         draftCount: draftCount,
         pendingAiCount: pendingAiCount,
+        energy: todayEnergy,
       ),
       weightPoints: weightPoints,
       calorieDays: calorieDays,
       weeklySummary: WeeklySummary(
         distanceKm: double.parse(weekDistanceKm.toStringAsFixed(1)),
         avgHr: hrCount > 0 ? (hrSum / hrCount).round() : null,
-        maDeltaJin: maDeltaJin,
-        weeklyRateJin: weeklyRateJin,
-        estimatedGoalDate: estimatedGoalDate,
+        maDeltaJin: change,
+        weeklyRateJin: change,
+        currentWeightDays: currentWeek.count,
+        previousWeightDays: previousWeek.count,
       ),
     );
   }
@@ -1398,20 +1356,51 @@ class AppDb {
       '运动折算系数 ${(profile.exerciseBonusRatio * 100).round()}%。'
       '偏好: ${profile.preferences}',
     );
-    sb.writeln(
-      '[今日进度 $todayDate] 已确认摄入 ${trends.today.intakeKcal} kcal '
-      '(蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g), '
-      '运动消耗 ${trends.today.workoutKcal} kcal, '
-      '今日推荐上限 ${trends.today.budgetKcal} kcal, 剩余额度 ${trends.today.remainingKcal} kcal, '
-      '待确认草稿 ${trends.today.draftCount} 条。',
-    );
+    final todayEnergy = trends.today.resolveEnergy(profile);
+    final budgetText = todayEnergy.effectiveBudgetKcal != null
+        ? '有效预算 ${todayEnergy.effectiveBudgetKcal} kcal'
+            '${todayEnergy.baseBudgetKcal != null && todayEnergy.exerciseBonusKcal != null ? '（基础 ${todayEnergy.baseBudgetKcal} + 运动加成 ${todayEnergy.exerciseBonusKcal}）' : ''}'
+        : '有效预算待确认';
+    if (!todayEnergy.hasConfirmedMeal) {
+      sb.writeln(
+        '[今日进度 $todayDate] 尚未记录已确认饮食，已记小计 0 kcal；'
+        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+        '不计算剩余额度（按当前设置回算）；待确认草稿 ${trends.today.draftCount} 条。',
+      );
+    } else if (todayEnergy.hasUnknownMealEnergy) {
+      sb.writeln(
+        '[今日进度 $todayDate] 已记小计 ${todayEnergy.intakeKcal} kcal，另有热量待补充；'
+        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+        '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
+        '待确认草稿 ${trends.today.draftCount} 条。',
+      );
+    } else if (todayEnergy.remainingKcal == null) {
+      sb.writeln(
+        '[今日进度 $todayDate] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
+        '（蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g）；'
+        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+        '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
+        '待确认草稿 ${trends.today.draftCount} 条。',
+      );
+    } else {
+      final remaining = todayEnergy.remainingKcal!;
+      final remainingText = remaining < 0
+          ? '超出预算 ${remaining.abs()} kcal'
+          : '剩余额度 $remaining kcal';
+      sb.writeln(
+        '[今日进度 $todayDate] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
+        '（蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g；按已记内容估算）；'
+        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+        '$remainingText；按当前设置回算；待确认草稿 ${trends.today.draftCount} 条。',
+      );
+    }
     final recentWeights = trends.weightPoints
         .skip(max(0, trends.weightPoints.length - 5))
         .map((w) => '${w.date.substring(5)}:${w.weightJin}斤')
         .join(' -> ');
     sb.writeln(
       '[近期体重] $recentWeights'
-      '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${trends.today.movingAvg7Jin} 斤)' : ''}',
+      '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${trends.today.movingAvg7Jin} 斤，${trends.weeklySummary.currentWeightDays}/7 天)' : ''}',
     );
     if (recentBodyTags.isNotEmpty) {
       final tagSummary = recentBodyTags
