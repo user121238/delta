@@ -97,6 +97,8 @@ class HeroBand extends StatelessWidget {
   final VoidCallback? onTapWeather;
   final SolarTerm? solarTerm;
   final VoidCallback? onTapDate;
+  final VoidCallback? onCloseDietDay;
+  final VoidCallback? onReopenDietDay;
 
   const HeroBand({
     super.key,
@@ -114,17 +116,24 @@ class HeroBand extends StatelessWidget {
     this.onTapWeather,
     this.solarTerm,
     this.onTapDate,
+    this.onCloseDietDay,
+    this.onReopenDietDay,
   });
 
   /// Exact vertical height derived from the card's actual text metrics and fixed paddings,
   /// avoiding brittle magic constants across font scales (0.90x–1.40x).
-  static double preferredHeight(BuildContext context, {bool hasWeight = false}) {
+  static double preferredHeight(
+    BuildContext context, {
+    bool hasWeight = false,
+    bool showDietAction = false,
+  }) {
     final scaler = MediaQuery.textScalerOf(context);
     const outerMargins = 16.0; // top 8 + bottom 8
     const innerPadding = 40.0; // top 20 + bottom 20
     const sectionGaps = 18.0 + 20.0 + 14.0;
     const routeStripH = 34.0;
     final weightStripH = hasWeight ? (8.0 + 34.0) : 0.0;
+    final dietRowH = showDietAction ? (8.0 + 28.0) : 0.0;
     const chipVPadding = 12.0; // top 6 + bottom 6
 
     final headerH = math.max(scaler.scale(17.5) * 1.25, 22.0);
@@ -138,6 +147,7 @@ class HeroBand extends StatelessWidget {
         metricRowH +
         routeStripH +
         weightStripH +
+        dietRowH +
         chipRowH +
         sectionGaps +
         8.0;
@@ -469,9 +479,83 @@ class HeroBand extends StatelessWidget {
             ),
           ],
 
+          // 4. Optional diet completeness / voluntary close row
+          if (onCloseDietDay != null || onReopenDietDay != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 28,
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: resolved.isClosed
+                          ? kEmeraldAccent.withValues(alpha: 0.12)
+                          : kCanvas.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      resolved.dietStatus.label,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: resolved.isClosed ? kEmeraldAccent : kSub,
+                      ),
+                    ),
+                  ),
+                  if (resolved.isReopened &&
+                      resolved.dietStatus != DailyDietStatus.completed) ...[
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '记录已变更，请重新确认',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: kAmberAccent),
+                      ),
+                    ),
+                  ] else
+                    const Spacer(),
+                  if (resolved.canCloseDiet && onCloseDietDay != null)
+                    TextButton(
+                      key: ValueKey('close-diet-$activeDateKey'),
+                      onPressed: onCloseDietDay,
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        '今天就这些了',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: kInk,
+                        ),
+                      ),
+                    )
+                  else if (resolved.isClosed && onReopenDietDay != null)
+                    TextButton(
+                      key: ValueKey('reopen-diet-$activeDateKey'),
+                      onPressed: onReopenDietDay,
+                      style: TextButton.styleFrom(
+                        minimumSize: Size.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: Text(
+                        '重新打开',
+                        style: TextStyle(fontSize: 11.5, color: kSub),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 14),
 
-          // 4. Body-state micro pills
+          // 5. Body-state micro pills
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(

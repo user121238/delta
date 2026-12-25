@@ -11,6 +11,7 @@ import '../models/voice_persona.dart';
 import '../services/ai_client.dart';
 import 'entry_detail_page.dart';
 import 'settings/food_catalog_page.dart';
+import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
 
 const String kWeeklyReviewPrompt =
@@ -28,6 +29,7 @@ class ChatPage extends StatefulWidget {
   final VoiceStyle voiceStyle;
   final Future<void> Function() onRefresh;
   final void Function(EntryItem entry)? onJumpToEntry;
+  final http.Client Function()? httpClientFactory;
 
   const ChatPage({
     super.key,
@@ -42,6 +44,7 @@ class ChatPage extends StatefulWidget {
     this.voiceStyle = VoiceStyle.buddy,
     required this.onRefresh,
     this.onJumpToEntry,
+    this.httpClientFactory,
   });
 
   @override
@@ -248,9 +251,9 @@ class _ChatPageState extends State<ChatPage> {
               ),
               _ctxInfoRow(
                 '动态预算与加成',
-                profile != null
+                profile != null && profile.budgetConfirmed
                     ? '基础 ${profile.dailyCalorieBudget} kcal · 运动折算 ${(profile.exerciseBonusRatio * 100).round()}%'
-                    : '默认 1900 kcal · 折算 50%',
+                    : '预算待确认',
               ),
               _ctxInfoRow(
                 '体重与 7 日均线',
@@ -312,6 +315,23 @@ class _ChatPageState extends State<ChatPage> {
     final imagesToSend = overrideImages ?? List<File>.from(_images);
     if (text.isEmpty && imagesToSend.isEmpty) return;
 
+    final aiConfig = await widget.db.getAiConfig();
+    final route = aiConfig.resolveRoute(imagesToSend.isNotEmpty);
+    if (route.apiKey.isEmpty) {
+      if (mounted) setState(() => _error = '发送失败：请先去设置里配置 AI 服务');
+      return;
+    }
+    if (!mounted) return;
+    final consentOk = await ensureAiNetworkConsent(
+      context,
+      db: widget.db,
+      config: aiConfig,
+      imageCount: imagesToSend.length,
+      textDataCategories: '对话文字、近期记录与画像摘要',
+      imageDataCategories: '对话文字、附加图片、近期记录与画像摘要',
+    );
+    if (!consentOk || !mounted) return;
+
     setState(() {
       _busy = true;
       _error = null;
@@ -321,11 +341,6 @@ class _ChatPageState extends State<ChatPage> {
     });
 
     try {
-      final aiConfig = await widget.db.getAiConfig();
-      if (aiConfig.resolveRoute(imagesToSend.isNotEmpty).apiKey.isEmpty) {
-        throw StateError('请先去设置里配置 AI 服务');
-      }
-
       final today = localTodayIso();
       final history = await widget.db.getMessages(limit: 12);
       final snapshot = await widget.db.buildDynamicContextSnapshot(
@@ -338,18 +353,25 @@ class _ChatPageState extends State<ChatPage> {
         if (du != null) dataUrls.add(du);
       }
 
-      final parsed = await AiClient.chatWithContext(
-        config: aiConfig,
-        snapshot: snapshot,
-        defaultDate: today,
-        history: history,
-        userMessage: text,
-        imageDataUrls: dataUrls,
-        voiceToneInstruction: widget.voiceStyle.aiToneInstruction,
-        onProgress: (msg) {
-          if (mounted) setState(() => _progressText = msg);
-        },
-      );
+      final client = widget.httpClientFactory?.call();
+      final AiParseResult parsed;
+      try {
+        parsed = await AiClient.chatWithContext(
+          config: aiConfig,
+          snapshot: snapshot,
+          defaultDate: today,
+          history: history,
+          userMessage: text,
+          imageDataUrls: dataUrls,
+          voiceToneInstruction: widget.voiceStyle.aiToneInstruction,
+          onProgress: (msg) {
+            if (mounted) setState(() => _progressText = msg);
+          },
+          client: client,
+        );
+      } finally {
+        client?.close();
+      }
 
       final savedMedia = await widget.media.saveImageFiles(imagesToSend);
 

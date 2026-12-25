@@ -111,10 +111,13 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
     );
     if (pickedDisplay == null || !mounted) return;
     final picked = displayWeightToJin(pickedDisplay);
-    if ((picked - _profile.targetWeightJin).abs() > 0.01) {
+    if ((picked - _profile.targetWeightJin).abs() > 0.01 || !_profile.targetWeightConfirmed) {
       await _saveField(
         (cur) {
-          final updated = cur.copyWith(targetWeightJin: picked);
+          final updated = cur.copyWith(
+            targetWeightJin: picked,
+            targetWeightConfirmed: true,
+          );
           return updated.copyWith(
             bmrKcal: updated.estimateBmr(currentWeightJin: widget.latestWeightJin),
             sedentaryTdeeKcal: updated.estimateSedentaryTdee(currentWeightJin: widget.latestWeightJin),
@@ -135,12 +138,28 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
       step: 50,
       unit: 'kcal',
     );
-    if (picked != null && picked != _profile.dailyCalorieBudget && mounted) {
+    if (picked != null && mounted) {
       await _saveField(
-        (cur) => cur.copyWith(dailyCalorieBudget: picked),
+        (cur) => cur.copyWith(
+          dailyCalorieBudget: picked,
+          budgetConfirmed: true,
+          budgetNeedsReview: false,
+        ),
         '已更新每日预算 ${formatCommaInt(picked)} kcal',
       );
     }
+  }
+
+  Future<void> _confirmCurrentBudget() async {
+    final budget = _profile.dailyCalorieBudget;
+    await _saveField(
+      (cur) => cur.copyWith(
+        dailyCalorieBudget: budget,
+        budgetConfirmed: true,
+        budgetNeedsReview: false,
+      ),
+      '已确认每日预算 ${formatCommaInt(budget)} kcal',
+    );
   }
 
   Future<void> _pickMacroGoal({
@@ -337,6 +356,52 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 36),
         children: [
+          if (!_profile.budgetConfirmed) ...[
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: kAmberSoftBg,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: kDraftBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _profile.budgetNeedsReview
+                        ? '检测到旧版预算，请核对后继续使用'
+                        : '每日预算尚未确认',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: kInk,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _profile.budgetNeedsReview
+                        ? '已保留原值 ${formatCommaInt(_profile.dailyCalorieBudget)} kcal，确认前不会计算剩余额度或达标评价。'
+                        : '确认前仅统计实测摄入与运动，不展示虚构余额或营养目标。',
+                    style: TextStyle(fontSize: 12, height: 1.45, color: kSub),
+                  ),
+                  const SizedBox(height: 10),
+                  FilledButton(
+                    onPressed: _busy ? null : _confirmCurrentBudget,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: kInk,
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                    ),
+                    child: Text(
+                      '确认使用 ${formatCommaInt(_profile.dailyCalorieBudget)} kcal',
+                      style: TextStyle(fontSize: 12.5, color: kOnInk),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           settingsGroupHeader('核心指标'),
           settingsGroupedContainer(
             children: [
@@ -352,7 +417,9 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 icon: Icons.monitor_weight_outlined,
                 iconBg: kIndigoAccent,
                 label: '目标体重',
-                valueText: formatWeight(_profile.targetWeightJin),
+                valueText: _profile.targetWeightConfirmed
+                    ? formatWeight(_profile.targetWeightJin)
+                    : '未设置',
                 onTap: _pickTargetWeight,
               ),
               Divider(height: 1, indent: 56, color: kHairline),
@@ -360,7 +427,9 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                 icon: Icons.local_fire_department_outlined,
                 iconBg: kAmberAccent,
                 label: '每日热量预算',
-                valueText: '${formatCommaInt(_profile.dailyCalorieBudget)} kcal',
+                valueText: _profile.budgetConfirmed
+                    ? '${formatCommaInt(_profile.dailyCalorieBudget)} kcal'
+                    : '待确认（${formatCommaInt(_profile.dailyCalorieBudget)}）',
                 onTap: _pickDailyBudget,
               ),
               Divider(height: 1, indent: 56, color: kHairline),
@@ -423,8 +492,10 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                                     bmrKcal: estBmr,
                                     sedentaryTdeeKcal: estTdee,
                                     dailyCalorieBudget: suggested,
+                                    budgetConfirmed: true,
+                                    budgetNeedsReview: false,
                                   ),
-                                  '已采纳稳健减脂预算 ${formatCommaInt(suggested)} kcal',
+                                  '已采纳并确认稳健减脂预算 ${formatCommaInt(suggested)} kcal',
                                 );
                               },
                         child: Text('采纳建议', style: TextStyle(fontSize: 12.5, color: kCobaltAccent)),

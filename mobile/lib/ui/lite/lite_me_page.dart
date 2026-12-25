@@ -352,9 +352,10 @@ class _LiteMePageState extends State<LiteMePage> {
         _row(
           palette,
           title: '每日节奏与预算',
-          subtitle:
-              '基础 ${widget.profile.dailyCalorieBudget} kcal · 运动折算 ${(widget.profile.exerciseBonusRatio * 100).round()}%',
-          trailing: '调整',
+          subtitle: widget.profile.budgetConfirmed
+              ? '基础 ${widget.profile.dailyCalorieBudget} kcal · 运动折算 ${(widget.profile.exerciseBonusRatio * 100).round()}%'
+              : '预算待确认 · 运动折算 ${(widget.profile.exerciseBonusRatio * 100).round()}%',
+          trailing: widget.profile.budgetConfirmed ? '调整' : '去确认',
           onTap: () => _push(
             PersonalGoalSubPage(
               db: widget.db,

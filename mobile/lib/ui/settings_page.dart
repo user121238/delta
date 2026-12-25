@@ -581,8 +581,9 @@ class _SettingsPageState extends State<SettingsPage> {
                             iconBg: kCobaltAccent,
                             title: '个人目标与偏好',
                             subtitle: '目标体重、代谢与每日预算',
-                            trailingText:
-                                '${formatWeight(_profile.targetWeightJin, space: false)} · ${_profile.dailyCalorieBudget} kcal',
+                            trailingText: _profile.budgetConfirmed
+                                ? '${formatWeight(_profile.targetWeightJin, space: false)} · ${_profile.dailyCalorieBudget} kcal'
+                                : '预算待确认',
                             onTap: () => _pushSubPage(
                               PersonalGoalSubPage(
                                 db: widget.db,

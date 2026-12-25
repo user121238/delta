@@ -95,6 +95,20 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
         : dayEnergies[last7Days.last.date]!;
     final latestSummary = _latestEnergySummary(latestEnergy);
 
+    final dietSummary = weekly.dietSummary.totalDays > 0
+        ? weekly.dietSummary
+        : WeeklyDietSummary.fromEnergies(dayEnergies.values);
+    final dietSummaryParts = <String>[dietSummary.coverageText];
+    if (dietSummary.completedDays > 0) {
+      if (dietSummary.withinBudgetText != null) {
+        dietSummaryParts.add(dietSummary.withinBudgetText!);
+      }
+      if (dietSummary.avgCompletedIntakeKcal != null) {
+        dietSummaryParts.add(
+          '完整日均 ${formatCommaInt(dietSummary.avgCompletedIntakeKcal!)} kcal',
+        );
+      }
+    }
     final activeIdx = pts.isEmpty
         ? null
         : (_focusIdx ?? pts.length - 1).clamp(0, pts.length - 1);
@@ -351,6 +365,18 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
             fontFeatures: kTabularFigures,
           ),
         ),
+        if (last7Days.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            dietSummaryParts.join(' · '),
+            key: const ValueKey('lite-weekly-diet-summary'),
+            style: TextStyle(
+              fontSize: 11.5,
+              color: palette.sub,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+        ],
         const SizedBox(height: 2),
         Text(
           '按当前设置回算 · 仅统计已确认记录',

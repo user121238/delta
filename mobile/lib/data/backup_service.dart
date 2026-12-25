@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 import 'package:archive/archive_io.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:path/path.dart' as p;
 import '../models/delta_models.dart';
 import 'app_db.dart';
@@ -39,13 +40,12 @@ void _encodeZipToFileInIsolate(
 
 _StreamExtractResult _extractZipFromFileInIsolate(
   String zipPath,
-  String uploadsRootPath,
-  bool replaceExisting,
+  String stagingRootPath,
 ) {
   final input = InputFileStream(zipPath);
   String? exportJsonText;
   var importedMediaFiles = 0;
-  final rootNorm = p.normalize(uploadsRootPath) + p.separator;
+  final rootNorm = p.normalize(stagingRootPath) + p.separator;
 
   try {
     final archive = ZipDecoder().decodeStream(input);
@@ -66,22 +66,20 @@ _StreamExtractResult _extractZipFromFileInIsolate(
         final segments = rel.split('/').where((s) => s.isNotEmpty).toList();
         if (segments.isEmpty || segments.contains('..')) continue;
 
-        final targetPath = p.normalize(p.joinAll([uploadsRootPath, ...segments]));
+        final targetPath = p.normalize(p.joinAll([stagingRootPath, ...segments]));
         if (!targetPath.startsWith(rootNorm)) continue;
 
         final targetFile = File(targetPath);
-        if (replaceExisting || !targetFile.existsSync()) {
-          if (!targetFile.parent.existsSync()) {
-            targetFile.parent.createSync(recursive: true);
-          }
-          final out = OutputFileStream(targetPath);
-          try {
-            file.writeContent(out);
-          } finally {
-            out.closeSync();
-          }
-          importedMediaFiles++;
+        if (!targetFile.parent.existsSync()) {
+          targetFile.parent.createSync(recursive: true);
         }
+        final out = OutputFileStream(targetPath);
+        try {
+          file.writeContent(out);
+        } finally {
+          out.closeSync();
+        }
+        importedMediaFiles++;
         file.clear();
       }
     }
@@ -90,6 +88,243 @@ _StreamExtractResult _extractZipFromFileInIsolate(
   }
 
   return (exportJsonText: exportJsonText, importedMediaFiles: importedMediaFiles);
+}
+
+/// Tracks staged media mutations so any filesystem or SQLite failure rolls
+/// back both overwritten files and newly created files/directories cleanly.
+class _MediaCommitSession {
+  final Directory uploadsRoot;
+  final bool replaceExisting;
+  final Set<String> _handledPaths = <String>{};
+  final List<File> _createdFiles = <File>[];
+  final List<Directory> _createdDirs = <Directory>[];
+  final List<(File target, File backup)> _backedUpFiles =
+      <(File target, File backup)>[];
+  Directory? _rollbackDir;
+  bool _rolledBack = false;
+
+  String? get rollbackDirPath => _rollbackDir?.path;
+
+  _MediaCommitSession(
+    this.uploadsRoot, {
+    required this.replaceExisting,
+  });
+
+  File? _prepareTarget(String relativePath) {
+    final segments =
+        relativePath.replaceAll('\\', '/').split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty || segments.contains('..')) return null;
+    final rootNorm = p.normalize(uploadsRoot.path) + p.separator;
+    final targetPath = p.normalize(p.joinAll([uploadsRoot.path, ...segments]));
+    if (!targetPath.startsWith(rootNorm)) return null;
+    if (!_handledPaths.add(targetPath)) return null;
+
+    final targetFile = File(targetPath);
+    final existed = targetFile.existsSync();
+    if (!replaceExisting && existed) return null;
+
+    _ensureParentDirs(targetFile.parent);
+    if (existed) {
+      _rollbackDir ??= Directory.systemTemp.createTempSync('delta_media_rollback_');
+      final backup = File(p.join(_rollbackDir!.path, '${_backedUpFiles.length}.bak'));
+      targetFile.copySync(backup.path);
+      _backedUpFiles.add((targetFile, backup));
+    } else {
+      _createdFiles.add(targetFile);
+    }
+    return targetFile;
+  }
+
+  void _ensureParentDirs(Directory targetParent) {
+    final rootNorm = p.normalize(uploadsRoot.path);
+    final targetNorm = p.normalize(targetParent.path);
+    if (targetParent.existsSync()) return;
+    if (targetNorm == rootNorm) {
+      targetParent.createSync();
+      _createdDirs.add(targetParent);
+      return;
+    }
+    final rel = p.relative(targetNorm, from: rootNorm);
+    final parts = p.split(rel).where((s) => s.isNotEmpty && s != '.').toList();
+    var current = uploadsRoot;
+    if (!current.existsSync()) {
+      current.createSync(recursive: true);
+      _createdDirs.add(current);
+    }
+    for (final part in parts) {
+      current = Directory(p.join(current.path, part));
+      if (!current.existsSync()) {
+        current.createSync();
+        _createdDirs.add(current);
+      }
+    }
+  }
+
+  int commitFromStagingDir(Directory stagingDir) {
+    if (!stagingDir.existsSync()) return 0;
+    var committed = 0;
+    for (final entity in stagingDir.listSync(recursive: true)) {
+      if (entity is! File) continue;
+      final rel = p.relative(entity.path, from: stagingDir.path);
+      final targetFile = _prepareTarget(rel);
+      if (targetFile == null) continue;
+      entity.copySync(targetFile.path);
+      committed++;
+    }
+    return committed;
+  }
+
+  int commitFromBytes(List<_ZipMediaEntry> mediaFiles) {
+    var committed = 0;
+    for (final mediaItem in mediaFiles) {
+      final targetFile = _prepareTarget(mediaItem.relativePath);
+      if (targetFile == null) continue;
+      targetFile.writeAsBytesSync(mediaItem.bytes, flush: true);
+      committed++;
+    }
+    return committed;
+  }
+
+  ({List<String> failures, String? manifestPath}) rollback({Object? importError}) {
+    if (_rolledBack) {
+      return (failures: const <String>[], manifestPath: null);
+    }
+    _rolledBack = true;
+
+    final failures = <String>[];
+    final unrecoveredBackups = <Map<String, String>>[];
+    final failedCreatedDeletes = <Map<String, String>>[];
+    final failedDirDeletes = <Map<String, String>>[];
+
+    for (final created in _createdFiles.reversed) {
+      try {
+        if (created.existsSync()) created.deleteSync();
+      } catch (e) {
+        failures.add('删除新建文件失败：${created.path} ($e)');
+        failedCreatedDeletes.add({'targetPath': created.path, 'error': '$e'});
+      }
+    }
+
+    for (final entry in _backedUpFiles.reversed) {
+      final target = entry.$1;
+      final backup = entry.$2;
+      try {
+        if (!backup.existsSync()) {
+          final reason = '恢复副本不存在';
+          failures.add('恢复旧图片失败（$reason）：${target.path} <- ${backup.path}');
+          unrecoveredBackups.add({
+            'targetPath': target.path,
+            'backupPath': backup.path,
+            'error': reason,
+          });
+          continue;
+        }
+        backup.copySync(target.path);
+      } catch (e) {
+        failures.add('恢复旧图片失败：${target.path} <- ${backup.path} ($e)');
+        unrecoveredBackups.add({
+          'targetPath': target.path,
+          'backupPath': backup.path,
+          'error': '$e',
+        });
+      }
+    }
+
+    for (final dir in _createdDirs.reversed) {
+      try {
+        if (dir.existsSync() && dir.listSync().isEmpty) dir.deleteSync();
+      } catch (e) {
+        failures.add('清理新建目录失败：${dir.path} ($e)');
+        failedDirDeletes.add({'dirPath': dir.path, 'error': '$e'});
+      }
+    }
+
+    String? manifestPath;
+    final dir = _rollbackDir;
+    if (failures.isNotEmpty && dir != null && dir.existsSync()) {
+      final manifest = File(p.join(dir.path, 'recovery_manifest.json'));
+      try {
+        manifest.writeAsStringSync(
+          const JsonEncoder.withIndent('  ').convert({
+            'createdAt': DateTime.now().toIso8601String(),
+            if (importError != null) 'importError': '$importError',
+            'unrecoveredBackups': unrecoveredBackups,
+            'failedCreatedDeletes': failedCreatedDeletes,
+            'failedDirDeletes': failedDirDeletes,
+          }),
+          flush: true,
+        );
+        manifestPath = manifest.path;
+      } catch (e) {
+        failures.add('写入恢复清单失败：${manifest.path} ($e)');
+      }
+    }
+
+    return (failures: failures, manifestPath: manifestPath);
+  }
+
+  void cleanup() {
+    final dir = _rollbackDir;
+    _rollbackDir = null;
+    if (dir != null && dir.existsSync()) {
+      try {
+        dir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+  }
+}
+
+/// Shared atomic ZIP restore coordinator used by both file and byte entrypoints.
+/// Runs media commit inside the SQLite transaction's `beforeCommit` hook so any
+/// media OR database exception rolls back both DB state and filesystem media.
+Future<ImportResult> _runAtomicZipRestore({
+  required ExportSnapshot snapshot,
+  required AppDb db,
+  required MediaStore media,
+  required bool replaceExisting,
+  required int Function(_MediaCommitSession session) commitMedia,
+  Future<void> Function()? afterMediaCommitForTest,
+}) async {
+  final session = _MediaCommitSession(
+    media.uploadsRoot,
+    replaceExisting: replaceExisting,
+  );
+  var committed = false;
+  var rolledBackCleanly = false;
+  try {
+    final result = await db.importSnapshot(
+      snapshot,
+      replaceExisting: replaceExisting,
+      beforeCommit: () async {
+        final count = commitMedia(session);
+        if (afterMediaCommitForTest != null) {
+          await afterMediaCommitForTest();
+        }
+        return count;
+      },
+    );
+    committed = true;
+    return result;
+  } catch (importError, importStack) {
+    final report = session.rollback(importError: importError);
+    if (report.failures.isEmpty) {
+      rolledBackCleanly = true;
+      Error.throwWithStackTrace(importError, importStack);
+    }
+    final recoveryLocation = session.rollbackDirPath == null
+        ? '无旧媒体恢复副本'
+        : '已保留恢复副本于 ${session.rollbackDirPath}'
+            '${report.manifestPath == null ? '' : '（路径映射清单：${report.manifestPath}）'}';
+    throw StateError(
+      '备份导入失败，且媒体回滚不完整（$recoveryLocation）：'
+      '原始错误：$importError；'
+      '回滚失败明细：${report.failures.join('；')}',
+    );
+  } finally {
+    if (committed || rolledBackCleanly) {
+      session.cleanup();
+    }
+  }
 }
 
 Uint8List _encodeZipInIsolate(String jsonText, List<_ZipMediaEntry> uploads) {
@@ -157,6 +392,7 @@ class BackupService {
     required AppDb db,
     required MediaStore media,
     bool replaceExisting = false,
+    @visibleForTesting Future<void> Function()? afterMediaCommitForTest,
   }) async {
     final lowerName = fileName.toLowerCase();
     var looksLikeZip = lowerName.endsWith('.zip');
@@ -176,29 +412,40 @@ class BackupService {
       if (decoded is! Map) {
         throw const FormatException('JSON 备份格式无效');
       }
-      final snapshot = ExportSnapshot.fromJson(Map<String, dynamic>.from(decoded));
+      final snapshot = ExportSnapshot.fromBackupJson(Map<String, dynamic>.from(decoded));
       return db.importSnapshot(snapshot, replaceExisting: replaceExisting);
     }
 
     final zipPath = file.path;
-    final uploadsRootPath = media.uploadsRoot.path;
-    final extracted = await Isolate.run(
-      () => _extractZipFromFileInIsolate(zipPath, uploadsRootPath, replaceExisting),
-    );
-    if (extracted.exportJsonText == null) {
-      throw const FormatException('压缩包内未找到 export.json（请确认是 Delta 导出的 .zip 备份）。');
-    }
+    final stagingDir = await Directory.systemTemp.createTemp('delta_restore_stage_');
+    try {
+      final extracted = await Isolate.run(
+        () => _extractZipFromFileInIsolate(zipPath, stagingDir.path),
+      );
+      if (extracted.exportJsonText == null) {
+        throw const FormatException('压缩包内未找到 export.json（请确认是 Delta 导出的 .zip 备份）。');
+      }
 
-    final decodedJson = jsonDecode(extracted.exportJsonText!);
-    if (decodedJson is! Map) {
-      throw const FormatException('export.json 格式无效');
+      final decodedJson = jsonDecode(extracted.exportJsonText!);
+      if (decodedJson is! Map) {
+        throw const FormatException('export.json 格式无效');
+      }
+      final snapshot = ExportSnapshot.fromBackupJson(Map<String, dynamic>.from(decodedJson));
+      return await _runAtomicZipRestore(
+        snapshot: snapshot,
+        db: db,
+        media: media,
+        replaceExisting: replaceExisting,
+        commitMedia: (session) => session.commitFromStagingDir(stagingDir),
+        afterMediaCommitForTest: afterMediaCommitForTest,
+      );
+    } finally {
+      if (stagingDir.existsSync()) {
+        try {
+          stagingDir.deleteSync(recursive: true);
+        } catch (_) {}
+      }
     }
-    final snapshot = ExportSnapshot.fromJson(Map<String, dynamic>.from(decodedJson));
-    return db.importSnapshot(
-      snapshot,
-      replaceExisting: replaceExisting,
-      importedMediaFiles: extracted.importedMediaFiles,
-    );
   }
 
   static Future<Uint8List> exportZipBytes(
@@ -226,6 +473,7 @@ class BackupService {
     required AppDb db,
     required MediaStore media,
     bool replaceExisting = false,
+    @visibleForTesting Future<void> Function()? afterMediaCommitForTest,
   }) async {
     final lowerName = fileName.toLowerCase();
     final looksLikeZip = lowerName.endsWith('.zip') ||
@@ -236,7 +484,7 @@ class BackupService {
       if (decoded is! Map) {
         throw const FormatException('JSON 备份格式无效');
       }
-      final snapshot = ExportSnapshot.fromJson(Map<String, dynamic>.from(decoded));
+      final snapshot = ExportSnapshot.fromBackupJson(Map<String, dynamic>.from(decoded));
       return db.importSnapshot(snapshot, replaceExisting: replaceExisting);
     }
 
@@ -249,32 +497,14 @@ class BackupService {
     if (decodedJson is! Map) {
       throw const FormatException('export.json 格式无效');
     }
-    final snapshot = ExportSnapshot.fromJson(Map<String, dynamic>.from(decodedJson));
-
-    var importedMediaFiles = 0;
-    final rootNorm = p.normalize(media.uploadsRoot.path) + p.separator;
-
-    for (final mediaItem in bundle.mediaFiles) {
-      final segments = mediaItem.relativePath.split('/').where((s) => s.isNotEmpty).toList();
-      if (segments.isEmpty || segments.contains('..')) continue;
-
-      final targetPath = p.normalize(p.joinAll([media.uploadsRoot.path, ...segments]));
-      if (!targetPath.startsWith(rootNorm)) continue;
-
-      final targetFile = File(targetPath);
-      if (replaceExisting || !targetFile.existsSync()) {
-        if (!targetFile.parent.existsSync()) {
-          await targetFile.parent.create(recursive: true);
-        }
-        await targetFile.writeAsBytes(mediaItem.bytes, flush: true);
-        importedMediaFiles++;
-      }
-    }
-
-    return db.importSnapshot(
-      snapshot,
+    final snapshot = ExportSnapshot.fromBackupJson(Map<String, dynamic>.from(decodedJson));
+    return await _runAtomicZipRestore(
+      snapshot: snapshot,
+      db: db,
+      media: media,
       replaceExisting: replaceExisting,
-      importedMediaFiles: importedMediaFiles,
+      commitMedia: (session) => session.commitFromBytes(bundle.mediaFiles),
+      afterMediaCommitForTest: afterMediaCommitForTest,
     );
   }
 }

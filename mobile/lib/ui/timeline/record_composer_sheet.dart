@@ -7,6 +7,8 @@ import '../../data/media_store.dart';
 import '../../models/delta_models.dart';
 import '../../services/ai_client.dart';
 import '../settings/food_catalog_page.dart';
+import '../widgets/network_consent.dart';
+import '../widgets/offline_food_sheet.dart';
 import '../widgets/shared_widgets.dart';
 
 /// Both quick-entry surfaces confirm a numeric weight before any write or AI call.
@@ -424,7 +426,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
     try {
       final aiConfig = await widget.db.getAiConfig();
       final route = aiConfig.resolveRoute(_pickedImages.isNotEmpty);
-      if (isWeight || route.apiKey.isEmpty) {
+      if (isWeight) {
         final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
         await widget.db.insertEntry(
           occurredDate: _composerDate,
@@ -434,12 +436,98 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
           mediaUrls: mediaUrls,
           summary: guessed.summary,
           payload: guessed.payload,
-          aiComment: isWeight ? '' : '未配置 AI，已直接记下。',
+          aiComment: '',
           status: EntryStatuses.confirmed,
         );
         await widget.onRefresh();
         if (mounted) Navigator.pop(context);
-        widget.onToast(isWeight ? '体重已保存' : '未配置 AI，已直接保存');
+        widget.onToast('体重已保存');
+        return;
+      }
+
+      if (route.apiKey.isEmpty) {
+        if (_pickedImages.isEmpty && raw.isNotEmpty) {
+          final calibrated = await widget.db.listCalibratedFoods();
+          final candidates = FoodCatalog.matchOfflineCandidates(
+            rawText: raw,
+            calibratedFoods: calibrated,
+            catalog: _foodCatalog,
+          );
+          if (candidates.isNotEmpty) {
+            if (mounted) setState(() => _busy = false);
+            if (!mounted) return;
+            final decision = await showOfflineFoodCandidateSheet(
+              context,
+              rawText: raw,
+              targetDate: _composerDate,
+              candidates: candidates,
+            );
+            if (decision == null || !mounted) return;
+            if (decision is OfflineFoodKeepNoteOnly) {
+              await widget.db.insertEntry(
+                occurredDate: _composerDate,
+                occurredAt: occurredAt,
+                kind: EntryKinds.note,
+                rawText: raw,
+                mediaUrls: const [],
+                summary: guessed.summary,
+                payload: const {},
+                aiComment: '仅存原话，未计入热量。',
+                status: EntryStatuses.confirmed,
+              );
+              await widget.onRefresh();
+              if (mounted) Navigator.pop(context);
+              widget.onToast('已保存为随记，未计入热量');
+              return;
+            }
+            if (decision is OfflineFoodConfirmed) {
+              await widget.db.insertEntry(
+                occurredDate: _composerDate,
+                occurredAt: occurredAt,
+                kind: EntryKinds.meal,
+                rawText: raw,
+                mediaUrls: const [],
+                summary: decision.summary,
+                payload: decision.payload,
+                aiComment: decision.aiComment,
+                status: EntryStatuses.confirmed,
+              );
+              await widget.onRefresh();
+              if (mounted) Navigator.pop(context);
+              widget.onToast('已记入「${decision.summary}」（${decision.candidate.sourceLabel}）');
+              return;
+            }
+          }
+        }
+        final mediaUrls = await widget.media.saveImageFiles(_pickedImages);
+        await widget.db.insertEntry(
+          occurredDate: _composerDate,
+          occurredAt: occurredAt,
+          kind: guessed.kind,
+          rawText: raw,
+          mediaUrls: mediaUrls,
+          summary: guessed.summary,
+          payload: guessed.payload,
+          aiComment: '未配置 AI，已保存为随记，未计入热量。',
+          status: EntryStatuses.confirmed,
+        );
+        await widget.onRefresh();
+        if (mounted) Navigator.pop(context);
+        widget.onToast('已保存为随记，未计入热量');
+        return;
+      }
+
+      if (!mounted) return;
+      final consentOk = await ensureAiNetworkConsent(
+        context,
+        db: widget.db,
+        config: aiConfig,
+        imageCount: _pickedImages.length,
+        textDataCategories: '输入的文字、当前画像与近期记录摘要',
+        imageDataCategories: '输入的文字、附加图片与近期记录摘要',
+      );
+      if (!consentOk) {
+        if (mounted) setState(() => _busy = false);
         return;
       }
 

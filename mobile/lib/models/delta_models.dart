@@ -15,6 +15,59 @@ abstract final class EntryStatuses {
   static const String pendingAi = 'pending_ai';
 }
 
+enum DailyDietStatus {
+  pending,
+  empty,
+  partial,
+  completed;
+
+  String get label => switch (this) {
+        DailyDietStatus.pending => '待整理',
+        DailyDietStatus.empty => '未记录',
+        DailyDietStatus.partial => '部分记录',
+        DailyDietStatus.completed => '已完成',
+      };
+}
+
+abstract final class NetworkConsentScopes {
+  static const String onlinePoem = 'poem:v2.jinrishici.com';
+  static const String weatherForecast = 'weather:api.open-meteo.com';
+  static const String weatherSearch = 'weather_search:online';
+
+  static String hostOf(String baseUrl) {
+    final trimmed = baseUrl.trim();
+    if (trimmed.isEmpty) return '';
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.host.trim().isNotEmpty) {
+      return uri.host.trim().toLowerCase();
+    }
+    return trimmed.replaceAll(RegExp(r'^https?://'), '').split('/').first.toLowerCase();
+  }
+
+  static String aiHost(String baseUrl) {
+    final host = hostOf(baseUrl);
+    return host.isEmpty ? 'ai:unknown' : 'ai:$host';
+  }
+
+  static String aiPing(String baseUrl) => '${aiHost(baseUrl)}:ping';
+  static String aiText(String baseUrl) => '${aiHost(baseUrl)}:text';
+  static String aiImages(String baseUrl) => '${aiHost(baseUrl)}:images';
+  static String aiVisionOcr(String baseUrl) => '${aiHost(baseUrl)}:vision_ocr';
+
+  /// Legacy bare `ai:<host>` scopes did not distinguish data categories
+  /// (e.g. ping vs photos) and must never auto-authorize new requests.
+  static bool isLegacyBareAiHostScope(String scope) =>
+      scope.startsWith('ai:') && !scope.substring(3).contains(':');
+}
+
+final RegExp isoDateKeyPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+bool isValidIsoDateKey(String raw) => isoDateKeyPattern.hasMatch(raw.trim());
+
+bool entryAffectsDiet(String kind, String status) =>
+    kind == EntryKinds.meal ||
+    (kind == EntryKinds.note && status == EntryStatuses.pendingAi);
+
 const List<String> kBodyStateTags = ['晚睡', '酸痛', '高钠', '储水'];
 
 abstract final class WeatherConditions {
@@ -282,9 +335,12 @@ class EntryItem {
   }
 
   int get kcal => knownKcal ?? 0;
-  double get proteinG => _toDouble(payload['protein_g']) ?? 0;
-  double get carbsG => _toDouble(payload['carbs_g']) ?? 0;
-  double get fatG => _toDouble(payload['fat_g']) ?? 0;
+  double? get knownProteinG => _nonNegDouble(payload['protein_g']);
+  double? get knownCarbsG => _nonNegDouble(payload['carbs_g']);
+  double? get knownFatG => _nonNegDouble(payload['fat_g']);
+  double get proteinG => knownProteinG ?? 0;
+  double get carbsG => knownCarbsG ?? 0;
+  double get fatG => knownFatG ?? 0;
   bool get isHighSodium => _toBool(payload['is_high_sodium']);
   bool get isHalved => _toBool(payload['is_halved']);
   int get activeKcal => _toInt(payload['active_kcal']);
@@ -403,6 +459,9 @@ class UserProfile {
   final int? carbsGoalG;
   final int? fatGoalG;
   final String preferences;
+  final bool budgetConfirmed;
+  final bool budgetNeedsReview;
+  final bool targetWeightConfirmed;
 
   const UserProfile({
     this.gender = '男',
@@ -417,7 +476,29 @@ class UserProfile {
     this.carbsGoalG,
     this.fatGoalG,
     this.preferences = '工作日上下班骑行通勤约20km；中午吃食堂；晚餐15分钟快手菜；希望稳步减脂不掉代谢',
+    this.budgetConfirmed = true,
+    this.budgetNeedsReview = false,
+    this.targetWeightConfirmed = true,
   });
+
+  const UserProfile.unconfigured({
+    this.gender = '男',
+    this.age = 31,
+    this.heightCm = 165,
+    this.bmrKcal = 1590,
+    this.sedentaryTdeeKcal = 1900,
+    this.targetWeightJin = 132.0,
+    this.dailyCalorieBudget = 1900,
+    this.exerciseBonusRatio = 0.5,
+    this.proteinGoalG,
+    this.carbsGoalG,
+    this.fatGoalG,
+    this.preferences = '',
+  })  : budgetConfirmed = false,
+        budgetNeedsReview = false,
+        targetWeightConfirmed = false;
+
+  int? get confirmedBaseBudgetKcal => budgetConfirmed ? dailyCalorieBudget : null;
 
   /// Mifflin-St Jeor BMR estimation based on gender, age, height and weight (jin).
   int estimateBmr({double? currentWeightJin}) {
@@ -449,11 +530,36 @@ class UserProfile {
     return ((dailyCalorieBudget * 0.27) / 9.0).round().clamp(30, 140);
   }
 
+  /// Confirmed macro goals return null when the user has neither set custom
+  /// macro goals nor confirmed a daily calorie budget.
+  int? get confirmedProteinGoalG {
+    if (proteinGoalG != null && proteinGoalG! > 0) return proteinGoalG!;
+    return budgetConfirmed ? effectiveProteinGoalG : null;
+  }
+
+  int? get confirmedCarbsGoalG {
+    if (carbsGoalG != null && carbsGoalG! > 0) return carbsGoalG!;
+    return budgetConfirmed ? effectiveCarbsGoalG : null;
+  }
+
+  int? get confirmedFatGoalG {
+    if (fatGoalG != null && fatGoalG! > 0) return fatGoalG!;
+    return budgetConfirmed ? effectiveFatGoalG : null;
+  }
+
   factory UserProfile.fromJson(Map<String, dynamic> json) {
     final rawRatio = _toDouble(json['exerciseBonusRatio']) ?? 0.5;
     final rawP = json['proteinGoalG'] != null ? _toInt(json['proteinGoalG']) : null;
     final rawC = json['carbsGoalG'] != null ? _toInt(json['carbsGoalG']) : null;
     final rawF = json['fatGoalG'] != null ? _toInt(json['fatGoalG']) : null;
+    final hasConfirmedKey = json.containsKey('budgetConfirmed');
+    final budgetConfirmed = hasConfirmedKey ? _toBool(json['budgetConfirmed']) : false;
+    final budgetNeedsReview = json.containsKey('budgetNeedsReview')
+        ? _toBool(json['budgetNeedsReview'])
+        : !hasConfirmedKey;
+    final targetWeightConfirmed = json.containsKey('targetWeightConfirmed')
+        ? _toBool(json['targetWeightConfirmed'])
+        : false;
     return UserProfile(
       gender: (json['gender'] ?? '男').toString(),
       age: _toInt(json['age'], fallback: 31),
@@ -467,6 +573,9 @@ class UserProfile {
       carbsGoalG: rawC != null && rawC > 0 ? rawC : null,
       fatGoalG: rawF != null && rawF > 0 ? rawF : null,
       preferences: (json['preferences'] ?? '').toString(),
+      budgetConfirmed: budgetConfirmed,
+      budgetNeedsReview: budgetNeedsReview,
+      targetWeightConfirmed: targetWeightConfirmed,
     );
   }
 
@@ -483,6 +592,9 @@ class UserProfile {
         if (carbsGoalG != null && carbsGoalG! > 0) 'carbsGoalG': carbsGoalG,
         if (fatGoalG != null && fatGoalG! > 0) 'fatGoalG': fatGoalG,
         'preferences': preferences,
+        'budgetConfirmed': budgetConfirmed,
+        if (budgetNeedsReview) 'budgetNeedsReview': budgetNeedsReview,
+        'targetWeightConfirmed': targetWeightConfirmed,
       };
 
   UserProfile copyWith({
@@ -501,6 +613,9 @@ class UserProfile {
     int? fatGoalG,
     bool clearFatGoal = false,
     String? preferences,
+    bool? budgetConfirmed,
+    bool? budgetNeedsReview,
+    bool? targetWeightConfirmed,
   }) {
     return UserProfile(
       gender: gender ?? this.gender,
@@ -515,6 +630,9 @@ class UserProfile {
       carbsGoalG: clearCarbsGoal ? null : (carbsGoalG ?? this.carbsGoalG),
       fatGoalG: clearFatGoal ? null : (fatGoalG ?? this.fatGoalG),
       preferences: preferences ?? this.preferences,
+      budgetConfirmed: budgetConfirmed ?? this.budgetConfirmed,
+      budgetNeedsReview: budgetNeedsReview ?? this.budgetNeedsReview,
+      targetWeightConfirmed: targetWeightConfirmed ?? this.targetWeightConfirmed,
     );
   }
 }
@@ -799,6 +917,8 @@ class DailyEnergySummary {
   final bool hasConfirmedMeal;
   final bool hasUnknownMealEnergy;
   final bool hasPendingMeal;
+  final bool isClosedByUser;
+  final bool isReopened;
 
   const DailyEnergySummary({
     required this.date,
@@ -812,10 +932,26 @@ class DailyEnergySummary {
     required this.hasConfirmedMeal,
     required this.hasUnknownMealEnergy,
     required this.hasPendingMeal,
+    this.isClosedByUser = false,
+    this.isReopened = false,
   });
 
   bool get hasDeterminedRemaining => remainingKcal != null;
   bool get isOverBudget => remainingKcal != null && remainingKcal! < 0;
+
+  DailyDietStatus get dietStatus {
+    if (hasPendingMeal || hasUnknownMealEnergy) {
+      return DailyDietStatus.pending;
+    }
+    if (!hasConfirmedMeal) {
+      return DailyDietStatus.empty;
+    }
+    return isClosedByUser ? DailyDietStatus.completed : DailyDietStatus.partial;
+  }
+
+  bool get isClosed => dietStatus == DailyDietStatus.completed;
+  bool get canCloseDiet =>
+      hasConfirmedMeal && !hasPendingMeal && !hasUnknownMealEnergy && !isClosedByUser;
 
   factory DailyEnergySummary.fromTotals({
     required String date,
@@ -827,6 +963,8 @@ class DailyEnergySummary {
     required bool hasConfirmedMeal,
     bool hasUnknownMealEnergy = false,
     bool hasPendingMeal = false,
+    bool isClosedByUser = false,
+    bool isReopened = false,
   }) {
     int? exerciseBonusKcal;
     if (exerciseBonusRatio != null && exerciseBonusRatio.isFinite) {
@@ -854,6 +992,8 @@ class DailyEnergySummary {
       hasConfirmedMeal: hasConfirmedMeal,
       hasUnknownMealEnergy: hasUnknownMealEnergy,
       hasPendingMeal: hasPendingMeal,
+      isClosedByUser: isClosedByUser,
+      isReopened: isReopened,
     );
   }
 
@@ -862,6 +1002,8 @@ class DailyEnergySummary {
     required Iterable<EntryItem> entries,
     required int? baseBudgetKcal,
     required double? exerciseBonusRatio,
+    bool isClosedByUser = false,
+    bool isReopened = false,
   }) {
     var workoutKcal = 0;
     var intakeKcal = 0;
@@ -883,9 +1025,7 @@ class DailyEnergySummary {
         } else if (entry.kind == EntryKinds.workout) {
           workoutKcal += entry.activeKcal;
         }
-      } else if (entry.kind == EntryKinds.meal ||
-          (entry.kind == EntryKinds.note &&
-              entry.status == EntryStatuses.pendingAi)) {
+      } else if (entryAffectsDiet(entry.kind, entry.status)) {
         hasPendingMeal = true;
       }
     }
@@ -900,8 +1040,81 @@ class DailyEnergySummary {
       hasConfirmedMeal: confirmedMealCount > 0,
       hasUnknownMealEnergy: hasUnknownMealEnergy,
       hasPendingMeal: hasPendingMeal,
+      isClosedByUser: isClosedByUser,
+      isReopened: isReopened,
     );
   }
+}
+
+class WeeklyDietSummary {
+  final int totalDays;
+  final int completedDays;
+  final int partialDays;
+  final int emptyDays;
+  final int pendingDays;
+  final int completedWithBudgetDays;
+  final int withinBudgetDays;
+  final int? avgCompletedIntakeKcal;
+
+  const WeeklyDietSummary({
+    this.totalDays = 0,
+    this.completedDays = 0,
+    this.partialDays = 0,
+    this.emptyDays = 0,
+    this.pendingDays = 0,
+    this.completedWithBudgetDays = 0,
+    this.withinBudgetDays = 0,
+    this.avgCompletedIntakeKcal,
+  });
+
+  factory WeeklyDietSummary.fromEnergies(Iterable<DailyEnergySummary> days) {
+    var total = 0;
+    var completed = 0;
+    var partial = 0;
+    var empty = 0;
+    var pending = 0;
+    var withBudget = 0;
+    var withinBudget = 0;
+    var completedIntakeSum = 0;
+
+    for (final day in days) {
+      total++;
+      switch (day.dietStatus) {
+        case DailyDietStatus.completed:
+          completed++;
+          completedIntakeSum += day.intakeKcal;
+          if (day.effectiveBudgetKcal != null && day.remainingKcal != null) {
+            withBudget++;
+            if (day.remainingKcal! >= 0) withinBudget++;
+          }
+        case DailyDietStatus.partial:
+          partial++;
+        case DailyDietStatus.empty:
+          empty++;
+        case DailyDietStatus.pending:
+          pending++;
+      }
+    }
+
+    return WeeklyDietSummary(
+      totalDays: total,
+      completedDays: completed,
+      partialDays: partial,
+      emptyDays: empty,
+      pendingDays: pending,
+      completedWithBudgetDays: withBudget,
+      withinBudgetDays: withinBudget,
+      avgCompletedIntakeKcal:
+          completed > 0 ? (completedIntakeSum / completed).round() : null,
+    );
+  }
+
+  String get coverageText =>
+      totalDays > 0 ? '完整度 $completedDays/$totalDays 天' : '暂无可比较数据';
+
+  String? get withinBudgetText => completedWithBudgetDays > 0
+      ? '预算内 $withinBudgetDays/$completedWithBudgetDays'
+      : null;
 }
 
 class DailySummary {
@@ -919,6 +1132,12 @@ class DailySummary {
   final int draftCount;
   final int pendingAiCount;
   final DailyEnergySummary? energy;
+  final bool hasAnyKnownProtein;
+  final bool hasAnyKnownCarbs;
+  final bool hasAnyKnownFat;
+  final bool hasUnknownProtein;
+  final bool hasUnknownCarbs;
+  final bool hasUnknownFat;
 
   const DailySummary({
     required this.date,
@@ -935,24 +1154,57 @@ class DailySummary {
     required this.draftCount,
     this.pendingAiCount = 0,
     this.energy,
+    this.hasAnyKnownProtein = true,
+    this.hasAnyKnownCarbs = true,
+    this.hasAnyKnownFat = true,
+    this.hasUnknownProtein = false,
+    this.hasUnknownCarbs = false,
+    this.hasUnknownFat = false,
   });
 
   bool get hasConfirmedMeal => energy?.hasConfirmedMeal ?? intakeKcal > 0;
   bool get hasUnknownMealEnergy => energy?.hasUnknownMealEnergy ?? false;
   bool get hasPendingMeal => energy?.hasPendingMeal ?? false;
 
+  String formatMacroText(double value, {required bool hasAnyKnown, required bool hasUnknown}) {
+    if (!hasConfirmedMeal) return '未记录';
+    if (!hasAnyKnown) return '待补充';
+    final numText = value == value.roundToDouble()
+        ? '${value.round()}g'
+        : '${value.toStringAsFixed(1)}g';
+    return hasUnknown ? '已记 $numText（部分待补充）' : numText;
+  }
+
+  String get proteinText => formatMacroText(
+        proteinG,
+        hasAnyKnown: hasAnyKnownProtein,
+        hasUnknown: hasUnknownProtein,
+      );
+  String get carbsText => formatMacroText(
+        carbsG,
+        hasAnyKnown: hasAnyKnownCarbs,
+        hasUnknown: hasUnknownCarbs,
+      );
+  String get fatText => formatMacroText(
+        fatG,
+        hasAnyKnown: hasAnyKnownFat,
+        hasUnknown: hasUnknownFat,
+      );
+
   DailyEnergySummary resolveEnergy(UserProfile profile) {
     if (energy != null) return energy!;
     final hasMeal = intakeKcal > 0;
-    final bonus = budgetKcal - profile.dailyCalorieBudget;
+    final baseBudget = profile.confirmedBaseBudgetKcal;
+    final bonus = baseBudget == null ? (workoutKcal * profile.exerciseBonusRatio).round() : budgetKcal - baseBudget;
+    final effectiveBudget = baseBudget == null ? null : budgetKcal;
     return DailyEnergySummary(
       date: date,
-      baseBudgetKcal: profile.dailyCalorieBudget,
+      baseBudgetKcal: baseBudget,
       workoutKcal: workoutKcal,
       exerciseBonusKcal: bonus >= 0 ? bonus : null,
-      effectiveBudgetKcal: budgetKcal,
+      effectiveBudgetKcal: effectiveBudget,
       intakeKcal: intakeKcal,
-      remainingKcal: hasMeal ? remainingKcal : null,
+      remainingKcal: (hasMeal && effectiveBudget != null) ? remainingKcal : null,
       confirmedMealCount: hasMeal ? 1 : 0,
       hasConfirmedMeal: hasMeal,
       hasUnknownMealEnergy: false,
@@ -987,6 +1239,7 @@ class WeeklySummary {
   final int previousWeightDays;
   final double? weeklyRateJin;
   final String? estimatedGoalDate;
+  final WeeklyDietSummary dietSummary;
 
   const WeeklySummary({
     this.distanceKm = 0,
@@ -996,6 +1249,7 @@ class WeeklySummary {
     this.previousWeightDays = 0,
     this.weeklyRateJin,
     this.estimatedGoalDate,
+    this.dietSummary = const WeeklyDietSummary(),
   });
 }
 
@@ -1020,7 +1274,7 @@ class CalorieDay {
     return energy ??
         DailyEnergySummary.fromTotals(
           date: date,
-          baseBudgetKcal: profile.dailyCalorieBudget,
+          baseBudgetKcal: profile.confirmedBaseBudgetKcal,
           exerciseBonusRatio: profile.exerciseBonusRatio,
           workoutKcal: workoutKcal,
           knownIntakeKcal: intakeKcal,
@@ -1172,6 +1426,7 @@ class ExportSnapshot {
   final List<String> bodyTagOptions;
   final Map<String, DailyWeather> dailyWeather;
   final List<CalibratedFood> calibratedFoods;
+  final Set<String> closedDietDays;
   final AiConfig? aiConfig;
 
   const ExportSnapshot({
@@ -1184,8 +1439,102 @@ class ExportSnapshot {
     this.bodyTagOptions = const [],
     this.dailyWeather = const {},
     this.calibratedFoods = const [],
+    this.closedDietDays = const {},
     this.aiConfig,
   });
+
+  /// Validates an imported backup JSON object before any DB write or media overwrite.
+  /// Rejects missing/malformed top-level fields and invalid entry/message structures
+  /// while preserving legitimate empty backups and legacy optional fields.
+  factory ExportSnapshot.fromBackupJson(Map<String, dynamic> json) {
+    final exportedAt = json['exportedAt'];
+    if (exportedAt is! String || exportedAt.trim().isEmpty) {
+      throw const FormatException('备份缺少有效的 exportedAt 时间戳');
+    }
+    if (json['profile'] is! Map) {
+      throw const FormatException('备份缺少有效的 profile 字段');
+    }
+    final entriesRaw = json['entries'];
+    if (entriesRaw is! List) {
+      throw const FormatException('备份缺少有效的 entries 列表');
+    }
+    final trashRaw = json['trashEntries'];
+    if (trashRaw is! List) {
+      throw const FormatException('备份缺少有效的 trashEntries 列表');
+    }
+    final messagesRaw = json['messages'];
+    if (messagesRaw is! List) {
+      throw const FormatException('备份缺少有效的 messages 列表');
+    }
+
+    void validateEntryList(List rawList, String fieldName) {
+      for (var i = 0; i < rawList.length; i++) {
+        final item = rawList[i];
+        if (item is! Map) {
+          throw FormatException('备份 $fieldName[$i] 不是有效对象');
+        }
+        final map = Map<String, dynamic>.from(item);
+        final date = map['occurredDate'];
+        if (date is! String || !isValidIsoDateKey(date)) {
+          throw FormatException('备份 $fieldName[$i] 缺少有效日期 occurredDate');
+        }
+        final kind = map['kind'];
+        if (kind is! String || kind.trim().isEmpty) {
+          throw FormatException('备份 $fieldName[$i] 缺少有效类型 kind');
+        }
+        if (map.containsKey('payload') &&
+            map['payload'] != null &&
+            map['payload'] is! Map) {
+          throw FormatException('备份 $fieldName[$i] payload 格式无效');
+        }
+        if (map.containsKey('mediaUrls') &&
+            map['mediaUrls'] != null &&
+            map['mediaUrls'] is! List) {
+          throw FormatException('备份 $fieldName[$i] mediaUrls 格式无效');
+        }
+      }
+    }
+
+    validateEntryList(entriesRaw, 'entries');
+    validateEntryList(trashRaw, 'trashEntries');
+
+    for (var i = 0; i < messagesRaw.length; i++) {
+      final item = messagesRaw[i];
+      if (item is! Map) {
+        throw FormatException('备份 messages[$i] 不是有效对象');
+      }
+      final map = Map<String, dynamic>.from(item);
+      if (map['role'] is! String || map['role'].toString().trim().isEmpty) {
+        throw FormatException('备份 messages[$i] 缺少有效 role');
+      }
+      if (map['content'] is! String) {
+        throw FormatException('备份 messages[$i] 缺少有效 content');
+      }
+    }
+
+    if (json['bodyTags'] != null && json['bodyTags'] is! Map) {
+      throw const FormatException('备份 bodyTags 格式无效');
+    }
+    if (json['bodyTagOptions'] != null && json['bodyTagOptions'] is! List) {
+      throw const FormatException('备份 bodyTagOptions 格式无效');
+    }
+    if (json['dailyWeather'] != null && json['dailyWeather'] is! Map) {
+      throw const FormatException('备份 dailyWeather 格式无效');
+    }
+    final rawCal = json['calibratedFoods'] ?? json['calibrated_foods'];
+    if (rawCal != null && rawCal is! List) {
+      throw const FormatException('备份 calibratedFoods 格式无效');
+    }
+    final rawClosed = json['closedDietDays'] ?? json['closed_diet_days'];
+    if (rawClosed != null && rawClosed is! List) {
+      throw const FormatException('备份 closedDietDays 格式无效');
+    }
+    if (json['aiConfig'] != null && json['aiConfig'] is! Map) {
+      throw const FormatException('备份 aiConfig 格式无效');
+    }
+
+    return ExportSnapshot.fromJson(json);
+  }
 
   factory ExportSnapshot.fromJson(Map<String, dynamic> json) {
     final parsedTags = <String, List<String>>{};
@@ -1242,11 +1591,20 @@ class ExportSnapshot {
       }
     }
 
+      final parsedClosedDays = <String>{};
+    final rawClosedDays = json['closedDietDays'] ?? json['closed_diet_days'];
+    if (rawClosedDays is List) {
+      for (final item in rawClosedDays) {
+        final d = item.toString().trim();
+        if (isValidIsoDateKey(d)) parsedClosedDays.add(d);
+      }
+    }
+
     return ExportSnapshot(
       exportedAt: (json['exportedAt'] ?? '').toString(),
       profile: json['profile'] is Map
           ? UserProfile.fromJson(Map<String, dynamic>.from(json['profile'] as Map))
-          : const UserProfile(),
+          : const UserProfile.unconfigured(),
       entries: (json['entries'] as List? ?? const [])
           .whereType<Map>()
           .map((e) => EntryItem.fromJson(Map<String, dynamic>.from(e)))
@@ -1263,6 +1621,7 @@ class ExportSnapshot {
       bodyTagOptions: parsedTagOptions,
       dailyWeather: parsedWeather,
       calibratedFoods: parsedCalibratedFoods,
+      closedDietDays: parsedClosedDays,
       aiConfig: json['aiConfig'] is Map
           ? AiConfig.fromJson(Map<String, dynamic>.from(json['aiConfig'] as Map))
           : null,
@@ -1283,6 +1642,8 @@ class ExportSnapshot {
           },
         if (calibratedFoods.isNotEmpty)
           'calibratedFoods': calibratedFoods.map((f) => f.toJson()).toList(),
+        if (closedDietDays.isNotEmpty)
+          'closedDietDays': (closedDietDays.toList()..sort()),
         if (aiConfig != null) 'aiConfig': aiConfig!.toJson(),
       };
 }
@@ -1346,6 +1707,12 @@ double? _toDouble(Object? v) {
     return (parsed != null && parsed.isFinite) ? parsed : null;
   }
   return null;
+}
+
+double? _nonNegDouble(Object? v) {
+  final d = _toDouble(v);
+  if (d == null || !d.isFinite || d < 0) return null;
+  return d;
 }
 
 bool _toBool(Object? v) {

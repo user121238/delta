@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import '../models/delta_models.dart';
 
 class FoodUnit {
   final String label;
@@ -38,6 +39,80 @@ class FoodCatalogItem {
       protein: double.parse((proteinG * ratio).toStringAsFixed(1)),
       carbs: double.parse((carbsG * ratio).toStringAsFixed(1)),
       fat: double.parse((fatG * ratio).toStringAsFixed(1)),
+    );
+  }
+}
+
+class OfflineFoodCandidate {
+  final String name;
+  final String sourceLabel;
+  final String basisText;
+  final String detailHint;
+  final FoodCatalogItem? catalogItem;
+  final CalibratedFood? calibratedFood;
+  final List<FoodUnit> units;
+
+  const OfflineFoodCandidate({
+    required this.name,
+    required this.sourceLabel,
+    required this.basisText,
+    this.detailHint = '',
+    this.catalogItem,
+    this.calibratedFood,
+    this.units = const [],
+  });
+
+  bool get isCalibrated => calibratedFood != null;
+  bool get hasReliableUnit => isCalibrated || units.isNotEmpty;
+
+  ({
+    int kcal,
+    double protein,
+    double carbs,
+    double fat,
+    String amountLabel,
+    String conversionNote,
+  }) estimate({double count = 1.0, FoodUnit? unit, double? customGrams}) {
+    if (calibratedFood != null) {
+      final cal = calibratedFood!;
+      final safeCount = (!count.isFinite || count <= 0) ? 1.0 : count;
+      final pLabel = cal.portion.trim().isEmpty ? '1份' : cal.portion.trim();
+      final amountLabel = (safeCount - 1.0).abs() < 0.01
+          ? pLabel
+          : '${FoodCatalog.formatNumber(safeCount)}×$pLabel';
+      final kcal = (cal.kcal * safeCount).round().clamp(0, 20000);
+      final protein = double.parse((cal.protein * safeCount).toStringAsFixed(1));
+      final carbs = double.parse((cal.carbs * safeCount).toStringAsFixed(1));
+      final fat = double.parse((cal.fat * safeCount).toStringAsFixed(1));
+      return (
+        kcal: kcal,
+        protein: protein,
+        carbs: carbs,
+        fat: fat,
+        amountLabel: amountLabel,
+        conversionNote: '$amountLabel · 按个人校准 ${FoodCatalog.formatNumber(cal.kcal)} kcal/$pLabel 换算',
+      );
+    }
+
+    final item = catalogItem!;
+    final grams = customGrams ??
+        ((unit ?? (units.isNotEmpty ? units.first : null))?.grams ?? 100.0) *
+            ((!count.isFinite || count <= 0) ? 1.0 : count);
+    final scaled = item.scaleToGrams(grams);
+    final amountLabel = customGrams != null
+        ? FoodCatalog.formatGrams(grams)
+        : FoodCatalog.formatPickAmount(
+            grams,
+            unit: unit ?? (units.isNotEmpty ? units.first : null),
+            count: count,
+          );
+    return (
+      kcal: scaled.kcal.round().clamp(0, 20000),
+      protein: scaled.protein,
+      carbs: scaled.carbs,
+      fat: scaled.fat,
+      amountLabel: amountLabel,
+      conversionNote: '$amountLabel · 按每 100g 可食部 ${item.kcal} kcal 换算',
     );
   }
 }
@@ -654,6 +729,63 @@ class FoodCatalog {
       if (!seenBase.add(c.baseKey)) continue;
       out.add(c.item);
       if (out.length >= limit) break;
+    }
+    return out;
+  }
+
+  /// Matches offline food candidates from user text.
+  /// Personal calibrated foods are strictly prioritized before the local reference table,
+  /// and duplicate names with distinct portions/notes are preserved for confirmation.
+  static List<OfflineFoodCandidate> matchOfflineCandidates({
+    required String rawText,
+    required List<CalibratedFood> calibratedFoods,
+    FoodCatalogData? catalog,
+    int limit = 8,
+  }) {
+    final cleanText = rawText.trim().toLowerCase();
+    if (cleanText.length < 2) return const [];
+
+    final out = <OfflineFoodCandidate>[];
+    for (final cal in calibratedFoods) {
+      final name = cal.name.trim();
+      if (name.length < 2) continue;
+      final lower = name.toLowerCase();
+      final base = _baseName(lower);
+      final hit = cleanText.contains(lower) ||
+          (base.length >= 2 && cleanText.contains(base));
+      if (!hit) continue;
+      final pLabel = cal.portion.trim().isEmpty ? '1份' : cal.portion.trim();
+      final notePart = cal.note.trim().isNotEmpty ? ' · ${cal.note.trim()}' : '';
+      out.add(
+        OfflineFoodCandidate(
+          name: name,
+          sourceLabel: '个人校准',
+          basisText: '${formatNumber(cal.kcal)} kcal / $pLabel',
+          detailHint: '$pLabel$notePart',
+          calibratedFood: cal,
+        ),
+      );
+      if (out.length >= limit) return out;
+    }
+
+    if (catalog != null) {
+      final remaining = limit - out.length;
+      if (remaining > 0) {
+        final refMatches = matchFromText(catalog, rawText, limit: remaining);
+        for (final item in refMatches) {
+          final units = unitsFor(item);
+          out.add(
+            OfflineFoodCandidate(
+              name: item.name,
+              sourceLabel: '食物参考表',
+              basisText: '${item.kcal} kcal / 100g 可食部',
+              detailHint: item.category,
+              catalogItem: item,
+              units: units,
+            ),
+          );
+        }
+      }
     }
     return out;
   }

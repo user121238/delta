@@ -108,6 +108,7 @@ void main() {
         ));
     if (db == null) fail('failed to open test db');
     final media = MediaStore(tmpDir);
+    await tester.runAsync(() => db.saveProfile(const UserProfile()));
 
     final now = DateTime.now();
     final todayDt = DateTime(now.year, now.month, now.day);
@@ -315,6 +316,7 @@ void main() {
         ));
     if (db == null) fail('failed to open test db');
     final media = MediaStore(tmpDir);
+    await tester.runAsync(() => db.saveProfile(const UserProfile()));
 
     await tester.runAsync(() async {
       await db.insertEntry(
@@ -373,6 +375,7 @@ void main() {
         ));
     if (db == null) fail('failed to open test db');
     final media = MediaStore(tmpDir);
+    await tester.runAsync(() => db.saveProfile(const UserProfile()));
 
     var changedCount = 0;
     await tester.pumpWidget(

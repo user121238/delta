@@ -241,6 +241,174 @@ class AppDb {
     return _readEntry(rows.first);
   }
 
+  static const String _closedDietDaysKey = 'closed_diet_days';
+  static const String _reopenedDietDaysKey = 'reopened_diet_days';
+  static const String _onboardingDoneKey = 'onboarding_done';
+  static const String _networkConsentsKey = 'network_consents';
+
+  static Future<String?> _getSettingTxn(DatabaseExecutor exec, String key) async {
+    final rows = await exec.query(
+      'settings',
+      columns: ['value'],
+      where: 'key = ?',
+      whereArgs: [key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value']?.toString();
+  }
+
+  static Future<void> _setSettingTxn(DatabaseExecutor exec, String key, String value) async {
+    await exec.insert(
+      'settings',
+      {'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  static Future<Set<String>> _readDateSetTxn(DatabaseExecutor exec, String key) async {
+    final raw = await _getSettingTxn(exec, key);
+    if (raw == null || raw.trim().isEmpty) return <String>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <String>{};
+      return decoded
+          .map((e) => e.toString().trim())
+          .where(isValidIsoDateKey)
+          .toSet();
+    } catch (_) {
+      return <String>{};
+    }
+  }
+
+  static Future<void> _writeDateSetTxn(
+    DatabaseExecutor exec,
+    String key,
+    Set<String> dates,
+  ) async {
+    final sorted = dates.where(isValidIsoDateKey).toList()..sort();
+    await _setSettingTxn(exec, key, jsonEncode(sorted));
+  }
+
+  /// Atomically removes [dates] from `closed_diet_days` and records any
+  /// previously closed date into `reopened_diet_days` so UI can prompt review.
+  static Future<void> reopenDietDatesInTxn(
+    DatabaseExecutor exec,
+    Iterable<String> dates,
+  ) async {
+    final targets = dates.map((d) => d.trim()).where(isValidIsoDateKey).toSet();
+    if (targets.isEmpty) return;
+    final closed = await _readDateSetTxn(exec, _closedDietDaysKey);
+    final reopenedNow = targets.intersection(closed);
+    if (reopenedNow.isEmpty) return;
+    closed.removeAll(reopenedNow);
+    await _writeDateSetTxn(exec, _closedDietDaysKey, closed);
+    final reopened = await _readDateSetTxn(exec, _reopenedDietDaysKey);
+    reopened.addAll(reopenedNow);
+    await _writeDateSetTxn(exec, _reopenedDietDaysKey, reopened);
+  }
+
+  Future<Set<String>> getClosedDietDays() => _readDateSetTxn(db, _closedDietDaysKey);
+
+  Future<Set<String>> getReopenedDietDays() => _readDateSetTxn(db, _reopenedDietDaysKey);
+
+  /// Marks [date] as voluntarily closed only when it has confirmed diet data
+  /// and no blocking pending/unknown items. Returns false if rejected.
+  Future<bool> closeDietDay(String date) => _runSettingsWrite(() async {
+        final clean = date.trim();
+        if (!isValidIsoDateKey(clean)) return false;
+        return db.transaction((txn) async {
+          final rows = await txn.rawQuery(
+            '''
+            SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+                   payload_json, ai_comment, status, created_at, sync_uuid, updated_at
+            FROM entries
+            WHERE deleted_at IS NULL AND occurred_date = ?
+            ''',
+            [clean],
+          );
+          final entries = rows.map(_readEntry).toList();
+          final energy = DailyEnergySummary.fromEntries(
+            date: clean,
+            entries: entries,
+            baseBudgetKcal: null,
+            exerciseBonusRatio: 0.5,
+          );
+          if (!energy.hasConfirmedMeal ||
+              energy.hasPendingMeal ||
+              energy.hasUnknownMealEnergy) {
+            return false;
+          }
+          final closed = await _readDateSetTxn(txn, _closedDietDaysKey);
+          closed.add(clean);
+          await _writeDateSetTxn(txn, _closedDietDaysKey, closed);
+          final reopened = await _readDateSetTxn(txn, _reopenedDietDaysKey);
+          if (reopened.remove(clean)) {
+            await _writeDateSetTxn(txn, _reopenedDietDaysKey, reopened);
+          }
+          return true;
+        });
+      });
+
+  Future<void> reopenDietDay(String date) => _runSettingsWrite(() async {
+        final clean = date.trim();
+        if (!isValidIsoDateKey(clean)) return;
+        await db.transaction((txn) async {
+          final closed = await _readDateSetTxn(txn, _closedDietDaysKey);
+          if (closed.remove(clean)) {
+            await _writeDateSetTxn(txn, _closedDietDaysKey, closed);
+          }
+          final reopened = await _readDateSetTxn(txn, _reopenedDietDaysKey);
+          if (reopened.remove(clean)) {
+            await _writeDateSetTxn(txn, _reopenedDietDaysKey, reopened);
+          }
+        });
+      });
+
+  Future<bool> getOnboardingCompleted() async {
+    final raw = await _getSetting(_onboardingDoneKey);
+    return raw != null && raw.trim().toLowerCase() == 'true';
+  }
+
+  Future<void> saveOnboardingCompleted(bool completed) =>
+      _setSetting(_onboardingDoneKey, completed ? 'true' : 'false');
+
+  Future<Map<String, bool>> getAllNetworkConsents() async {
+    final raw = await _getSetting(_networkConsentsKey);
+    if (raw == null || raw.trim().isEmpty) return <String, bool>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return <String, bool>{};
+      final out = <String, bool>{};
+      for (final entry in decoded.entries) {
+        final k = entry.key.toString().trim();
+        if (k.isNotEmpty && entry.value is bool) {
+          out[k] = entry.value as bool;
+        }
+      }
+      return out;
+    } catch (_) {
+      return <String, bool>{};
+    }
+  }
+
+  Future<bool?> getNetworkConsent(String scope) async {
+    final all = await getAllNetworkConsents();
+    return all[scope.trim()];
+  }
+
+  Future<void> setNetworkConsent(String scope, bool allowed) => _runSettingsWrite(() async {
+        final clean = scope.trim();
+        if (clean.isEmpty) return;
+        final all = await getAllNetworkConsents();
+        all[clean] = allowed;
+        await _setSetting(_networkConsentsKey, jsonEncode(all));
+      });
+
+  Future<void> clearNetworkConsents() => _runSettingsWrite(() async {
+        await db.delete('settings', where: 'key = ?', whereArgs: [_networkConsentsKey]);
+      });
+
   Future<EntryItem> insertEntry({
     required String occurredDate,
     required String occurredAt,
@@ -257,20 +425,27 @@ class AppDb {
         ? status
         : EntryStatuses.confirmed;
     final now = nowSqlStamp();
-    final id = await db.insert('entries', {
-      'occurred_date': occurredDate,
-      'occurred_at': occurredAt,
-      'kind': cleanKind,
-      'raw_text': rawText,
-      'media_json': jsonEncode(mediaUrls),
-      'summary': summary,
-      'payload_json': normalizePayloadJson(cleanKind, payload),
-      'ai_comment': aiComment,
-      'status': cleanStatus,
-      'created_at': now,
-      'sync_uuid': _newUuid(),
-      'updated_at': now,
-    });
+    final affectsDiet = entryAffectsDiet(cleanKind, cleanStatus);
+    final id = await _runSettingsWrite(() => db.transaction((txn) async {
+          final insertedId = await txn.insert('entries', {
+            'occurred_date': occurredDate,
+            'occurred_at': occurredAt,
+            'kind': cleanKind,
+            'raw_text': rawText,
+            'media_json': jsonEncode(mediaUrls),
+            'summary': summary,
+            'payload_json': normalizePayloadJson(cleanKind, payload),
+            'ai_comment': aiComment,
+            'status': cleanStatus,
+            'created_at': now,
+            'sync_uuid': _newUuid(),
+            'updated_at': now,
+          });
+          if (affectsDiet) {
+            await reopenDietDatesInTxn(txn, [occurredDate]);
+          }
+          return insertedId;
+        }));
     return (await getEntryById(id))!;
   }
 
@@ -340,40 +515,58 @@ class AppDb {
     String? status,
     List<String>? mediaUrls,
   }) async {
-    final existing = await getEntryById(id);
-    if (existing == null) return null;
+    final updated = await _runSettingsWrite(() => db.transaction((txn) async {
+          final rows = await txn.rawQuery(
+            '''
+            SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+                   payload_json, ai_comment, status, created_at, sync_uuid, updated_at
+            FROM entries
+            WHERE id = ? AND deleted_at IS NULL
+            ''',
+            [id],
+          );
+          if (rows.isEmpty) return false;
+          final existing = _readEntry(rows.first);
 
-    final nextKind = (kind != null && EntryKinds.all.contains(kind)) ? kind : existing.kind;
-    final nextStatus = (status == EntryStatuses.draft ||
-            status == EntryStatuses.confirmed ||
-            status == EntryStatuses.pendingAi)
-        ? status!
-        : existing.status;
-    final nextPayloadJson =
-        payload != null ? normalizePayloadJson(nextKind, payload) : jsonEncode(existing.payload);
-    final nextMediaJson = jsonEncode(mediaUrls ?? existing.mediaUrls);
+          final nextDate = (occurredDate != null && occurredDate.isNotEmpty)
+              ? occurredDate
+              : existing.occurredDate;
+          final nextKind = (kind != null && EntryKinds.all.contains(kind)) ? kind : existing.kind;
+          final nextStatus = (status == EntryStatuses.draft ||
+                  status == EntryStatuses.confirmed ||
+                  status == EntryStatuses.pendingAi)
+              ? status!
+              : existing.status;
+          final nextPayloadJson =
+              payload != null ? normalizePayloadJson(nextKind, payload) : jsonEncode(existing.payload);
+          final nextMediaJson = jsonEncode(mediaUrls ?? existing.mediaUrls);
 
-    await db.update(
-      'entries',
-      {
-        'occurred_date': (occurredDate != null && occurredDate.isNotEmpty)
-            ? occurredDate
-            : existing.occurredDate,
-        'occurred_at':
-            (occurredAt != null && occurredAt.isNotEmpty) ? occurredAt : existing.occurredAt,
-        'kind': nextKind,
-        'raw_text': rawText ?? existing.rawText,
-        'media_json': nextMediaJson,
-        'summary': summary ?? existing.summary,
-        'payload_json': nextPayloadJson,
-        'ai_comment': aiComment ?? existing.aiComment,
-        'status': nextStatus,
-        'updated_at': nowSqlStamp(),
-      },
-      where: 'id = ?',
-      whereArgs: [id],
-    );
-    return getEntryById(id);
+          await txn.update(
+            'entries',
+            {
+              'occurred_date': nextDate,
+              'occurred_at':
+                  (occurredAt != null && occurredAt.isNotEmpty) ? occurredAt : existing.occurredAt,
+              'kind': nextKind,
+              'raw_text': rawText ?? existing.rawText,
+              'media_json': nextMediaJson,
+              'summary': summary ?? existing.summary,
+              'payload_json': nextPayloadJson,
+              'ai_comment': aiComment ?? existing.aiComment,
+              'status': nextStatus,
+              'updated_at': nowSqlStamp(),
+            },
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+          final oldAffects = entryAffectsDiet(existing.kind, existing.status);
+          final newAffects = entryAffectsDiet(nextKind, nextStatus);
+          if (oldAffects || newAffects) {
+            await reopenDietDatesInTxn(txn, {existing.occurredDate, nextDate});
+          }
+          return true;
+        }));
+    return updated ? getEntryById(id) : null;
   }
 
   Future<EntryItem?> toggleHalveMeal(int id) async {
@@ -414,38 +607,74 @@ class AppDb {
     return updateEntry(id, payload: next);
   }
 
-  Future<int> confirmDrafts({List<int>? ids}) async {
-    final valid = ids?.where((id) => id > 0).toSet().toList() ?? const <int>[];
-    final now = nowSqlStamp();
-    if (valid.isNotEmpty) {
-      final placeholders = List.filled(valid.length, '?').join(', ');
-      return db.rawUpdate(
-        '''
-        UPDATE entries
-        SET status = ?, updated_at = ?
-        WHERE deleted_at IS NULL AND status = ? AND id IN ($placeholders)
-        ''',
-        [EntryStatuses.confirmed, now, EntryStatuses.draft, ...valid],
-      );
-    }
-    return db.rawUpdate(
-      '''
-      UPDATE entries
-      SET status = ?, updated_at = ?
-      WHERE deleted_at IS NULL AND status = ?
-      ''',
-      [EntryStatuses.confirmed, now, EntryStatuses.draft],
-    );
-  }
+  Future<int> confirmDrafts({List<int>? ids}) => _runSettingsWrite(
+        () => db.transaction((txn) async {
+          final valid = ids?.where((id) => id > 0).toSet().toList() ?? const <int>[];
+          final now = nowSqlStamp();
+          final List<Map<String, Object?>> targetRows;
+          if (valid.isNotEmpty) {
+            final placeholders = List.filled(valid.length, '?').join(', ');
+            targetRows = await txn.rawQuery(
+              'SELECT id, occurred_date, kind, status FROM entries WHERE deleted_at IS NULL AND status = ? AND id IN ($placeholders)',
+              [EntryStatuses.draft, ...valid],
+            );
+          } else {
+            targetRows = await txn.rawQuery(
+              'SELECT id, occurred_date, kind, status FROM entries WHERE deleted_at IS NULL AND status = ?',
+              [EntryStatuses.draft],
+            );
+          }
+          if (targetRows.isEmpty) return 0;
 
-  Future<bool> deleteEntry(int id) async {
-    final now = nowSqlStamp();
-    final rows = await db.rawUpdate(
-      'UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
-      [now, now, id],
-    );
-    return rows > 0;
-  }
+          final affectedDietDates = <String>{};
+          final updateIds = <int>[];
+          for (final row in targetRows) {
+            updateIds.add((row['id'] as num).toInt());
+            final kind = (row['kind'] ?? '').toString();
+            final status = (row['status'] ?? '').toString();
+            if (entryAffectsDiet(kind, status)) {
+              affectedDietDates.add((row['occurred_date'] ?? '').toString());
+            }
+          }
+          final placeholders = List.filled(updateIds.length, '?').join(', ');
+          final count = await txn.rawUpdate(
+            '''
+            UPDATE entries
+            SET status = ?, updated_at = ?
+            WHERE deleted_at IS NULL AND status = ? AND id IN ($placeholders)
+            ''',
+            [EntryStatuses.confirmed, now, EntryStatuses.draft, ...updateIds],
+          );
+          if (count > 0 && affectedDietDates.isNotEmpty) {
+            await reopenDietDatesInTxn(txn, affectedDietDates);
+          }
+          return count;
+        }),
+      );
+
+  Future<bool> deleteEntry(int id) => _runSettingsWrite(() => db.transaction((txn) async {
+        final rows = await txn.rawQuery(
+          'SELECT occurred_date, kind, status FROM entries WHERE id = ? AND deleted_at IS NULL',
+          [id],
+        );
+        if (rows.isEmpty) return false;
+        final now = nowSqlStamp();
+        final count = await txn.rawUpdate(
+          'UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+          [now, now, id],
+        );
+        if (count > 0) {
+          final kind = (rows.first['kind'] ?? '').toString();
+          final status = (rows.first['status'] ?? '').toString();
+          if (entryAffectsDiet(kind, status)) {
+            await reopenDietDatesInTxn(
+              txn,
+              [(rows.first['occurred_date'] ?? '').toString()],
+            );
+          }
+        }
+        return count > 0;
+      }));
 
   Future<List<EntryItem>> getDeletedEntries({int limit = 100}) async {
     final rows = await db.rawQuery('''
@@ -460,11 +689,29 @@ class AppDb {
   }
 
   Future<EntryItem?> restoreEntry(int id) async {
-    final rows = await db.rawUpdate(
-      'UPDATE entries SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL',
-      [nowSqlStamp(), id],
-    );
-    return rows > 0 ? getEntryById(id) : null;
+    final restored = await _runSettingsWrite(() => db.transaction((txn) async {
+          final rows = await txn.rawQuery(
+            'SELECT occurred_date, kind, status FROM entries WHERE id = ? AND deleted_at IS NOT NULL',
+            [id],
+          );
+          if (rows.isEmpty) return false;
+          final count = await txn.rawUpdate(
+            'UPDATE entries SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL',
+            [nowSqlStamp(), id],
+          );
+          if (count > 0) {
+            final kind = (rows.first['kind'] ?? '').toString();
+            final status = (rows.first['status'] ?? '').toString();
+            if (entryAffectsDiet(kind, status)) {
+              await reopenDietDatesInTxn(
+                txn,
+                [(rows.first['occurred_date'] ?? '').toString()],
+              );
+            }
+          }
+          return count > 0;
+        }));
+    return restored ? getEntryById(id) : null;
   }
 
   Future<void> _settingsWriteChain = Future<void>.value();
@@ -573,7 +820,7 @@ class AppDb {
         }
       } catch (_) {}
     }
-    return const UserProfile();
+    return const UserProfile.unconfigured();
   }
 
   Future<void> saveProfile(UserProfile profile) =>
@@ -1167,6 +1414,8 @@ class AppDb {
   Future<TrendsSnapshot> getTrends(String todayDate, {int days = 30}) async {
     final profile = await getProfile();
     final allBodyTags = await getAllBodyTags();
+    final closedDietDays = await getClosedDietDays();
+    final reopenedDietDays = await getReopenedDietDays();
     // Compare local date keys as calendar days, not elapsed local hours across DST.
     final todayParsed = DateTime.parse('${todayDate}T00:00:00Z');
     String daysAgo(int count) => _fmtDate(todayParsed.subtract(Duration(days: count)));
@@ -1228,8 +1477,10 @@ class AppDb {
         () => DailyEnergySummary.fromEntries(
           date: date,
           entries: entries,
-          baseBudgetKcal: profile.dailyCalorieBudget,
+          baseBudgetKcal: profile.confirmedBaseBudgetKcal,
           exerciseBonusRatio: profile.exerciseBonusRatio,
+          isClosedByUser: closedDietDays.contains(date),
+          isReopened: reopenedDietDays.contains(date),
         ),
       );
     }
@@ -1242,34 +1493,63 @@ class AppDb {
         date: d,
         intakeKcal: energy.intakeKcal,
         workoutKcal: energy.workoutKcal,
-        budgetKcal: energy.effectiveBudgetKcal ?? profile.dailyCalorieBudget,
+        budgetKcal: energy.effectiveBudgetKcal ?? 0,
         energy: energy,
       ));
     }
 
+    final last7Energies = calorieDays
+        .skip(max(0, calorieDays.length - 7))
+        .map((c) => c.energy!)
+        .toList(growable: false);
+    final weeklyDiet = WeeklyDietSummary.fromEnergies(last7Energies);
+
     final todayAll = entries.where((e) => e.occurredDate == todayDate).toList();
     final todayConfirmed = todayAll.where((e) => e.status == EntryStatuses.confirmed).toList();
+    final todayConfirmedMeals = todayConfirmed.where((e) => e.kind == EntryKinds.meal).toList();
     final todayEnergy = energyForDate(todayDate);
     final todayIntake = todayEnergy.intakeKcal;
-    final todayProtein = double.parse(todayConfirmed
-        .where((e) => e.kind == EntryKinds.meal)
-        .fold<double>(0, (acc, e) => acc + e.proteinG)
-        .toStringAsFixed(1));
-    final todayCarbs = double.parse(todayConfirmed
-        .where((e) => e.kind == EntryKinds.meal)
-        .fold<double>(0, (acc, e) => acc + e.carbsG)
-        .toStringAsFixed(1));
-    final todayFat = double.parse(todayConfirmed
-        .where((e) => e.kind == EntryKinds.meal)
-        .fold<double>(0, (acc, e) => acc + e.fatG)
-        .toStringAsFixed(1));
+    var pSum = 0.0;
+    var cSum = 0.0;
+    var fSum = 0.0;
+    var hasKnownP = false;
+    var hasKnownC = false;
+    var hasKnownF = false;
+    var hasUnknownP = false;
+    var hasUnknownC = false;
+    var hasUnknownF = false;
+    for (final m in todayConfirmedMeals) {
+      final kp = m.knownProteinG;
+      if (kp == null) {
+        hasUnknownP = true;
+      } else {
+        hasKnownP = true;
+        pSum += kp;
+      }
+      final kc = m.knownCarbsG;
+      if (kc == null) {
+        hasUnknownC = true;
+      } else {
+        hasKnownC = true;
+        cSum += kc;
+      }
+      final kf = m.knownFatG;
+      if (kf == null) {
+        hasUnknownF = true;
+      } else {
+        hasKnownF = true;
+        fSum += kf;
+      }
+    }
+    final todayProtein = double.parse(pSum.toStringAsFixed(1));
+    final todayCarbs = double.parse(cSum.toStringAsFixed(1));
+    final todayFat = double.parse(fSum.toStringAsFixed(1));
     final todayBurn = todayEnergy.workoutKcal;
     final hasHighSodium =
-        todayConfirmed.any((e) => e.kind == EntryKinds.meal && e.isHighSodium);
+        todayConfirmedMeals.any((e) => e.isHighSodium);
     final draftCount = todayAll.where((e) => e.status == EntryStatuses.draft).length;
 
-    final effectiveBudget =
-        todayEnergy.effectiveBudgetKcal ?? profile.dailyCalorieBudget;
+    final effectiveBudget = todayEnergy.effectiveBudgetKcal ?? 0;
     final latestWeight = weightPoints.lastOrNull;
 
     // 7-day summary (rolling last 7 calendar days ending todayDate)
@@ -1308,6 +1588,12 @@ class AppDb {
         draftCount: draftCount,
         pendingAiCount: pendingAiCount,
         energy: todayEnergy,
+        hasAnyKnownProtein: hasKnownP,
+        hasAnyKnownCarbs: hasKnownC,
+        hasAnyKnownFat: hasKnownF,
+        hasUnknownProtein: hasUnknownP,
+        hasUnknownCarbs: hasUnknownC,
+        hasUnknownFat: hasUnknownF,
       ),
       weightPoints: weightPoints,
       calorieDays: calorieDays,
@@ -1318,6 +1604,7 @@ class AppDb {
         weeklyRateJin: change,
         currentWeightDays: currentWeek.count,
         previousWeightDays: previousWeek.count,
+        dietSummary: weeklyDiet,
       ),
     );
   }
@@ -1349,35 +1636,45 @@ class AppDb {
       ..sort((a, b) => b.key.compareTo(a.key));
 
     final sb = StringBuffer();
+    final budgetProfileText = profile.budgetConfirmed
+        ? '基础日摄入预算 ${profile.dailyCalorieBudget} kcal'
+        : '基础日摄入预算待确认';
+    final targetWeightText = profile.targetWeightConfirmed
+        ? '目标体重 ${profile.targetWeightJin} 斤'
+        : '目标体重未确认';
     sb.writeln(
       '[用户画像] ${profile.gender}, ${profile.age}岁, ${profile.heightCm}cm, '
-      'BMR ${profile.bmrKcal} kcal, 久坐TDEE ~${profile.sedentaryTdeeKcal} kcal, '
-      '目标体重 ${profile.targetWeightJin} 斤, 基础日摄入预算 ${profile.dailyCalorieBudget} kcal, '
+      '$targetWeightText, $budgetProfileText, '
       '运动折算系数 ${(profile.exerciseBonusRatio * 100).round()}%。'
       '偏好: ${profile.preferences}',
     );
     final todayEnergy = trends.today.resolveEnergy(profile);
+    final proteinGoal = profile.confirmedProteinGoalG;
+    final proteinSummary = trends.today.hasAnyKnownProtein
+        ? '蛋白 ${trends.today.proteinText}${proteinGoal != null ? '/${proteinGoal}g' : ''}'
+        : '蛋白待补充';
     final budgetText = todayEnergy.effectiveBudgetKcal != null
         ? '有效预算 ${todayEnergy.effectiveBudgetKcal} kcal'
             '${todayEnergy.baseBudgetKcal != null && todayEnergy.exerciseBonusKcal != null ? '（基础 ${todayEnergy.baseBudgetKcal} + 运动加成 ${todayEnergy.exerciseBonusKcal}）' : ''}'
         : '有效预算待确认';
+    final statusLabel = todayEnergy.dietStatus.label;
     if (!todayEnergy.hasConfirmedMeal) {
       sb.writeln(
-        '[今日进度 $todayDate] 尚未记录已确认饮食，已记小计 0 kcal；'
+        '[今日进度 $todayDate · $statusLabel] 尚未记录已确认饮食，已记小计 0 kcal；'
         '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
         '不计算剩余额度（按当前设置回算）；待确认草稿 ${trends.today.draftCount} 条。',
       );
     } else if (todayEnergy.hasUnknownMealEnergy) {
       sb.writeln(
-        '[今日进度 $todayDate] 已记小计 ${todayEnergy.intakeKcal} kcal，另有热量待补充；'
+        '[今日进度 $todayDate · $statusLabel] 已记小计 ${todayEnergy.intakeKcal} kcal，另有热量待补充；'
         '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
         '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
         '待确认草稿 ${trends.today.draftCount} 条。',
       );
     } else if (todayEnergy.remainingKcal == null) {
       sb.writeln(
-        '[今日进度 $todayDate] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
-        '（蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g）；'
+        '[今日进度 $todayDate · $statusLabel] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
+        '（$proteinSummary）；'
         '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
         '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
         '待确认草稿 ${trends.today.draftCount} 条。',
@@ -1388,8 +1685,8 @@ class AppDb {
           ? '超出预算 ${remaining.abs()} kcal'
           : '剩余额度 $remaining kcal';
       sb.writeln(
-        '[今日进度 $todayDate] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
-        '（蛋白 ${trends.today.proteinG}g/${profile.effectiveProteinGoalG}g；按已记内容估算）；'
+        '[今日进度 $todayDate · $statusLabel] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
+        '（$proteinSummary；按已记内容估算）；'
         '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
         '$remainingText；按当前设置回算；待确认草稿 ${trends.today.draftCount} 条。',
       );
@@ -1502,6 +1799,7 @@ class AppDb {
     final bodyTagOptions = await getBodyTagOptions();
     final dailyWeather = await getAllDailyWeather();
     final calibratedFoods = await listCalibratedFoods();
+    final closedDietDays = await getClosedDietDays();
     final aiConfig = includeAiConfig ? await getAiConfig() : null;
     final now = DateTime.now();
     final exportedAt = '${_fmtDate(now)}T${now.hour.toString().padLeft(2, '0')}:'
@@ -1517,6 +1815,7 @@ class AppDb {
       bodyTagOptions: bodyTagOptions,
       dailyWeather: dailyWeather,
       calibratedFoods: calibratedFoods,
+      closedDietDays: closedDietDays,
       aiConfig: aiConfig,
     );
   }
@@ -1525,6 +1824,7 @@ class AppDb {
     ExportSnapshot snapshot, {
     bool replaceExisting = false,
     int importedMediaFiles = 0,
+    Future<int> Function()? beforeCommit,
   }) async {
     var importedEntries = 0;
     var importedTrash = 0;
@@ -1533,6 +1833,7 @@ class AppDb {
     var profileRestored = false;
     var aiConfigImported = false;
     var importedAiProviders = 0;
+    var resolvedMediaFiles = importedMediaFiles;
 
     await _runSettingsWrite(() async {
       await db.transaction((txn) async {
@@ -1708,17 +2009,29 @@ class AppDb {
           }
         }
 
+      final existingLocalClosed = await _readDateSetTxn(txn, _closedDietDaysKey);
+      final existingLocalReopened = await _readDateSetTxn(txn, _reopenedDietDaysKey);
+      final existingLocalDietDates = <String>{};
       final existingEntryKeys = <String, int>{};
       if (!replaceExisting) {
-        final existingRows =
-            await txn.rawQuery('SELECT id, occurred_at, kind, summary FROM entries');
+        final existingRows = await txn.rawQuery(
+          'SELECT id, occurred_date, occurred_at, kind, status, summary, deleted_at FROM entries',
+        );
         for (final row in existingRows) {
           final key = '${row['occurred_at']}|${row['kind']}|${row['summary']}';
           existingEntryKeys.putIfAbsent(key, () => (row['id'] as num).toInt());
+          if (row['deleted_at'] == null) {
+            final rKind = (row['kind'] ?? '').toString();
+            final rStatus = (row['status'] ?? '').toString();
+            if (entryAffectsDiet(rKind, rStatus)) {
+              existingLocalDietDates.add((row['occurred_date'] ?? '').toString());
+            }
+          }
         }
       }
 
       final idMap = <int, int>{};
+      final changedDietDates = <String>{};
 
       Future<bool> upsertEntry(EntryItem e, bool isDeleted) async {
         final kind = EntryKinds.all.contains(e.kind) ? e.kind : EntryKinds.note;
@@ -1753,6 +2066,9 @@ class AppDb {
         final newId = await txn.insert('entries', data);
         existingEntryKeys[key] = newId;
         if (e.id > 0) idMap[e.id] = newId;
+        if (!isDeleted && entryAffectsDiet(kind, status)) {
+          changedDietDates.add(e.occurredDate);
+        }
         return true;
       }
 
@@ -1769,6 +2085,30 @@ class AppDb {
         } else {
           skipped++;
         }
+      }
+
+      if (replaceExisting) {
+        await _writeDateSetTxn(txn, _closedDietDaysKey, snapshot.closedDietDays);
+        await _writeDateSetTxn(txn, _reopenedDietDaysKey, const <String>{});
+      } else {
+        final nextClosed = Set<String>.from(existingLocalClosed);
+        final nextReopened = Set<String>.from(existingLocalReopened);
+        // Any date whose existing local diet changed must be reopened.
+        for (final date in changedDietDates) {
+          if (existingLocalDietDates.contains(date)) {
+            if (nextClosed.remove(date)) {
+              nextReopened.add(date);
+            }
+          }
+        }
+        // Preserve closed status only for dates brought in without prior local diet.
+        for (final date in snapshot.closedDietDays) {
+          if (!existingLocalDietDates.contains(date)) {
+            nextClosed.add(date);
+          }
+        }
+        await _writeDateSetTxn(txn, _closedDietDaysKey, nextClosed);
+        await _writeDateSetTxn(txn, _reopenedDietDaysKey, nextReopened);
       }
 
       final existingMsgKeys = <String>{};
@@ -1814,6 +2154,9 @@ class AppDb {
         aiConfigImported = aiRes.imported;
         importedAiProviders = aiRes.addedProviders;
       }
+      if (beforeCommit != null) {
+        resolvedMediaFiles = await beforeCommit();
+      }
       });
     });
 
@@ -1822,7 +2165,7 @@ class AppDb {
       importedEntries: importedEntries,
       importedTrash: importedTrash,
       importedMessages: importedMessages,
-      importedMediaFiles: importedMediaFiles,
+      importedMediaFiles: resolvedMediaFiles,
       skippedDuplicates: skipped,
       profileRestored: profileRestored,
       aiConfigImported: aiConfigImported,

@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import '../../data/app_db.dart';
 import '../../models/delta_models.dart';
 import '../../services/ai_client.dart';
+import '../widgets/network_consent.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
@@ -19,12 +21,14 @@ class AiModelSubPage extends StatefulWidget {
   final AppDb db;
   final AiConfig initialAi;
   final VoidCallback onSaved;
+  final http.Client Function()? httpClientFactory;
 
   const AiModelSubPage({
     super.key,
     required this.db,
     required this.initialAi,
     required this.onSaved,
+    this.httpClientFactory,
   });
 
   @override
@@ -118,17 +122,53 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
 
   Future<void> _testConnection() async {
     if (_testingConn || _busy) return;
+    final cleanUrl = _baseUrl.trim();
+    if (cleanUrl.isEmpty ||
+        (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+      setState(() {
+        _connOk = false;
+        _connMessage = '连接失败 · 请填写以 http:// 或 https:// 开头的 BaseURL';
+      });
+      showAppToast(context, '连接失败 · 请填写以 http:// 或 https:// 开头的 BaseURL', isError: true);
+      return;
+    }
+    if (_apiKey.trim().isEmpty) {
+      setState(() {
+        _connOk = false;
+        _connMessage = '连接失败 · 请先填写 API Key';
+      });
+      showAppToast(context, '连接失败 · 请先填写 API Key', isError: true);
+      return;
+    }
+    if (_model.trim().isEmpty) {
+      setState(() {
+        _connOk = false;
+        _connMessage = '连接失败 · 请先填写模型 ID';
+      });
+      showAppToast(context, '连接失败 · 请先填写模型 ID', isError: true);
+      return;
+    }
+    final ok = await ensureNetworkConsent(
+      context,
+      db: widget.db,
+      scope: NetworkConsentScopes.aiPing(cleanUrl),
+      recipient: NetworkConsentScopes.hostOf(cleanUrl),
+      dataCategories: '仅发送最小连通性测试消息（ping）与模型 ID',
+    );
+    if (!ok || !mounted) return;
     final seq = ++_testSeq;
     setState(() {
       _testingConn = true;
       _connOk = null;
       _connMessage = '正在测试连接…';
     });
+    final client = widget.httpClientFactory?.call();
     try {
       final res = await AiClient.testConnection(
         baseUrl: _baseUrl,
         apiKey: _apiKey,
         model: _model,
+        client: client,
       );
       if (!mounted || seq != _testSeq) return;
       setState(() {
@@ -146,6 +186,8 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
         _connMessage = '连接失败 · $clean';
       });
       showAppToast(context, '连接失败 · $clean', isError: true);
+    } finally {
+      client?.close();
     }
   }
 

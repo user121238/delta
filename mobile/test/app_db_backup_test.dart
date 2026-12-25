@@ -34,6 +34,7 @@ void main() {
   });
 
   test('trends math, meal halving, draft batch confirm, and orphan media cleanup', () async {
+    await db.saveProfile(const UserProfile(dailyCalorieBudget: 1900, exerciseBonusRatio: 0.5));
     final imgUrl = await media.saveImageBytes(Uint8List.fromList([1, 2, 3, 4]), ext: '.jpg');
     expect(imgUrl.startsWith('/uploads/'), isTrue);
 

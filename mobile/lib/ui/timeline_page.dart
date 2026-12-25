@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import '../data/app_db.dart';
 import '../data/daily_poems.dart';
 import '../data/media_store.dart';
@@ -13,6 +14,7 @@ import 'timeline/record_composer_sheet.dart';
 import 'timeline/timeline_entry_row.dart';
 import 'timeline/timeline_models.dart';
 import 'timeline/weather_sheet.dart';
+import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
 
 class TimelinePage extends StatefulWidget {
@@ -26,6 +28,8 @@ class TimelinePage extends StatefulWidget {
   final Map<String, DailyWeather> dailyWeather;
   final bool weatherEnabled;
   final bool dailyPoemEnabled;
+  final Set<String> closedDietDays;
+  final Set<String> reopenedDietDays;
   final String filterKind;
   final ValueChanged<String> onFilterKindChanged;
   final String selectedDate;
@@ -39,6 +43,8 @@ class TimelinePage extends StatefulWidget {
   final VoidCallback? onOpenSearch;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
+  final String Function()? todayProvider;
+  final http.Client Function()? httpClientFactory;
 
   const TimelinePage({
     super.key,
@@ -52,6 +58,8 @@ class TimelinePage extends StatefulWidget {
     this.dailyWeather = const {},
     this.weatherEnabled = false,
     this.dailyPoemEnabled = true,
+    this.closedDietDays = const {},
+    this.reopenedDietDays = const {},
     required this.filterKind,
     required this.onFilterKindChanged,
     required this.selectedDate,
@@ -65,6 +73,8 @@ class TimelinePage extends StatefulWidget {
     this.onOpenSearch,
     required this.onRefresh,
     required this.onToast,
+    this.todayProvider,
+    this.httpClientFactory,
   });
 
   @override
@@ -90,6 +100,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   bool _busy = false;
   String? _progressText;
+  int _retryToken = 0;
+  http.Client? _retryClient;
+
+  String get _todayIso => widget.todayProvider?.call() ?? localTodayIso();
 
   String? _cachedOnlinePoemDate;
   DailyPoem? _cachedOnlinePoem;
@@ -123,8 +137,13 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   }
 
   void _rebuildRollupCache() {
-    _rollups = computeDailyRollups(widget.entries, profile: widget.profile);
-    final today = localTodayIso();
+    _rollups = computeDailyRollups(
+      widget.entries,
+      profile: widget.profile,
+      closedDietDays: widget.closedDietDays,
+      reopenedDietDays: widget.reopenedDietDays,
+    );
+    final today = _todayIso;
     final wDates = _rollups.keys
         .where((d) => _rollups[d]!.weightJin != null)
         .toList()
@@ -191,7 +210,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         }
         return;
       }
-      final fetched = await fetchOnlineDailyPoem();
+      final consent =
+          await widget.db.getNetworkConsent(NetworkConsentScopes.onlinePoem);
+      if (consent != true) return;
+      final client = widget.httpClientFactory?.call();
+      final fetched = await fetchOnlineDailyPoem(client: client);
+      client?.close();
       if (fetched == null) return;
       await widget.db.saveCachedDailyPoem(today, fetched);
       if (mounted) {
@@ -221,7 +245,11 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     final entriesChanged = !identical(widget.entries, oldWidget.entries);
     final profileChanged =
         widget.profile.dailyCalorieBudget != oldWidget.profile.dailyCalorieBudget ||
+            widget.profile.budgetConfirmed != oldWidget.profile.budgetConfirmed ||
             widget.profile.exerciseBonusRatio != oldWidget.profile.exerciseBonusRatio;
+    final dietStateChanged =
+        !identical(widget.closedDietDays, oldWidget.closedDietDays) ||
+            !identical(widget.reopenedDietDays, oldWidget.reopenedDietDays);
     if (entriesChanged) {
       _pruneStaleCardKeys();
       if (widget.selectedDate != today) {
@@ -234,6 +262,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     }
     if (entriesChanged ||
         profileChanged ||
+        dietStateChanged ||
         widget.selectedDate != oldWidget.selectedDate) {
       _rebuildRollupCache();
     }
@@ -296,11 +325,26 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    _retryToken++;
+    _retryClient?.close();
+    _retryClient = null;
     _dayPageCtrl.dispose();
     _filterTabCtrl
       ..removeListener(_onFilterTabTick)
       ..dispose();
     super.dispose();
+  }
+
+  void _cancelPendingRetry() {
+    _retryToken++;
+    _retryClient?.close();
+    _retryClient = null;
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _progressText = null;
+      });
+    }
   }
 
   void _scheduleScrollToHighlight() {
@@ -326,11 +370,31 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   Future<void> _retryPendingAi(List<EntryItem> pendingList) async {
     if (_busy || pendingList.isEmpty) return;
     final aiConfig = await widget.db.getAiConfig();
-    if (aiConfig.resolveRoute(false).apiKey.isEmpty) {
+    final hasAnyImage = pendingList.any((e) => e.mediaUrls.isNotEmpty);
+    final route = aiConfig.resolveRoute(hasAnyImage);
+    if (route.apiKey.isEmpty) {
       widget.onToast('请先去设置里配置 AI 服务');
       return;
     }
+    final maxImageCount = pendingList.fold<int>(
+      0,
+      (maxLen, e) => e.mediaUrls.length > maxLen ? e.mediaUrls.length : maxLen,
+    );
     if (!mounted) return;
+    final ok = await ensureAiNetworkConsent(
+      context,
+      db: widget.db,
+      config: aiConfig,
+      imageCount: maxImageCount,
+      textDataCategories: '待整理文字及近期记录摘要',
+      imageDataCategories: '待整理文字、附加图片及近期记录摘要',
+    );
+    if (!ok || !mounted) return;
+
+    final token = ++_retryToken;
+    final client = widget.httpClientFactory?.call() ?? http.Client();
+    _retryClient?.close();
+    _retryClient = client;
 
     setState(() {
       _busy = true;
@@ -339,11 +403,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
     var okCount = 0;
     try {
-      final snapshot = await widget.db.buildDynamicContextSnapshot(
-        localTodayIso(),
-        queryHint: pendingList.map((e) => e.rawText).join(' '),
-      );
       for (final item in pendingList) {
+        if (!mounted || token != _retryToken) return;
+        final snapshot = await widget.db.buildDynamicContextSnapshot(
+          item.occurredDate,
+          queryHint: item.rawText,
+        );
         final dataUrls = await widget.media.loadAsDataUrls(item.mediaUrls);
         final parsed = await AiClient.parseTimelineLog(
           config: aiConfig,
@@ -351,22 +416,30 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
           defaultDate: item.occurredDate,
           rawText: item.rawText,
           imageDataUrls: dataUrls,
+          client: client,
         );
+        if (!mounted || token != _retryToken) return;
         if (parsed.entries.isNotEmpty) {
-          await AiClient.applyPendingAiRetry(
+          final applied = await AiClient.applyPendingAiRetry(
             db: widget.db,
             pendingItem: item,
             items: parsed.entries,
+            expectedUpdatedAt: item.updatedAt,
           );
-          okCount++;
+          if (applied.isNotEmpty) okCount++;
         }
       }
+      if (!mounted || token != _retryToken) return;
       await widget.onRefresh();
       if (mounted) widget.onToast('已识别完成 $okCount 条记录');
     } catch (_) {
-      if (mounted) widget.onToast('还有记录没整理出来，稍后再试');
+      if (mounted && token == _retryToken) {
+        widget.onToast('还有记录没整理出来，稍后再试');
+      }
     } finally {
-      if (mounted) {
+      if (identical(_retryClient, client)) _retryClient = null;
+      client.close();
+      if (mounted && token == _retryToken) {
         setState(() {
           _busy = false;
           _progressText = null;
@@ -542,7 +615,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final today = localTodayIso();
+    final today = _todayIso;
     final pendingAiEntries =
         widget.entries.where((e) => e.status == EntryStatuses.pendingAi).toList();
 
@@ -653,7 +726,11 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               child: Column(
                 children: [
                   SizedBox(
-                    height: HeroBand.preferredHeight(context, hasWeight: hasAnyWeight),
+                    height: HeroBand.preferredHeight(
+                      context,
+                      hasWeight: hasAnyWeight,
+                      showDietAction: true,
+                    ),
                     child: PageView.builder(
                       controller: _dayPageCtrl,
                       itemCount: _navigableDates.length,
@@ -688,6 +765,20 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                               : null,
                           solarTerm: daySolarTerm,
                           onTapDate: _openMonthCalendarSheet,
+                          onCloseDietDay: () async {
+                            final ok = await widget.db.closeDietDay(dateKey);
+                            await widget.onRefresh();
+                            if (ok) {
+                              widget.onToast('已收尾当日饮食记录');
+                            } else {
+                              widget.onToast('仍有待整理或缺热量项，暂不能收尾');
+                            }
+                          },
+                          onReopenDietDay: () async {
+                            await widget.db.reopenDietDay(dateKey);
+                            await widget.onRefresh();
+                            widget.onToast('已重新打开当日记录');
+                          },
                         );
                       },
                     ),
@@ -710,6 +801,15 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                           Expanded(
                             child: Text(_progressText!,
                                 style: TextStyle(fontSize: 12, color: kSub)),
+                          ),
+                          TextButton(
+                            onPressed: _cancelPendingRetry,
+                            style: TextButton.styleFrom(
+                              minimumSize: Size.zero,
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text('取消', style: TextStyle(fontSize: 12, color: kMuted)),
                           ),
                         ],
                       ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../data/app_db.dart';
 import '../../data/daily_poems.dart';
+import '../../data/food_catalog.dart';
 import '../../data/media_store.dart';
 import '../../data/solar_terms.dart';
 import '../../models/delta_models.dart';
@@ -14,6 +15,8 @@ import '../timeline/month_calendar_overlay.dart';
 import '../timeline/record_composer_sheet.dart';
 import '../timeline/timeline_models.dart';
 import '../timeline/weather_sheet.dart';
+import '../widgets/network_consent.dart';
+import '../widgets/offline_food_sheet.dart';
 import '../widgets/shared_widgets.dart';
 
 class LiteTodayPage extends StatefulWidget {
@@ -26,6 +29,8 @@ class LiteTodayPage extends StatefulWidget {
   final Future<void> Function(String date, String tag)? onToggleBodyTag;
   final Map<String, DailyWeather> dailyWeather;
   final bool dailyPoemEnabled;
+  final Set<String> closedDietDays;
+  final Set<String> reopenedDietDays;
   final String selectedDate;
   final ValueChanged<String> onSelectDate;
   final DateTime calendarMonth;
@@ -35,6 +40,9 @@ class LiteTodayPage extends StatefulWidget {
   final VoidCallback onOpenAsk;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
+  final FoodCatalogData? foodCatalog;
+  final String Function()? todayProvider;
+  final http.Client Function()? httpClientFactory;
 
   const LiteTodayPage({
     super.key,
@@ -47,6 +55,8 @@ class LiteTodayPage extends StatefulWidget {
     this.onToggleBodyTag,
     required this.dailyWeather,
     required this.dailyPoemEnabled,
+    this.closedDietDays = const {},
+    this.reopenedDietDays = const {},
     required this.selectedDate,
     required this.onSelectDate,
     required this.calendarMonth,
@@ -56,6 +66,9 @@ class LiteTodayPage extends StatefulWidget {
     required this.onOpenAsk,
     required this.onRefresh,
     required this.onToast,
+    this.foodCatalog,
+    this.todayProvider,
+    this.httpClientFactory,
   });
 
   @override
@@ -69,6 +82,8 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   http.Client? _quickClient;
   DailyPoem? _cachedPoem;
   String? _cachedPoemDate;
+
+  String get _todayIso => widget.todayProvider?.call() ?? localTodayIso();
 
   @override
   void initState() {
@@ -106,9 +121,14 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       });
       return;
     }
-    if (date == localTodayIso() && getSolarTermForIsoDate(date) == null) {
+    if (date == _todayIso && getSolarTermForIsoDate(date) == null) {
+      final allowed =
+          await widget.db.getNetworkConsent(NetworkConsentScopes.onlinePoem);
+      if (allowed != true) return;
+      final client = widget.httpClientFactory?.call();
       unawaited(
-        fetchOnlineDailyPoem().then((poem) async {
+        fetchOnlineDailyPoem(client: client).then((poem) async {
+          client?.close();
           if (poem == null) return;
           await widget.db.saveCachedDailyPoem(date, poem);
           if (mounted && widget.selectedDate == date) {
@@ -150,7 +170,12 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   }
 
   Future<void> _openCalendar() async {
-    final rollups = computeDailyRollups(widget.entries, profile: widget.profile);
+    final rollups = computeDailyRollups(
+      widget.entries,
+      profile: widget.profile,
+      closedDietDays: widget.closedDietDays,
+      reopenedDietDays: widget.reopenedDietDays,
+    );
     await showMonthCalendarSheet(
       context: context,
       initialMonth: widget.calendarMonth,
@@ -272,7 +297,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
               _kv(
                 palette,
                 '蛋白 / 碳水 / 脂肪',
-                '${rollup.proteinG.round()}g · ${rollup.carbsG.round()}g · ${rollup.fatG.round()}g',
+                _formatDayMacrosText(rollup, energy),
               ),
               const SizedBox(height: 16),
               Text(
@@ -539,17 +564,18 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     final now = DateTime.now();
     final hhmm =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
-    final targetDate = widget.selectedDate.compareTo(localTodayIso()) <= 0
+    final targetDate = widget.selectedDate.compareTo(_todayIso) <= 0
         ? widget.selectedDate
-        : localTodayIso();
+        : _todayIso;
     final guessed = AiClient.guessSimpleEntry(text, weightUnit: weightUnitLabel);
     final isWeight = guessed.kind == EntryKinds.weight;
     if (isWeight && !await confirmQuickWeight(context, guessed.payload)) return;
     if (!mounted) return;
     final aiConfig = await widget.db.getAiConfig();
-    final hasAi = aiConfig.resolveRoute(false).apiKey.trim().isNotEmpty;
+    final route = aiConfig.resolveRoute(false);
+    final hasAi = route.apiKey.trim().isNotEmpty;
 
-    if (isWeight || !hasAi) {
+    if (isWeight) {
       await widget.db.insertEntry(
         occurredDate: targetDate,
         occurredAt: '$targetDate $hhmm:00',
@@ -558,13 +584,34 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         mediaUrls: const [],
         summary: guessed.summary,
         payload: guessed.payload,
-        aiComment: isWeight ? '' : '未配置 AI，已原样记下。',
+        aiComment: '',
         status: EntryStatuses.confirmed,
       );
       await widget.onRefresh();
-      if (mounted) widget.onToast(isWeight ? '体重已保存' : persona.toastQuickNoAi());
+      if (mounted) widget.onToast('体重已保存');
       return;
     }
+
+    if (!hasAi) {
+      await _handleOfflineFoodCapture(
+        text: text,
+        targetDate: targetDate,
+        hhmm: hhmm,
+        guessed: guessed,
+      );
+      return;
+    }
+
+    if (!mounted) return;
+    final consentOk = await ensureAiNetworkConsent(
+      context,
+      db: widget.db,
+      config: aiConfig,
+      imageCount: 0,
+      textDataCategories: '输入的文字、当前画像与近期记录摘要',
+      imageDataCategories: '输入的文字、附加图片与近期记录摘要',
+    );
+    if (!consentOk || !mounted) return;
 
     final placeholder = await widget.db.insertEntry(
       occurredDate: targetDate,
@@ -579,7 +626,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     );
     await widget.onRefresh();
     final preview = text.length <= 12 ? text : '${text.substring(0, 12)}…';
-    final client = http.Client();
+    final client = widget.httpClientFactory?.call() ?? http.Client();
     final token = ++_quickParseToken;
     _quickClient?.close();
     _quickClient = client;
@@ -612,6 +659,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
           db: widget.db,
           pendingItem: placeholder,
           items: parsed.entries,
+          expectedUpdatedAt: placeholder.updatedAt,
         );
       } else {
         final reply = parsed.reply.trim();
@@ -685,6 +733,116 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     }
   }
 
+  Future<void> _handleOfflineFoodCapture({
+    required String text,
+    required String targetDate,
+    required String hhmm,
+    required ({String kind, String summary, Map<String, dynamic> payload}) guessed,
+  }) async {
+    final calibrated = await widget.db.listCalibratedFoods();
+    FoodCatalogData? catalog = widget.foodCatalog;
+    if (catalog == null) {
+      try {
+        catalog = await FoodCatalog.load();
+      } catch (_) {
+        catalog = null;
+      }
+    }
+    final candidates = FoodCatalog.matchOfflineCandidates(
+      rawText: text,
+      calibratedFoods: calibrated,
+      catalog: catalog,
+    );
+
+    if (candidates.isEmpty) {
+      await widget.db.insertEntry(
+        occurredDate: targetDate,
+        occurredAt: '$targetDate $hhmm:00',
+        kind: EntryKinds.note,
+        rawText: text,
+        mediaUrls: const [],
+        summary: guessed.summary,
+        payload: const {},
+        aiComment: '未配置 AI 且未匹配到食物，已保存为随记，未计入热量。',
+        status: EntryStatuses.confirmed,
+      );
+      await widget.onRefresh();
+      if (mounted) widget.onToast('已保存为随记，未计入热量');
+      return;
+    }
+
+    if (!mounted) return;
+    final decision = await showOfflineFoodCandidateSheet(
+      context,
+      rawText: text,
+      targetDate: targetDate,
+      candidates: candidates,
+    );
+    if (decision == null || !mounted) return;
+
+    if (decision is OfflineFoodKeepNoteOnly) {
+      await widget.db.insertEntry(
+        occurredDate: targetDate,
+        occurredAt: '$targetDate $hhmm:00',
+        kind: EntryKinds.note,
+        rawText: text,
+        mediaUrls: const [],
+        summary: guessed.summary,
+        payload: const {},
+        aiComment: '仅存原话，未计入热量。',
+        status: EntryStatuses.confirmed,
+      );
+      await widget.onRefresh();
+      if (mounted) widget.onToast('已保存为随记，未计入热量');
+      return;
+    }
+
+    if (decision is OfflineFoodConfirmed) {
+      await widget.db.insertEntry(
+        occurredDate: targetDate,
+        occurredAt: '$targetDate $hhmm:00',
+        kind: EntryKinds.meal,
+        rawText: text,
+        mediaUrls: const [],
+        summary: decision.summary,
+        payload: decision.payload,
+        aiComment: decision.aiComment,
+        status: EntryStatuses.confirmed,
+      );
+      await widget.onRefresh();
+      if (mounted) widget.onToast('已记入「${decision.summary}」（${decision.candidate.sourceLabel}）');
+    }
+  }
+
+  String _formatDayMacrosText(DayRollup rollup, DailyEnergySummary energy) {
+    if (!energy.hasConfirmedMeal) return '未记录';
+    final dayMeals = widget.entries
+        .where((e) =>
+            e.occurredDate == energy.date &&
+            e.status == EntryStatuses.confirmed &&
+            e.kind == EntryKinds.meal)
+        .toList();
+    String fmt(double? Function(EntryItem) getter) {
+      var sum = 0.0;
+      var anyKnown = false;
+      var anyUnknown = false;
+      for (final m in dayMeals) {
+        final v = getter(m);
+        if (v == null) {
+          anyUnknown = true;
+        } else {
+          anyKnown = true;
+          sum += v;
+        }
+      }
+      if (!anyKnown) return '待补充';
+      final n = sum == sum.roundToDouble() ? '${sum.round()}g' : '${sum.toStringAsFixed(1)}g';
+      return anyUnknown ? '已记 $n*' : n;
+    }
+
+    return '${fmt((e) => e.knownProteinG)} · ${fmt((e) => e.knownCarbsG)} · ${fmt((e) => e.knownFatG)}';
+  }
+
   Future<void> _retryPendingEntry(EntryItem entry) async {
     if (_quickParsingText != null) {
       widget.onToast('稍等，正在整理另一条');
@@ -692,13 +850,24 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     }
     final persona = VoicePersona(widget.voiceStyle);
     final aiConfig = await widget.db.getAiConfig();
-    if (aiConfig.resolveRoute(false).apiKey.trim().isEmpty) {
+    final route = aiConfig.resolveRoute(entry.mediaUrls.isNotEmpty);
+    if (route.apiKey.trim().isEmpty) {
       widget.onToast('请先去设置里配置 AI 服务');
       return;
     }
+    if (!mounted) return;
+    final consentOk = await ensureAiNetworkConsent(
+      context,
+      db: widget.db,
+      config: aiConfig,
+      imageCount: entry.mediaUrls.length,
+      textDataCategories: '待整理文字及近期记录摘要',
+      imageDataCategories: '待整理文字、附加图片及近期记录摘要',
+    );
+    if (!consentOk || !mounted) return;
     final preview =
         entry.summary.trim().isEmpty ? '这条记录' : entry.summary.trim();
-    final client = http.Client();
+    final client = widget.httpClientFactory?.call() ?? http.Client();
     final token = ++_quickParseToken;
     _quickClient?.close();
     _quickClient = client;
@@ -731,6 +900,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
           db: widget.db,
           pendingItem: entry,
           items: parsed.entries,
+          expectedUpdatedAt: entry.updatedAt,
         );
         await widget.onRefresh();
         if (mounted) {
@@ -811,10 +981,15 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     final palette = DeltaPalette.of(context);
     final persona = VoicePersona(widget.voiceStyle);
     final date = widget.selectedDate;
-    final today = localTodayIso();
+    final today = _todayIso;
     final isToday = date == today;
 
-    final rollups = computeDailyRollups(widget.entries, profile: widget.profile);
+    final rollups = computeDailyRollups(
+      widget.entries,
+      profile: widget.profile,
+      closedDietDays: widget.closedDietDays,
+      reopenedDietDays: widget.reopenedDietDays,
+    );
     final rollup = rollups[date] ?? const DayRollup();
     final energy = rollup.resolveEnergy(widget.profile);
     final dayEntries = widget.entries
@@ -1102,24 +1277,93 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  '今日痕迹',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: palette.muted,
-                    letterSpacing: 0.4,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '今日痕迹',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.muted,
+                        letterSpacing: 0.4,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      energy.dietStatus.label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: energy.isClosed ? palette.emeraldAccent : palette.sub,
+                      ),
+                    ),
+                  ],
                 ),
-                Text(
-                  '${dayEntries.length} 条',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: palette.muted,
-                    fontFeatures: kTabularFigures,
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (energy.canCloseDiet)
+                      TextButton(
+                        key: ValueKey('lite-close-diet-$date'),
+                        onPressed: () async {
+                          final ok = await widget.db.closeDietDay(date);
+                          await widget.onRefresh();
+                          if (ok) widget.onToast('已收尾当日饮食记录');
+                        },
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          '今天就这些了',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.ink,
+                          ),
+                        ),
+                      )
+                    else if (energy.isClosed)
+                      TextButton(
+                        key: ValueKey('lite-reopen-diet-$date'),
+                        onPressed: () async {
+                          await widget.db.reopenDietDay(date);
+                          await widget.onRefresh();
+                          widget.onToast('已重新打开当日记录');
+                        },
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          '重新打开',
+                          style: TextStyle(fontSize: 11.5, color: palette.sub),
+                        ),
+                      ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${dayEntries.length} 条',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.muted,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
+            if (energy.isReopened &&
+                energy.dietStatus != DailyDietStatus.completed)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '记录已变更，请重新确认',
+                  style: TextStyle(fontSize: 11.5, color: palette.amberAccent),
+                ),
+              ),
             const SizedBox(height: 4),
 
             if (dayEntries.isEmpty)

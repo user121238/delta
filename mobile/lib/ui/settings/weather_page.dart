@@ -4,6 +4,7 @@ import '../../data/app_db.dart';
 import '../../data/china_regions.dart';
 import '../../models/delta_models.dart';
 import '../../services/weather_service.dart';
+import '../widgets/network_consent.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
@@ -121,7 +122,19 @@ class _WeatherSubPageState extends State<WeatherSubPage> {
         setState(() => _results = localList);
         return;
       }
-      // 2. Fallback to online search for overseas cities.
+      // 2. Fallback to online search for overseas cities (consent required).
+      if (!mounted) return;
+      final consentOk = await ensureNetworkConsent(
+        context,
+        db: widget.db,
+        scope: NetworkConsentScopes.weatherSearch,
+        recipient: 'nominatim.openstreetmap.org / geocoding-api.open-meteo.com',
+        dataCategories: '你输入的城市搜索词',
+      );
+      if (!consentOk || !mounted) {
+        setState(() => _searchError = '已取消在线搜索，可使用「省 / 市 / 区选择」');
+        return;
+      }
       final remoteList = await WeatherService.searchCities(query);
       if (!mounted) return;
       setState(() {
@@ -140,6 +153,14 @@ class _WeatherSubPageState extends State<WeatherSubPage> {
 
   Future<void> _refreshNow({bool silentIfFailed = false}) async {
     if (!_settings.hasCity || _refreshing) return;
+    final consentOk = await ensureNetworkConsent(
+      context,
+      db: widget.db,
+      scope: NetworkConsentScopes.weatherForecast,
+      recipient: 'api.open-meteo.com',
+      dataCategories: '所选城市「${_settings.cityName}」的经纬度坐标',
+    );
+    if (!consentOk || !mounted) return;
     setState(() => _refreshing = true);
     try {
       final updated = await WeatherService.maybeRefreshTodayWeather(

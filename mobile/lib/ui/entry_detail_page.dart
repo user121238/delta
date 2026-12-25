@@ -10,6 +10,7 @@ import '../services/ai_client.dart';
 import 'settings/food_calibration_page.dart';
 import 'settings/food_catalog_page.dart';
 import 'settings/settings_shared.dart';
+import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
 
 class EntryDetailPage extends StatefulWidget {
@@ -513,6 +514,21 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         final du = await widget.media.fileToDataUrl(f);
         if (du != null) imgs.add(du);
       }
+      final route = aiConfig.resolveRoute(imgs.isNotEmpty);
+      if (route.apiKey.trim().isEmpty) {
+        if (mounted) showAppToast(context, '请先去设置里配置 AI 服务', isError: true);
+        return;
+      }
+      if (!mounted) return;
+      final consentOk = await ensureAiNetworkConsent(
+        context,
+        db: widget.db,
+        config: aiConfig,
+        imageCount: imgs.length,
+        textDataCategories: '当前记录明细与修正要求',
+        imageDataCategories: '当前记录明细、附加图片与修正要求',
+      );
+      if (!consentOk) return;
       final rec = await AiClient.recalculateEntry(
         config: aiConfig,
         snapshot: snap,

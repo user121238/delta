@@ -540,6 +540,7 @@ void main() {
     () async {
       final db = await openDb();
       addTearDown(db.db.close);
+      await db.saveProfile(_profile);
       await addMeal(db, kcal: 2000);
       await addWorkout(db, activeKcal: 400);
 
@@ -574,6 +575,7 @@ void main() {
     final db = (await tester.runAsync(openDb))!;
     addTearDown(() async => tester.runAsync(() => db.db.close()));
     await tester.runAsync(() async {
+      await db.saveProfile(_profile);
       await addMeal(db, kcal: 2000);
       await addWorkout(db, activeKcal: 400);
     });
@@ -662,6 +664,7 @@ void main() {
       if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
     });
     await tester.runAsync(() async {
+      await db.saveProfile(_profile);
       await addMeal(db, kcal: 2000);
       await addWorkout(db, activeKcal: 400);
     });
@@ -1149,6 +1152,10 @@ void main() {
             model: 'mock-model',
           ),
         );
+        await db.setNetworkConsent(
+          NetworkConsentScopes.aiText('http://127.0.0.1:${server.port}/v1'),
+          true,
+        );
         await addMeal(db, kcal: 2000);
         await addWorkout(db);
       });
@@ -1193,10 +1200,17 @@ void main() {
               (entry) =>
                   entry.summary == '午餐面条' &&
                   entry.status == EntryStatuses.draft,
-            )) {
+            ) &&
+            toasts.isNotEmpty) {
           draftCreated = true;
           break;
         }
+      }
+      for (var i = 0; i < 20 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump();
       }
       await tester.pumpAndSettle();
       expect(draftCreated, isTrue);
@@ -1290,6 +1304,7 @@ void main() {
   ) async {
     final db = (await tester.runAsync(openDb))!;
     addTearDown(() async => tester.runAsync(() => db.db.close()));
+    await tester.runAsync(() => db.saveProfile(_profile));
     final blankSnapshot = (await tester.runAsync(
       () => db.buildDynamicContextSnapshot(_date),
     ))!;
@@ -1444,6 +1459,7 @@ void main() {
     () async {
       final db = await openDb();
       addTearDown(db.db.close);
+      await db.saveProfile(_profile);
       await addMeal(db, date: _previousDate, kcal: 2000);
       await addWorkout(db, date: _previousDate, activeKcal: 400);
 

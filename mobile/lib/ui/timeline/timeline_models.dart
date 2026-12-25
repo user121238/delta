@@ -31,7 +31,7 @@ class DayRollup {
     return energy ??
         DailyEnergySummary.fromTotals(
           date: '',
-          baseBudgetKcal: profile.dailyCalorieBudget,
+          baseBudgetKcal: profile.confirmedBaseBudgetKcal,
           exerciseBonusRatio: profile.exerciseBonusRatio,
           workoutKcal: burnKcal,
           knownIntakeKcal: intakeKcal,
@@ -44,6 +44,8 @@ class DayRollup {
 Map<String, DayRollup> computeDailyRollups(
   List<EntryItem> entries, {
   UserProfile profile = const UserProfile(),
+  Set<String> closedDietDays = const {},
+  Set<String> reopenedDietDays = const {},
 }) {
   final byDate = <String, List<EntryItem>>{};
   for (final e in entries) {
@@ -59,8 +61,10 @@ Map<String, DayRollup> computeDailyRollups(
     final energy = DailyEnergySummary.fromEntries(
       date: date,
       entries: list,
-      baseBudgetKcal: profile.dailyCalorieBudget,
+      baseBudgetKcal: profile.confirmedBaseBudgetKcal,
       exerciseBonusRatio: profile.exerciseBonusRatio,
+      isClosedByUser: closedDietDays.contains(date),
+      isReopened: reopenedDietDays.contains(date),
     );
     double protein = 0;
     double carbs = 0;

@@ -13,6 +13,7 @@ import 'ui/chat_page.dart';
 import 'ui/lite/lite_me_page.dart';
 import 'ui/lite/lite_today_page.dart';
 import 'ui/lite/lite_trends_page.dart';
+import 'ui/onboarding_page.dart';
 import 'ui/search_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/timeline_page.dart';
@@ -304,6 +305,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   Map<String, DailyWeather> _dailyWeather = const {};
   WeatherSettings _weatherSettings = const WeatherSettings();
   bool _dailyPoemEnabled = true;
+  Set<String> _closedDietDays = const {};
+  Set<String> _reopenedDietDays = const {};
+  bool _showOnboarding = false;
 
   String _filterKind = 'all';
   String _timelineDate = localTodayIso();
@@ -385,6 +389,10 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
 
     if (!_pinLocked) {
       await _reloadAll();
+      final onboardingDone = await db.getOnboardingCompleted();
+      if (!onboardingDone && _entries.isEmpty) {
+        _showOnboarding = true;
+      }
       unawaited(_refreshWeatherSilently());
     }
     if (mounted) {
@@ -395,6 +403,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   Future<void> _refreshWeatherSilently() async {
     final db = _db;
     if (db == null) return;
+    final allowed =
+        await db.getNetworkConsent(NetworkConsentScopes.weatherForecast);
+    if (allowed != true) return;
     final updated = await WeatherService.maybeRefreshTodayWeather(db);
     if (updated == null || !mounted) return;
     final allWeather = await db.getAllDailyWeather();
@@ -420,6 +431,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       db.getAllDailyWeather(),
       db.getWeatherSettings(),
       db.getDailyPoemEnabled(),
+      db.getClosedDietDays(),
+      db.getReopenedDietDays(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -434,6 +447,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _dailyWeather = results[8] as Map<String, DailyWeather>;
       _weatherSettings = results[9] as WeatherSettings;
       _dailyPoemEnabled = results[10] as bool;
+      _closedDietDays = results[11] as Set<String>;
+      _reopenedDietDays = results[12] as Set<String>;
       if (_tabIndex == 3) {
         _reloadSeq++;
         _settingsDirty = false;
@@ -454,6 +469,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       db.getTrends(today, days: _trendWindowDays),
       db.getAllDailyWeather(),
       db.getAllBodyTags(),
+      db.getClosedDietDays(),
+      db.getReopenedDietDays(),
     ]);
     if (!mounted) return;
     setState(() {
@@ -461,6 +478,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _trends = results[1] as TrendsSnapshot;
       _dailyWeather = results[2] as Map<String, DailyWeather>;
       _bodyTags = results[3] as Map<String, List<String>>;
+      _closedDietDays = results[4] as Set<String>;
+      _reopenedDietDays = results[5] as Set<String>;
       _settingsDirty = true;
     });
   }
@@ -475,12 +494,16 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       db.getMessages(limit: 2000),
       db.getEntries(limit: 5000),
       db.getTrends(today, days: _trendWindowDays),
+      db.getClosedDietDays(),
+      db.getReopenedDietDays(),
     ]);
     if (!mounted) return;
     setState(() {
       _messages = results[0] as List<ChatMessageItem>;
       _entries = results[1] as List<EntryItem>;
       _trends = results[2] as TrendsSnapshot;
+      _closedDietDays = results[3] as Set<String>;
+      _reopenedDietDays = results[4] as Set<String>;
       _settingsDirty = true;
     });
   }
@@ -658,6 +681,20 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       return _buildPinGate();
     }
 
+    if (_showOnboarding) {
+      return OnboardingPage(
+        db: _db!,
+        media: _media!,
+        initialWeightUnit: widget.weightUnit,
+        initialProfile: _profile,
+        onWeightUnitChanged: widget.onWeightUnitChanged,
+        onFinished: () async {
+          await _reloadAll();
+          if (mounted) setState(() => _showOnboarding = false);
+        },
+      );
+    }
+
     final today = localTodayIso();
     final pendingAiCount = _trends?.today.pendingAiCount ?? 0;
 
@@ -686,6 +723,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     dailyWeather: _dailyWeather,
                     weatherEnabled: _weatherSettings.enabled,
                     dailyPoemEnabled: _dailyPoemEnabled,
+                    closedDietDays: _closedDietDays,
+                    reopenedDietDays: _reopenedDietDays,
                     filterKind: _filterKind,
                     onFilterKindChanged: (k) => setState(() => _filterKind = k),
                     selectedDate: _timelineDate,
@@ -710,8 +749,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                             carbsG: 0,
                             fatG: 0,
                             workoutKcal: 0,
-                            budgetKcal: _profile.dailyCalorieBudget,
-                            remainingKcal: _profile.dailyCalorieBudget,
+                            budgetKcal: _profile.confirmedBaseBudgetKcal ?? 0,
+                            remainingKcal: 0,
                             weightJin: null,
                             movingAvg7Jin: null,
                             hasHighSodium: false,
@@ -851,8 +890,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         carbsG: 0,
         fatG: 0,
         workoutKcal: 0,
-        budgetKcal: _profile.dailyCalorieBudget,
-        remainingKcal: _profile.dailyCalorieBudget,
+        budgetKcal: _profile.confirmedBaseBudgetKcal ?? 0,
+        remainingKcal: 0,
         weightJin: null,
         movingAvg7Jin: null,
         hasHighSodium: false,
@@ -880,6 +919,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
               onToggleBodyTag: _toggleBodyTag,
               dailyWeather: _dailyWeather,
               dailyPoemEnabled: _dailyPoemEnabled,
+              closedDietDays: _closedDietDays,
+              reopenedDietDays: _reopenedDietDays,
               selectedDate: _timelineDate,
               onSelectDate: _selectTimelineDate,
               calendarMonth: _calendarMonth,

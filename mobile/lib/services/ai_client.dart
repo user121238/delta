@@ -78,16 +78,22 @@ class AiClient {
         ? '待确认'
         : '${_formatCommaInt(energy!.effectiveBudgetKcal!)} kcal'
             '${energy.baseBudgetKcal != null && energy.exerciseBonusKcal != null ? '（基础 ${energy.baseBudgetKcal} + 运动加成 ${energy.exerciseBonusKcal}；按当前设置回算）' : ''}';
-    final remP = (profile.effectiveProteinGoalG - (summary?.proteinG ?? 0)).round();
-    final remC = (profile.effectiveCarbsGoalG - (summary?.carbsG ?? 0)).round();
-    final remF = (profile.effectiveFatGoalG - (summary?.fatG ?? 0)).round();
+    final pGoal = profile.confirmedProteinGoalG;
+    final cGoal = profile.confirmedCarbsGoalG;
+    final fGoal = profile.confirmedFatGoalG;
+    final hasMacroGap = pGoal != null && cGoal != null && fGoal != null;
+    final macroGapLine = hasMacroGap
+        ? '- 营养缺口：蛋白 ${(pGoal - (summary?.proteinG ?? 0)).round()}g / '
+            '碳水 ${(cGoal - (summary?.carbsG ?? 0)).round()}g / '
+            '脂肪 ${(fGoal - (summary?.fatG ?? 0)).round()}g'
+        : '- 营养目标待确认，暂不计算营养缺口';
     final parts = <String>[
       '$nextMealPromptMarker 请根据我当前的实时状态推荐「$slot」方案：',
       '- 今日剩余热量额度：$remainingText（运动折算 ${(profile.exerciseBonusRatio * 100).round()}%）',
       if (energy != null && energy.hasConfirmedMeal)
         '- 已记小计 ${_formatCommaInt(energy.intakeKcal)} kcal（按已记内容估算）',
       '- 今日有效预算 $budgetText',
-      '- 营养缺口：蛋白 ${remP}g / 碳水 ${remC}g / 脂肪 ${remF}g',
+      macroGapLine,
       if (profile.preferences.trim().isNotEmpty) '- 个人偏好：${profile.preferences.trim()}',
       if (todayTags.isNotEmpty) '- 今日身体状态：${todayTags.join('、')}${todayTags.contains('高钠') ? '（注意清淡控钠）' : ''}',
       if (todayWeather != null)
@@ -112,12 +118,17 @@ class AiClient {
                 : energy.remainingKcal! < 0
                     ? '超出 ${_formatCommaInt(energy.remainingKcal!.abs())} kcal（按已记内容估算）'
                     : '${energy.remainingKcal} kcal（按已记内容估算）';
-    final pDone = (summary?.proteinG ?? 0).round();
-    final cDone = (summary?.carbsG ?? 0).round();
-    final fDone = (summary?.fatG ?? 0).round();
+    final pDone = summary?.proteinText ?? '未记录';
+    final cDone = summary?.carbsText ?? '未记录';
+    final fDone = summary?.fatText ?? '未记录';
+    final pGoal = profile.confirmedProteinGoalG;
+    final cGoal = profile.confirmedCarbsGoalG;
+    final fGoal = profile.confirmedFatGoalG;
+    final macroText = (pGoal != null && cGoal != null && fGoal != null)
+        ? '蛋白 $pDone/${pGoal}g，碳水 $cDone/${cGoal}g，脂肪 $fDone/${fGoal}g'
+        : '已记蛋白 $pDone，碳水 $cDone，脂肪 $fDone（目标待确认）';
     return '$nutritionGapPromptMarker 请结合我今日已记小计与目标：剩余额度：$remainingText，'
-        '蛋白 $pDone/${profile.effectiveProteinGoalG}g，碳水 $cDone/${profile.effectiveCarbsGoalG}g，'
-        '脂肪 $fDone/${profile.effectiveFatGoalG}g，简炼指出今天最该补/该控什么，不要新建 entries 记录。';
+        '$macroText，简炼指出今天最该补/该控什么，不要新建 entries 记录。';
   }
 
   static final http.Client _httpClient = http.Client();
@@ -126,6 +137,7 @@ class AiClient {
     required String baseUrl,
     required String apiKey,
     required String model,
+    http.Client? client,
   }) async {
     final cleanUrl = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
     final cleanKey = apiKey.trim();
@@ -149,7 +161,7 @@ class AiClient {
     }
 
     final sw = Stopwatch()..start();
-    final resp = await _httpClient
+    final resp = await (client ?? _httpClient)
         .post(
           uri,
           headers: {
@@ -303,12 +315,14 @@ $_sharedEntrySchema
     List<String> imageDataUrls = const [],
     String? voiceToneInstruction,
     void Function(String status)? onProgress,
+    http.Client? client,
   }) async {
     final prepared = await _prepareMultimodalInput(
       config,
       userMessage,
       imageDataUrls,
       onProgress: onProgress,
+      client: client,
     );
     final route = config.resolveRoute(prepared.remainingImages.isNotEmpty);
     if (route.apiKey.isEmpty) {
@@ -371,6 +385,7 @@ $_sharedEntrySchema
       model: route.model,
       messages: apiMessages,
       wantJsonObject: prepared.remainingImages.isEmpty,
+      client: client,
     );
     return _parseJsonResponse(raw, defaultDate, userMessage, allowEmptyEntries: true);
   }
@@ -470,89 +485,161 @@ $_sharedEntrySchema
     return parsed.entries.first;
   }
 
-  /// Apply AI-parsed split entries onto an existing offline `pending_ai` record,
-  /// correctly routing `media_indexes` across BOTH the first updated entry and any extra split entries.
+  /// Atomically applies AI-parsed split entries onto an existing offline `pending_ai` record.
+  /// Guards against stale/duplicate responses by re-checking `status == 'pending_ai'`
+  /// and optional [expectedUpdatedAt] inside a single SQLite transaction.
   static Future<List<EntryItem>> applyPendingAiRetry({
     required AppDb db,
     required EntryItem pendingItem,
     required List<ExtractedEntry> items,
+    String? expectedUpdatedAt,
   }) async {
     if (items.isEmpty) return const [];
-    final mediaUrls = pendingItem.mediaUrls;
-    final claimedIndexes = <int>{
-      for (final item in items)
-        for (final idx in item.mediaIndexes)
-          if (idx >= 0 && idx < mediaUrls.length) idx,
-    };
-    final hasExplicitMapping = mediaUrls.isNotEmpty && claimedIndexes.isNotEmpty;
-    final unclaimedMedia = hasExplicitMapping
-        ? [
-            for (var idx = 0; idx < mediaUrls.length; idx++)
-              if (!claimedIndexes.contains(idx)) mediaUrls[idx],
-          ]
-        : const <String>[];
+    final affectedIds = <int>[];
 
-    List<String> pickMedia(ExtractedEntry entry, int index) {
-      if (mediaUrls.isEmpty) return const [];
-      if (hasExplicitMapping) {
-        final picked = entry.mediaIndexes
-            .where((idx) => idx >= 0 && idx < mediaUrls.length)
-            .toSet()
-            .map((idx) => mediaUrls[idx])
-            .toList();
-        if (index == 0 && unclaimedMedia.isNotEmpty) {
-          for (final u in unclaimedMedia) {
-            if (!picked.contains(u)) picked.add(u);
-          }
-        }
-        return picked;
+    await db.db.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        '''
+        SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+               payload_json, ai_comment, status, created_at, sync_uuid, updated_at, deleted_at
+        FROM entries
+        WHERE id = ?
+        LIMIT 1
+        ''',
+        [pendingItem.id],
+      );
+      if (rows.isEmpty) return;
+      final row = rows.first;
+      if (row['deleted_at'] != null) return;
+      if ((row['status'] ?? '').toString() != EntryStatuses.pendingAi) return;
+      if (expectedUpdatedAt != null &&
+          expectedUpdatedAt.isNotEmpty &&
+          (row['updated_at'] ?? '').toString() != expectedUpdatedAt) {
+        return;
       }
-      return index == 0 ? mediaUrls : const [];
-    }
+
+      List<String> mediaUrls = const [];
+      try {
+        final decoded = jsonDecode((row['media_json'] ?? '[]').toString());
+        if (decoded is List) {
+          mediaUrls = decoded
+              .map((e) => e.toString())
+              .where((e) => e.isNotEmpty)
+              .toList();
+        }
+      } catch (_) {}
+      final freshOccurredDate = (row['occurred_date'] ?? pendingItem.occurredDate).toString();
+      final freshOccurredAt = (row['occurred_at'] ?? pendingItem.occurredAt).toString();
+      final freshRawText = (row['raw_text'] ?? pendingItem.rawText).toString();
+      final freshKind = (row['kind'] ?? pendingItem.kind).toString();
+
+      final claimedIndexes = <int>{
+        for (final item in items)
+          for (final idx in item.mediaIndexes)
+            if (idx >= 0 && idx < mediaUrls.length) idx,
+      };
+      final hasExplicitMapping = mediaUrls.isNotEmpty && claimedIndexes.isNotEmpty;
+      final unclaimedMedia = hasExplicitMapping
+          ? [
+              for (var idx = 0; idx < mediaUrls.length; idx++)
+                if (!claimedIndexes.contains(idx)) mediaUrls[idx],
+            ]
+          : const <String>[];
+
+      List<String> pickMedia(ExtractedEntry entry, int index) {
+        if (mediaUrls.isEmpty) return const [];
+        if (hasExplicitMapping) {
+          final picked = entry.mediaIndexes
+              .where((idx) => idx >= 0 && idx < mediaUrls.length)
+              .toSet()
+              .map((idx) => mediaUrls[idx])
+              .toList();
+          if (index == 0 && unclaimedMedia.isNotEmpty) {
+            for (final u in unclaimedMedia) {
+              if (!picked.contains(u)) picked.add(u);
+            }
+          }
+          return picked;
+        }
+        return index == 0 ? mediaUrls : const [];
+      }
+
+      final stamp = AppDb.nowSqlStamp();
+      final first = items.first;
+      // Ordinary pending retries must stay anchored to the original local date.
+      final firstDate = freshOccurredDate;
+      final firstKind = EntryKinds.all.contains(first.kind) ? first.kind : freshKind;
+      final firstTime = _tryParseTime(first.occurredTime);
+      final firstOccurredAt = firstTime != null
+          ? '${firstDate}T${_formatTimeWithSecOffset(firstTime, 0)}'
+          : freshOccurredAt;
+      final firstMedia = pickMedia(first, 0);
+      final resolvedFirstMedia = firstMedia.isNotEmpty
+          ? firstMedia
+          : (hasExplicitMapping ? const <String>[] : mediaUrls);
+
+      await txn.update(
+        'entries',
+        {
+          'occurred_date': firstDate,
+          'occurred_at': firstOccurredAt,
+          'kind': firstKind,
+          'summary': first.summary,
+          'payload_json': normalizePayloadJson(firstKind, first.payload),
+          'ai_comment': first.aiComment,
+          'status': EntryStatuses.draft,
+          'media_json': jsonEncode(resolvedFirstMedia),
+          'updated_at': stamp,
+        },
+        where: 'id = ? AND status = ? AND deleted_at IS NULL',
+        whereArgs: [pendingItem.id, EntryStatuses.pendingAi],
+      );
+      affectedIds.add(pendingItem.id);
+      final dietDatesToReopen = <String>{};
+      final oldAffectsDiet = entryAffectsDiet(freshKind, EntryStatuses.pendingAi);
+      final newAffectsDiet = entryAffectsDiet(firstKind, EntryStatuses.draft);
+      if (oldAffectsDiet || newAffectsDiet) {
+        dietDatesToReopen.add(freshOccurredDate);
+      }
+
+      final now = DateTime.now();
+      for (var i = 1; i < items.length; i++) {
+        final item = items[i];
+        final itemDate = freshOccurredDate;
+        final itemKind = EntryKinds.all.contains(item.kind) ? item.kind : EntryKinds.note;
+        final parsedTime = _tryParseTime(item.occurredTime);
+        final baseClock = parsedTime ?? now;
+        final occurredAt = '${itemDate}T${_formatTimeWithSecOffset(baseClock, i)}';
+        final newId = await txn.insert('entries', {
+          'occurred_date': itemDate,
+          'occurred_at': occurredAt,
+          'kind': itemKind,
+          'raw_text': freshRawText,
+          'media_json': jsonEncode(pickMedia(item, i)),
+          'summary': item.summary,
+          'payload_json': normalizePayloadJson(itemKind, item.payload),
+          'ai_comment': item.aiComment,
+          'status': EntryStatuses.draft,
+          'created_at': stamp,
+          'sync_uuid': DateTime.now().microsecondsSinceEpoch.toRadixString(16),
+          'updated_at': stamp,
+        });
+        affectedIds.add(newId);
+        if (entryAffectsDiet(itemKind, EntryStatuses.draft)) {
+          dietDatesToReopen.add(itemDate);
+        }
+      }
+
+      if (dietDatesToReopen.isNotEmpty) {
+        await AppDb.reopenDietDatesInTxn(txn, dietDatesToReopen);
+      }
+    });
 
     final affected = <EntryItem>[];
-    final first = items.first;
-    final firstTime = _tryParseTime(first.occurredTime);
-    final firstOccurredAt = firstTime != null
-        ? '${first.occurredDate}T${_formatTimeWithSecOffset(firstTime, 0)}'
-        : (first.occurredDate == pendingItem.occurredDate
-            ? pendingItem.occurredAt
-            : '${first.occurredDate}T${_formatTimeWithSecOffset(DateTime.now(), 0)}');
-    final firstMedia = pickMedia(first, 0);
-
-    final updated = await db.updateEntry(
-      pendingItem.id,
-      occurredDate: first.occurredDate,
-      occurredAt: firstOccurredAt,
-      kind: first.kind,
-      summary: first.summary,
-      payload: first.payload,
-      aiComment: first.aiComment,
-      status: EntryStatuses.draft,
-      mediaUrls: firstMedia.isNotEmpty ? firstMedia : (hasExplicitMapping ? const [] : mediaUrls),
-    );
-    if (updated != null) affected.add(updated);
-
-    final now = DateTime.now();
-    for (var i = 1; i < items.length; i++) {
-      final item = items[i];
-      final parsedTime = _tryParseTime(item.occurredTime);
-      final baseClock = parsedTime ?? now;
-      final occurredAt = '${item.occurredDate}T${_formatTimeWithSecOffset(baseClock, i)}';
-      final inserted = await db.insertEntry(
-        occurredDate: item.occurredDate,
-        occurredAt: occurredAt,
-        kind: item.kind,
-        rawText: pendingItem.rawText,
-        mediaUrls: pickMedia(item, i),
-        summary: item.summary,
-        payload: item.payload,
-        aiComment: item.aiComment,
-        status: EntryStatuses.draft,
-      );
-      affected.add(inserted);
+    for (final id in affectedIds) {
+      final entry = await db.getEntryById(id);
+      if (entry != null) affected.add(entry);
     }
-
     return affected;
   }
 

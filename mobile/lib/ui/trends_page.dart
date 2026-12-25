@@ -280,31 +280,53 @@ class _TrendsPageState extends State<TrendsPage> {
                   '尚未记录饮食，不计算营养进度',
                   style: TextStyle(fontSize: 12.5, color: kMuted),
                 )
-              else ...[
+              else if (effectiveProfile.confirmedProteinGoalG == null ||
+                  effectiveProfile.confirmedCarbsGoalG == null ||
+                  effectiveProfile.confirmedFatGoalG == null) ...[
+                _measuredMacroRow('蛋白质', today.proteinText),
+                const SizedBox(height: 8),
+                _measuredMacroRow('碳水化合物', today.carbsText),
+                const SizedBox(height: 8),
+                _measuredMacroRow('脂肪', today.fatText),
+                const SizedBox(height: 8),
+                Text(
+                  '预算或营养目标待确认，仅展示已记录数值',
+                  style: TextStyle(fontSize: 11.5, color: kMuted),
+                ),
+              ] else ...[
                 _macroBar(
                   label: '蛋白质',
                   grams: today.proteinG,
-                  goalGrams: effectiveProfile.effectiveProteinGoalG.toDouble(),
+                  goalGrams: effectiveProfile.confirmedProteinGoalG!.toDouble(),
                   color: kInk,
+                  valueText: today.proteinText,
+                  hasAnyKnown: today.hasAnyKnownProtein,
                 ),
                 const SizedBox(height: 14),
                 _macroBar(
                   label: '碳水化合物',
                   grams: today.carbsG,
-                  goalGrams: effectiveProfile.effectiveCarbsGoalG.toDouble(),
+                  goalGrams: effectiveProfile.confirmedCarbsGoalG!.toDouble(),
                   color: kAmberAccent.withValues(alpha: 0.85),
+                  valueText: today.carbsText,
+                  hasAnyKnown: today.hasAnyKnownCarbs,
                 ),
                 const SizedBox(height: 14),
                 _macroBar(
                   label: '脂肪',
                   grams: today.fatG,
-                  goalGrams: effectiveProfile.effectiveFatGoalG.toDouble(),
+                  goalGrams: effectiveProfile.confirmedFatGoalG!.toDouble(),
                   color: kSub.withValues(alpha: 0.65),
+                  valueText: today.fatText,
+                  hasAnyKnown: today.hasAnyKnownFat,
                 ),
-                if (todayEnergy.hasUnknownMealEnergy) ...[
+                if (todayEnergy.hasUnknownMealEnergy ||
+                    today.hasUnknownProtein ||
+                    today.hasUnknownCarbs ||
+                    today.hasUnknownFat) ...[
                   const SizedBox(height: 10),
                   Text(
-                    '部分记录的热量未知，营养数据可能不全',
+                    '部分记录的热量或营养素未知，已留空或标注待补充',
                     style: TextStyle(fontSize: 11.5, color: kMuted),
                   ),
                 ],
@@ -576,14 +598,27 @@ class _TrendsPageState extends State<TrendsPage> {
                             ),
                             const SizedBox(width: 5),
                             deltaTapTooltip(
-                              message:
-                                  '深柱为已记摄入，蓝柱为运动。\n虚线为当日有效预算：基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal + 当日运动按 $bonusPct% 折算（按当前设置回算）。',
+                              message: effectiveProfile.budgetConfirmed
+                                  ? '深柱为已记摄入，蓝柱为运动。\n虚线为当日有效预算：基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal + 当日运动按 $bonusPct% 折算（按当前设置回算）。'
+                                  : '深柱为已记摄入，蓝柱为运动。\n尚未确认每日预算，暂不显示预算虚线。',
                               child: Icon(Icons.info_outline_rounded, size: 14.5, color: kMuted),
                             ),
                           ],
                         ),
                         const SizedBox(height: 5),
                         _buildRhythmLegend(),
+                        if (weekly.dietSummary.totalDays > 0) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            _formatWeeklyDietSummary(weekly.dietSummary),
+                            key: const ValueKey('full-weekly-diet-summary'),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: kSub,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -898,13 +933,49 @@ class _TrendsPageState extends State<TrendsPage> {
     );
   }
 
+  String _formatWeeklyDietSummary(WeeklyDietSummary summary) {
+    final parts = <String>[summary.coverageText];
+    if (summary.completedDays > 0) {
+      if (summary.withinBudgetText != null) {
+        parts.add(summary.withinBudgetText!);
+      }
+      if (summary.avgCompletedIntakeKcal != null) {
+        parts.add('完整日均 ${formatCommaInt(summary.avgCompletedIntakeKcal!)} kcal');
+      }
+    } else {
+      parts.add('暂无完整日可比较');
+    }
+    return parts.join(' · ');
+  }
+
+  Widget _measuredMacroRow(String label, String valueText) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kSub)),
+        Text(
+          valueText,
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: valueText == '待补充' ? kMuted : kInk,
+            fontFeatures: kTabularFigures,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _macroBar({
     required String label,
     required double grams,
     required double goalGrams,
     required Color color,
+    String? valueText,
+    bool hasAnyKnown = true,
   }) {
-    final pct = goalGrams > 0 ? (grams / goalGrams).clamp(0.0, 1.0) : 0.0;
+    final pct = (hasAnyKnown && goalGrams > 0) ? (grams / goalGrams).clamp(0.0, 1.0) : 0.0;
+    final leftText = valueText ?? grams.toStringAsFixed(1);
     return Column(
       children: [
         Row(
@@ -916,8 +987,11 @@ class _TrendsPageState extends State<TrendsPage> {
                 style: const TextStyle(fontSize: 13, fontFeatures: kTabularFigures),
                 children: [
                   TextSpan(
-                    text: grams.toStringAsFixed(1),
-                    style: TextStyle(fontWeight: FontWeight.w600, color: kInk),
+                    text: hasAnyKnown ? leftText : '待补充',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: hasAnyKnown ? kInk : kMuted,
+                    ),
                   ),
                   TextSpan(
                     text: ' / ${goalGrams.toInt()}g',
@@ -953,6 +1027,11 @@ class _TrendsPageState extends State<TrendsPage> {
     return (ratio * (count - 1)).round().clamp(0, count - 1);
   }
 
+  double effectiveProfileMax(UserProfile profile) {
+    if (!profile.budgetConfirmed) return 2400.0;
+    return max(2400, profile.dailyCalorieBudget + 300).toDouble();
+  }
+
   Widget _buildRhythmBarChart(
     List<CalorieDay> days,
     String? selectedDate,
@@ -962,7 +1041,7 @@ class _TrendsPageState extends State<TrendsPage> {
     final energies = <String, DailyEnergySummary>{
       for (final day in days) day.date: day.resolveEnergy(profile),
     };
-    var maxVal = max(2400, profile.dailyCalorieBudget + 300).toDouble();
+    var maxVal = effectiveProfileMax(profile);
     for (final energy in energies.values) {
       maxVal = max(maxVal, energy.intakeKcal.toDouble());
       maxVal = max(maxVal, energy.workoutKcal.toDouble());
