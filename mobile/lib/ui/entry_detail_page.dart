@@ -10,6 +10,7 @@ import '../services/ai_client.dart';
 import 'settings/food_calibration_page.dart';
 import 'settings/food_catalog_page.dart';
 import 'settings/settings_shared.dart';
+import 'saved_meals_page.dart';
 import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
 
@@ -49,10 +50,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
 
   late String _editDate;
   late String _editTime;
-  late int _editKcal;
-  late double _editProtein;
-  late double _editCarbs;
-  late double _editFat;
+  int? _editKcal;
+  double? _editProtein;
+  double? _editCarbs;
+  double? _editFat;
   late bool _editHighSodium;
   late List<MealItem> _editMealItems;
   double? _editDistanceKm;
@@ -80,10 +81,10 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     _editDate = _entry.occurredDate;
     _editTime =
         _entry.occurredAt.length >= 16 ? _entry.occurredAt.substring(11, 16) : '08:00';
-    _editKcal = _entry.kind == EntryKinds.workout ? _entry.activeKcal : _entry.kcal;
-    _editProtein = _entry.proteinG;
-    _editCarbs = _entry.carbsG;
-    _editFat = _entry.fatG;
+    _editKcal = _entry.kind == EntryKinds.workout ? _entry.activeKcal : _entry.knownKcal;
+    _editProtein = _entry.knownProteinG;
+    _editCarbs = _entry.knownCarbsG;
+    _editFat = _entry.knownFatG;
     _editHighSodium = _entry.isHighSodium;
     _editMealItems = List<MealItem>.from(_entry.mealItems);
     _hadAnyItemMacros = _editMealItems.any((e) => e.hasMacros);
@@ -210,13 +211,15 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       context: context,
       db: widget.db,
       prefillName: item.name,
-      prefillPortion: (item.amount != null && item.amount!.trim().isNotEmpty)
-          ? item.amount!.trim()
+      prefillBrandOrSpec: item.brandOrSpec,
+      prefillPortion: (item.displayAmount != null && item.displayAmount!.trim().isNotEmpty)
+          ? item.displayAmount!.trim()
           : '1份',
-      prefillKcal: item.kcal.toDouble(),
+      prefillKcal: item.kcalKnown ? item.kcal.toDouble() : null,
       prefillProtein: item.proteinG,
       prefillCarbs: item.carbsG,
       prefillFat: item.fatG,
+      prefillSource: FoodSourceLabels.personalCalibration,
     );
     if (res == null || !mounted) return;
     showAppToast(
@@ -225,16 +228,26 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     );
   }
 
+  Future<void> _saveAsSavedMeal() async {
+    final saved = await showSaveAsSavedMealSheet(
+      context: context,
+      db: widget.db,
+      entry: _entry,
+    );
+    if (saved == null || !mounted) return;
+    showAppToast(context, '已保存为常用餐「${saved.name}」');
+  }
+
   Future<void> _calibrateWholeMeal() async {
     final res = await showCalibrateFoodSheet(
       context: context,
       db: widget.db,
       prefillName: _entry.summary,
       prefillPortion: '单人份',
-      prefillKcal: _entry.kcal.toDouble(),
-      prefillProtein: _entry.proteinG,
-      prefillCarbs: _entry.carbsG,
-      prefillFat: _entry.fatG,
+      prefillKcal: _entry.knownKcal?.toDouble(),
+      prefillProtein: _entry.knownProteinG,
+      prefillCarbs: _entry.knownCarbsG,
+      prefillFat: _entry.knownFatG,
     );
     if (res == null || !mounted) return;
     showAppToast(
@@ -249,19 +262,30 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     if (_entry.kind != EntryKinds.meal) return;
     double round1(double v) => double.parse(v.toStringAsFixed(1));
     if (_editMealItems.isEmpty) {
-      _editKcal = 0;
-      _editProtein = 0;
-      _editCarbs = 0;
-      _editFat = 0;
+      _editKcal = null;
+      _editProtein = null;
+      _editCarbs = null;
+      _editFat = null;
       _hadAnyItemMacros = false;
       return;
     }
-    _editKcal = _editMealItems.fold<int>(0, (acc, e) => acc + e.kcal);
-    final anyMacros = _editMealItems.any((e) => e.hasMacros);
+    _editKcal = _editMealItems.any((e) => !e.kcalKnown)
+        ? null
+        : _editMealItems.fold<int>(0, (acc, e) => acc + e.kcal);
+    final anyP = _editMealItems.any((e) => e.proteinG != null);
+    final anyC = _editMealItems.any((e) => e.carbsG != null);
+    final anyF = _editMealItems.any((e) => e.fatG != null);
+    final anyMacros = anyP || anyC || anyF;
     if (anyMacros || _hadAnyItemMacros) {
-      _editProtein = round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.proteinG ?? 0)));
-      _editCarbs = round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.carbsG ?? 0)));
-      _editFat = round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.fatG ?? 0)));
+      _editProtein = anyP
+          ? round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.proteinG ?? 0)))
+          : null;
+      _editCarbs = anyC
+          ? round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.carbsG ?? 0)))
+          : null;
+      _editFat = anyF
+          ? round1(_editMealItems.fold<double>(0, (acc, e) => acc + (e.fatG ?? 0)))
+          : null;
       _hadAnyItemMacros = anyMacros;
     }
   }
@@ -326,10 +350,26 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
   Map<String, dynamic> _buildEditedPayload() {
     final nextPayload = Map<String, dynamic>.from(_entry.payload);
     if (_entry.kind == EntryKinds.meal) {
-      nextPayload['kcal'] = _editKcal;
-      nextPayload['protein_g'] = _editProtein;
-      nextPayload['carbs_g'] = _editCarbs;
-      nextPayload['fat_g'] = _editFat;
+      if (_editKcal != null) {
+        nextPayload['kcal'] = _editKcal;
+      } else {
+        nextPayload.remove('kcal');
+      }
+      if (_editProtein != null) {
+        nextPayload['protein_g'] = _editProtein;
+      } else {
+        nextPayload.remove('protein_g');
+      }
+      if (_editCarbs != null) {
+        nextPayload['carbs_g'] = _editCarbs;
+      } else {
+        nextPayload.remove('carbs_g');
+      }
+      if (_editFat != null) {
+        nextPayload['fat_g'] = _editFat;
+      } else {
+        nextPayload.remove('fat_g');
+      }
       nextPayload['is_high_sodium'] = _editHighSodium;
       if (_editMealItems.isNotEmpty) {
         nextPayload['items'] = _editMealItems.map((m) => m.toJson()).toList();
@@ -337,7 +377,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         nextPayload.remove('items');
       }
     } else if (_entry.kind == EntryKinds.workout) {
-      nextPayload['active_kcal'] = _editKcal;
+      nextPayload['active_kcal'] = _editKcal ?? 0;
       if (_editDistanceKm != null && _editDistanceKm! > 0) {
         nextPayload['distance_km'] = _editDistanceKm;
       } else {
@@ -389,24 +429,33 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       if (oldItems != newItems) {
         diffs.add('食物明细: [$oldItems] → [$newItems]');
       }
-      if (_editKcal != _entry.kcal) {
-        diffs.add('总热量: ${_entry.kcal} kcal → $_editKcal kcal');
+      if (_editKcal != _entry.knownKcal) {
+        diffs.add('总热量: ${_entry.knownKcal ?? '待补充'} → ${_editKcal ?? '待补充'} kcal');
       }
-      if ((_editProtein - _entry.proteinG).abs() > 0.05) {
-        diffs.add('蛋白质: ${_entry.proteinG.toStringAsFixed(1)}g → ${_editProtein.toStringAsFixed(1)}g');
+      if (_editProtein != _entry.knownProteinG &&
+          (_editProtein == null ||
+              _entry.knownProteinG == null ||
+              (_editProtein! - _entry.knownProteinG!).abs() > 0.05)) {
+        diffs.add('蛋白质: ${_entry.knownProteinG?.toStringAsFixed(1) ?? '待补充'} → ${_editProtein?.toStringAsFixed(1) ?? '待补充'}');
       }
-      if ((_editCarbs - _entry.carbsG).abs() > 0.05) {
-        diffs.add('碳水: ${_entry.carbsG.toStringAsFixed(1)}g → ${_editCarbs.toStringAsFixed(1)}g');
+      if (_editCarbs != _entry.knownCarbsG &&
+          (_editCarbs == null ||
+              _entry.knownCarbsG == null ||
+              (_editCarbs! - _entry.knownCarbsG!).abs() > 0.05)) {
+        diffs.add('碳水: ${_entry.knownCarbsG?.toStringAsFixed(1) ?? '待补充'} → ${_editCarbs?.toStringAsFixed(1) ?? '待补充'}');
       }
-      if ((_editFat - _entry.fatG).abs() > 0.05) {
-        diffs.add('脂肪: ${_entry.fatG.toStringAsFixed(1)}g → ${_editFat.toStringAsFixed(1)}g');
+      if (_editFat != _entry.knownFatG &&
+          (_editFat == null ||
+              _entry.knownFatG == null ||
+              (_editFat! - _entry.knownFatG!).abs() > 0.05)) {
+        diffs.add('脂肪: ${_entry.knownFatG?.toStringAsFixed(1) ?? '待补充'} → ${_editFat?.toStringAsFixed(1) ?? '待补充'}');
       }
       if (_editHighSodium != _entry.isHighSodium) {
         diffs.add('高钠标记: ${_entry.isHighSodium ? '是' : '否'} → ${_editHighSodium ? '是' : '否'}');
       }
     } else if (_entry.kind == EntryKinds.workout) {
-      if (_editKcal != _entry.activeKcal) {
-        diffs.add('活动消耗: ${_entry.activeKcal} kcal → $_editKcal kcal');
+      if ((_editKcal ?? 0) != _entry.activeKcal) {
+        diffs.add('活动消耗: ${_entry.activeKcal} kcal → ${_editKcal ?? 0} kcal');
       }
       if (_editDistanceKm != _entry.distanceKm) {
         diffs.add('距离: ${_entry.distanceKm ?? '无'} → ${_editDistanceKm ?? '已清空'} km');
@@ -448,6 +497,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       final trimmedSummary = _summaryCtrl.text.trim();
       final finalSummary = trimmedSummary.isNotEmpty ? trimmedSummary : _entry.summary;
 
+      final oldItemsSnapshot = List<MealItem>.from(_entry.mealItems);
       final updated = await widget.db.updateEntry(
         _entry.id,
         occurredDate: _editDate,
@@ -470,10 +520,80 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
         });
         showAppToast(context, '已保存');
       }
+      if (_entry.kind == EntryKinds.meal && mounted) {
+        await _checkThreeStrikeCalibration(oldItemsSnapshot, updated.mealItems);
+      }
     } catch (e) {
       if (mounted) showAppToast(context, '保存失败: $e', isError: true);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _checkThreeStrikeCalibration(
+    List<MealItem> oldItems,
+    List<MealItem> newItems,
+  ) async {
+    for (final nextItem in newItems) {
+      if (!nextItem.kcalKnown) continue;
+      final prevMatch = oldItems
+          .where((o) => o.specKey == nextItem.specKey)
+          .firstOrNull;
+      final changed = prevMatch == null ||
+          prevMatch.kcal != nextItem.kcal ||
+          prevMatch.proteinG != nextItem.proteinG ||
+          prevMatch.carbsG != nextItem.carbsG ||
+          prevMatch.fatG != nextItem.fatG;
+      if (!changed) continue;
+      final portion = nextItem.displayAmount ?? '1份';
+      final tracker = await widget.db.recordFoodCorrection(
+        name: nextItem.name,
+        brandOrSpec: nextItem.brandOrSpec ?? '',
+        portion: portion,
+        kcal: nextItem.kcal,
+        proteinG: nextItem.proteinG,
+        carbsG: nextItem.carbsG,
+        fatG: nextItem.fatG,
+      );
+      if (!tracker.shouldPrompt || !mounted) continue;
+      final accepted = await showCalibrationSuggestionDialog(
+        context: context,
+        name: nextItem.name,
+        brandOrSpec: nextItem.brandOrSpec ?? '',
+        portion: portion,
+        kcal: nextItem.kcal,
+        proteinG: nextItem.proteinG,
+        carbsG: nextItem.carbsG,
+        fatG: nextItem.fatG,
+      );
+      if (accepted) {
+        await widget.db.upsertCalibratedFood(
+          CalibratedFood(
+            id: '',
+            name: nextItem.name,
+            brandOrSpec: nextItem.brandOrSpec ?? '',
+            portion: portion,
+            kcal: nextItem.kcal.toDouble(),
+            protein: nextItem.proteinG ?? 0,
+            carbs: nextItem.carbsG ?? 0,
+            fat: nextItem.fatG ?? 0,
+            proteinKnown: nextItem.proteinG != null,
+            carbsKnown: nextItem.carbsG != null,
+            fatKnown: nextItem.fatG != null,
+            source: FoodSourceLabels.personalCalibration,
+            updatedAt: DateTime.now().toIso8601String(),
+          ),
+          mergeByNamePortion: true,
+        );
+        await widget.db.clearFoodCorrectionState(tracker.specKey);
+        if (mounted) showAppToast(context, '已保存「${nextItem.name}」为个人校准');
+      } else {
+        await widget.db.declineFoodCorrectionPrompt(
+          specKey: tracker.specKey,
+          valueKey: tracker.valueKey,
+        );
+      }
+      break;
     }
   }
 
@@ -617,7 +737,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       final picked = await showIosIntWheelPicker(
         context,
         title: _entry.kind == EntryKinds.meal ? '输入饮食热量' : '输入运动消耗',
-        initialValue: _editKcal,
+        initialValue: _editKcal ?? 0,
         min: 0,
         max: 4000,
         step: 10,
@@ -1056,7 +1176,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       EntryKinds.note => _editSleepHours != null
           ? '${_editSleepHours!.toStringAsFixed(1)} h'
           : '未记录',
-      _ => '$_editKcal kcal',
+      _ => '${_editKcal ?? 0} kcal',
     };
 
     final totalPhotoCount = _editMediaUrls.length + _newPickedFiles.length;
@@ -1454,13 +1574,16 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
 
   Widget _buildMealNutritionCard({
     required bool editable,
-    required int kcal,
-    required double proteinG,
-    required double carbsG,
-    required double fatG,
+    required int? kcal,
+    required double? proteinG,
+    required double? carbsG,
+    required double? fatG,
     required List<MealItem> items,
   }) {
-    final totalMacros = proteinG + carbsG + fatG;
+    final pSafe = proteinG ?? 0;
+    final cSafe = carbsG ?? 0;
+    final fSafe = fatG ?? 0;
+    final totalMacros = pSafe + cSafe + fSafe;
     final showMacros = editable || totalMacros > 0;
     final showItemsSection = editable || items.isNotEmpty;
 
@@ -1481,20 +1604,22 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   textBaseline: TextBaseline.alphabetic,
                   children: [
                     Text(
-                      '$kcal',
+                      kcal == null ? '待补充' : '$kcal',
                       style: TextStyle(
-                        fontSize: 28,
+                        fontSize: kcal == null ? 20 : 28,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.6,
-                        color: kInk,
+                        color: kcal == null ? kMuted : kInk,
                         fontFeatures: kTabularFigures,
                       ),
                     ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'kcal',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kMuted),
-                    ),
+                    if (kcal != null) ...[
+                      const SizedBox(width: 5),
+                      Text(
+                        'kcal',
+                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: kMuted),
+                      ),
+                    ],
                   ],
                 ),
                 const Spacer(),
@@ -1527,19 +1652,19 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 child: totalMacros > 0
                     ? Row(
                         children: [
-                          if (proteinG > 0)
+                          if (pSafe > 0)
                             Expanded(
-                              flex: (proteinG * 10).round().clamp(1, 10000),
+                              flex: (pSafe * 10).round().clamp(1, 10000),
                               child: Container(color: kIndigoAccent),
                             ),
-                          if (carbsG > 0)
+                          if (cSafe > 0)
                             Expanded(
-                              flex: (carbsG * 10).round().clamp(1, 10000),
+                              flex: (cSafe * 10).round().clamp(1, 10000),
                               child: Container(color: kAmberAccent),
                             ),
-                          if (fatG > 0)
+                          if (fSafe > 0)
                             Expanded(
-                              flex: (fatG * 10).round().clamp(1, 10000),
+                              flex: (fSafe * 10).round().clamp(1, 10000),
                               child: Container(color: kSub.withValues(alpha: 0.7)),
                             ),
                         ],
@@ -1569,7 +1694,23 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
                 ),
                 const Spacer(),
-                if (!editable)
+                if (!editable) ...[
+                  if (_entry.status == EntryStatuses.confirmed)
+                    InkWell(
+                      onTap: _saveAsSavedMeal,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.restaurant_menu_rounded, size: 13.5, color: kAmberAccent),
+                            const SizedBox(width: 4),
+                            Text('存为常用餐', style: TextStyle(fontSize: 12, color: kAmberAccent)),
+                          ],
+                        ),
+                      ),
+                    ),
                   InkWell(
                     onTap: () => _calibrateWholeMeal(),
                     borderRadius: BorderRadius.circular(6),
@@ -1585,6 +1726,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                       ),
                     ),
                   ),
+                ],
               ],
             ),
             const SizedBox(height: 8),
@@ -1648,7 +1790,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
                 ],
               ),
             ],
-          ] else if (kcal > 0) ...[
+          ] else if (kcal != null && kcal > 0) ...[
             if (totalMacros > 0) ...[
               const SizedBox(height: 12),
               Divider(height: 1, color: kHairline),
@@ -1656,20 +1798,41 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
             ],
             Align(
               alignment: Alignment.centerRight,
-              child: InkWell(
-                onTap: () => _calibrateWholeMeal(),
-                borderRadius: BorderRadius.circular(6),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.bookmark_add_outlined, size: 15, color: kSub),
-                      const SizedBox(width: 4),
-                      Text('存整餐为校准', style: TextStyle(fontSize: 12, color: kSub)),
-                    ],
+              child: Wrap(
+                spacing: 8,
+                children: [
+                  if (_entry.status == EntryStatuses.confirmed)
+                    InkWell(
+                      onTap: _saveAsSavedMeal,
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.restaurant_menu_rounded, size: 14.5, color: kAmberAccent),
+                            const SizedBox(width: 4),
+                            Text('存为常用餐', style: TextStyle(fontSize: 12, color: kAmberAccent)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  InkWell(
+                    onTap: () => _calibrateWholeMeal(),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.bookmark_add_outlined, size: 15, color: kSub),
+                          const SizedBox(width: 4),
+                          Text('存整餐为校准', style: TextStyle(fontSize: 12, color: kSub)),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ],
@@ -1694,30 +1857,31 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  item.amount != null && item.amount!.isNotEmpty
-                      ? '${item.name} · ${item.amount}'
-                      : item.name,
+                  [
+                    item.name,
+                    if (item.brandOrSpec != null && item.brandOrSpec!.isNotEmpty)
+                      item.brandOrSpec!,
+                    if (item.displayAmount != null && item.displayAmount!.isNotEmpty)
+                      item.displayAmount!,
+                  ].join(' · '),
                   style: TextStyle(fontSize: 14, color: kInk),
                 ),
-                if (item.hasMacros) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    '蛋白质 ${(item.proteinG ?? 0).toStringAsFixed(1)}g · '
-                    '碳水 ${(item.carbsG ?? 0).toStringAsFixed(1)}g · '
-                    '脂肪 ${(item.fatG ?? 0).toStringAsFixed(1)}g',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: kMuted,
-                      fontFeatures: kTabularFigures,
-                    ),
+                const SizedBox(height: 2),
+                Text(
+                  '${item.displaySource}'
+                  '${item.hasMacros ? ' · 蛋白 ${item.proteinG != null ? '${item.proteinG!.toStringAsFixed(1)}g' : '待补充'} · 碳水 ${item.carbsG != null ? '${item.carbsG!.toStringAsFixed(1)}g' : '待补充'} · 脂肪 ${item.fatG != null ? '${item.fatG!.toStringAsFixed(1)}g' : '待补充'}' : ' · 营养待补充'}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: kMuted,
+                    fontFeatures: kTabularFigures,
                   ),
-                ],
+                ),
               ],
             ),
           ),
           const SizedBox(width: 8),
           Text(
-            '${item.kcal} kcal',
+            item.kcalKnown ? '${item.kcal} kcal' : '待补充',
             style: TextStyle(
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
@@ -1760,8 +1924,8 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
     );
   }
 
-  Widget _macroStat(String label, double grams, double total, Color dot) {
-    final pct = total > 0 ? (grams / total * 100).round() : 0;
+  Widget _macroStat(String label, double? grams, double total, Color dot) {
+    final pct = (grams != null && total > 0) ? (grams / total * 100).round() : 0;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1776,17 +1940,17 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
           ),
           const SizedBox(height: 4),
           Text(
-            '${grams.toStringAsFixed(1)} g',
+            grams == null ? '待补充' : '${grams.toStringAsFixed(1)} g',
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
-              color: kInk,
+              color: grams == null ? kMuted : kInk,
               fontFeatures: kTabularFigures,
             ),
           ),
           const SizedBox(height: 1),
           Text(
-            '占 $pct%',
+            grams == null ? '未知' : '占 $pct%',
             style: TextStyle(
               fontSize: 11,
               color: kMuted,
@@ -1830,11 +1994,13 @@ class _MealItemEditPage extends StatefulWidget {
 
 class _MealItemEditPageState extends State<_MealItemEditPage> {
   late final TextEditingController _nameCtrl;
+  late final TextEditingController _brandCtrl;
   late final TextEditingController _amountCtrl;
   late final TextEditingController _kcalCtrl;
   double? _proteinG;
   double? _carbsG;
   double? _fatG;
+  late String _source;
   FoodCatalogData? _catalog;
   String? _selectedCategory;
   bool _loadingCatalog = true;
@@ -1844,13 +2010,20 @@ class _MealItemEditPageState extends State<_MealItemEditPage> {
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
-    _amountCtrl = TextEditingController(text: widget.existing?.amount ?? '');
+    _brandCtrl = TextEditingController(text: widget.existing?.brandOrSpec ?? '');
+    _amountCtrl = TextEditingController(text: widget.existing?.displayAmount ?? '');
     _kcalCtrl = TextEditingController(
-      text: widget.existing != null && widget.existing!.kcal > 0 ? '${widget.existing!.kcal}' : '',
+      text: widget.existing != null && widget.existing!.kcalKnown
+          ? '${widget.existing!.kcal}'
+          : '',
     );
     _proteinG = widget.existing?.proteinG;
     _carbsG = widget.existing?.carbsG;
     _fatG = widget.existing?.fatG;
+    _source = FoodSourceLabels.normalize(
+      widget.existing?.source,
+      fallback: FoodSourceLabels.manual,
+    );
     // Opening an existing long item should browse cleanly unless user edits the name.
     _followNameSearch = widget.existing == null;
     _loadCatalog();
@@ -1872,6 +2045,7 @@ class _MealItemEditPageState extends State<_MealItemEditPage> {
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _brandCtrl.dispose();
     _amountCtrl.dispose();
     _kcalCtrl.dispose();
     super.dispose();
@@ -1883,17 +2057,25 @@ class _MealItemEditPageState extends State<_MealItemEditPage> {
       showAppToast(context, '请先输入或选择食物名称', isError: true);
       return;
     }
-    final kcal = int.tryParse(_kcalCtrl.text.trim()) ?? 0;
+    final kcalRaw = _kcalCtrl.text.trim();
+    final kcalKnown = kcalRaw.isNotEmpty;
+    final kcal = kcalKnown ? (int.tryParse(kcalRaw) ?? 0) : 0;
     final amt = _amountCtrl.text.trim();
+    final brand = _brandCtrl.text.trim();
     Navigator.pop(
       context,
       MealItem(
         name: name,
+        brandOrSpec: brand.isEmpty ? null : brand,
+        quantity: widget.existing?.quantity,
+        unit: widget.existing?.unit,
         amount: amt.isEmpty ? null : amt,
         kcal: kcal.clamp(0, 10000),
+        kcalKnown: kcalKnown,
         proteinG: _proteinG,
         carbsG: _carbsG,
         fatG: _fatG,
+        source: kcalKnown ? _source : FoodSourceLabels.pending,
       ),
     );
   }
@@ -1909,11 +2091,13 @@ class _MealItemEditPageState extends State<_MealItemEditPage> {
     final scaled = item.scaleToGrams(picked.grams);
     setState(() {
       _nameCtrl.text = item.name;
+      _brandCtrl.clear();
       _amountCtrl.text = picked.amountLabel;
       _kcalCtrl.text = '${scaled.kcal.round()}';
       _proteinG = scaled.protein;
       _carbsG = scaled.carbs;
       _fatG = scaled.fat;
+      _source = FoodSourceLabels.offlineReference;
       _selectedCategory = item.category;
       _followNameSearch = false;
     });
@@ -2055,6 +2239,19 @@ class _MealItemEditPageState extends State<_MealItemEditPage> {
                   ),
                 ),
                 const SizedBox(height: 12),
+                _labeledField(
+                  palette: palette,
+                  label: '品牌或规格（可选）',
+                  child: TextField(
+                    controller: _brandCtrl,
+                    style: TextStyle(fontSize: 14.5, color: palette.ink),
+                    decoration: _plainFieldDecoration(
+                      palette,
+                      hintText: '区分同名不同款，如：低脂 250ml',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2118,6 +2315,23 @@ class _MealItemEditPageState extends State<_MealItemEditPage> {
                     ),
                   ),
                 ],
+                const SizedBox(height: 10),
+                _labeledField(
+                  palette: palette,
+                  label: '数据来源',
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final src in FoodSourceLabels.all)
+                        ChoiceChip(
+                          label: Text(src, style: const TextStyle(fontSize: 11.5)),
+                          selected: _source == src,
+                          onSelected: (_) => setState(() => _source = src),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),

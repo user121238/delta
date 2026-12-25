@@ -503,7 +503,7 @@ void main() {
       expect(hits.length, greaterThanOrEqualTo(3));
       expect(hits[0].sourceLabel, '个人校准');
       expect(hits[1].sourceLabel, '个人校准');
-      expect(hits[2].sourceLabel, '食物参考表');
+      expect(hits[2].sourceLabel, '离线食物参考');
       expect(hits[0].detailHint, contains('土鸡蛋'));
       expect(hits[1].detailHint, contains('大'));
 
@@ -572,7 +572,7 @@ void main() {
 
       // 1. Cancel writes nothing.
       await triggerInput('午餐吃了鸡蛋');
-      expect(find.textContaining('食物参考表'), findsWidgets);
+      expect(find.textContaining('离线食物参考'), findsWidgets);
       expect(find.text('仅存原话'), findsOneWidget);
       expect(find.text('2 个'), findsOneWidget);
       await tester.tap(find.text('取消（不写入）'));
@@ -603,7 +603,7 @@ void main() {
       expect(meals.single.occurredDate, '2024-01-18');
       expect(meals.single.knownKcal, isNotNull);
       expect(meals.single.knownKcal!, greaterThan(0));
-      expect(meals.single.payload['source'], '食物参考表');
+      expect(meals.single.payload['source'], '离线食物参考');
     });
   });
 

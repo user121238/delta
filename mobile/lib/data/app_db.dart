@@ -20,7 +20,7 @@ class AppDb {
     final db = await dbFactory.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onCreate: (database, version) async {
           await _createSchema(database);
         },
@@ -96,12 +96,31 @@ class AppDb {
       CREATE TABLE IF NOT EXISTS calibrated_foods (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
+        brand_or_spec TEXT NOT NULL DEFAULT '',
         portion TEXT NOT NULL,
         kcal REAL NOT NULL,
         protein REAL NOT NULL DEFAULT 0,
         carbs REAL NOT NULL DEFAULT 0,
         fat REAL NOT NULL DEFAULT 0,
+        protein_known INTEGER NOT NULL DEFAULT 1,
+        carbs_known INTEGER NOT NULL DEFAULT 1,
+        fat_known INTEGER NOT NULL DEFAULT 1,
+        source TEXT NOT NULL DEFAULT '个人校准',
         note TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      );
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS saved_meals (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        meal_slot TEXT NOT NULL DEFAULT 'any',
+        items_json TEXT NOT NULL DEFAULT '[]',
+        default_kcal INTEGER NULL,
+        note TEXT NOT NULL DEFAULT '',
+        use_count INTEGER NOT NULL DEFAULT 0,
+        last_used_at TEXT NULL,
+        created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
     ''');
@@ -124,6 +143,23 @@ class AppDb {
     }
     if (!names.contains('updated_at')) {
       await db.execute("ALTER TABLE entries ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';");
+    }
+    final calCols = await db.rawQuery('PRAGMA table_info(calibrated_foods);');
+    final calNames = calCols.map((r) => (r['name'] ?? '').toString()).toSet();
+    if (!calNames.contains('brand_or_spec')) {
+      await db.execute("ALTER TABLE calibrated_foods ADD COLUMN brand_or_spec TEXT NOT NULL DEFAULT '';");
+    }
+    if (!calNames.contains('source')) {
+      await db.execute("ALTER TABLE calibrated_foods ADD COLUMN source TEXT NOT NULL DEFAULT '个人校准';");
+    }
+    if (!calNames.contains('protein_known')) {
+      await db.execute('ALTER TABLE calibrated_foods ADD COLUMN protein_known INTEGER NOT NULL DEFAULT 1;');
+    }
+    if (!calNames.contains('carbs_known')) {
+      await db.execute('ALTER TABLE calibrated_foods ADD COLUMN carbs_known INTEGER NOT NULL DEFAULT 1;');
+    }
+    if (!calNames.contains('fat_known')) {
+      await db.execute('ALTER TABLE calibrated_foods ADD COLUMN fat_known INTEGER NOT NULL DEFAULT 1;');
     }
   }
 
@@ -245,6 +281,7 @@ class AppDb {
   static const String _reopenedDietDaysKey = 'reopened_diet_days';
   static const String _onboardingDoneKey = 'onboarding_done';
   static const String _networkConsentsKey = 'network_consents';
+  static const String _calibrationCorrectionsKey = 'calibration_corrections';
 
   static Future<String?> _getSettingTxn(DatabaseExecutor exec, String key) async {
     final rows = await exec.query(
@@ -514,6 +551,101 @@ class AppDb {
     String? aiComment,
     String? status,
     List<String>? mediaUrls,
+  }) =>
+      _updateEntryInternal(
+        id,
+        occurredDate: occurredDate,
+        occurredAt: occurredAt,
+        kind: kind,
+        rawText: rawText,
+        summary: summary,
+        payload: payload,
+        aiComment: aiComment,
+        status: status,
+        mediaUrls: mediaUrls,
+        invalidateStaleHalveBase: true,
+      );
+
+  static bool _mealNutritionChanged(
+    Map<String, dynamic> oldPayload,
+    Map<String, dynamic> newPayload,
+  ) {
+    for (final key in const ['kcal', 'protein_g', 'carbs_g', 'fat_g', 'items']) {
+      if (jsonEncode(oldPayload[key]) != jsonEncode(newPayload[key])) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static const String _halveSnapshotKey = 'halve_snapshot';
+  static const List<String> _mealMacroKeys = ['protein_g', 'carbs_g', 'fat_g'];
+
+  static void _clearHalveBase(Map<String, dynamic> payload) {
+    payload.remove(_halveSnapshotKey);
+    payload.remove('base_items');
+    payload.remove('base_kcal');
+    for (final key in _mealMacroKeys) {
+      payload.remove('base_$key');
+    }
+    payload['is_halved'] = false;
+    payload['portion_multiplier'] = 1.0;
+  }
+
+  static Map<String, dynamic> _captureHalveSnapshot(Map<String, dynamic> payload) {
+    final snap = <String, dynamic>{};
+    if (payload['kcal'] is num) snap['kcal'] = payload['kcal'];
+    for (final key in _mealMacroKeys) {
+      if (payload[key] is num) snap[key] = payload[key];
+    }
+    if (payload['items'] is List) {
+      snap['items'] = jsonDecode(jsonEncode(payload['items']));
+    }
+    if (payload['portion_multiplier'] is num) {
+      snap['portion_multiplier'] = payload['portion_multiplier'];
+    }
+    return snap;
+  }
+
+  static void _applyUniformMealFactor(Map<String, dynamic> target, double factor) {
+    if (target['kcal'] is num) {
+      target['kcal'] = ((target['kcal'] as num).toDouble() * factor).round();
+    } else {
+      target.remove('kcal');
+    }
+    for (final key in _mealMacroKeys) {
+      if (target[key] is num) {
+        target[key] = roundMacro1((target[key] as num).toDouble() * factor);
+      } else {
+        target.remove(key);
+      }
+    }
+    if (target['items'] is List) {
+      final items = (target['items'] as List)
+          .whereType<Map>()
+          .map((e) => MealItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(growable: false);
+      target['items'] = items.map((e) => e.scaleFromBase(factor).toJson()).toList();
+    }
+    final rawMult = target['portion_multiplier'];
+    final baseMult = rawMult is num && rawMult.isFinite && rawMult > 0
+        ? rawMult.toDouble()
+        : 1.0;
+    target['portion_multiplier'] = double.parse((baseMult * factor).toStringAsFixed(2));
+  }
+
+  Future<EntryItem?> _updateEntryInternal(
+    int id, {
+    String? occurredDate,
+    String? occurredAt,
+    String? kind,
+    String? rawText,
+    String? summary,
+    Map<String, dynamic>? payload,
+    String? aiComment,
+    String? status,
+    List<String>? mediaUrls,
+    required bool invalidateStaleHalveBase,
   }) async {
     final updated = await _runSettingsWrite(() => db.transaction((txn) async {
           final rows = await txn.rawQuery(
@@ -537,8 +669,19 @@ class AppDb {
                   status == EntryStatuses.pendingAi)
               ? status!
               : existing.status;
-          final nextPayloadJson =
-              payload != null ? normalizePayloadJson(nextKind, payload) : jsonEncode(existing.payload);
+
+          Map<String, dynamic>? effectivePayload =
+              payload != null ? Map<String, dynamic>.from(payload) : null;
+          if (invalidateStaleHalveBase &&
+              nextKind == EntryKinds.meal &&
+              effectivePayload != null &&
+              _mealNutritionChanged(existing.payload, effectivePayload)) {
+            _clearHalveBase(effectivePayload);
+          }
+
+          final nextPayloadJson = effectivePayload != null
+              ? normalizePayloadJson(nextKind, effectivePayload)
+              : jsonEncode(existing.payload);
           final nextMediaJson = jsonEncode(mediaUrls ?? existing.mediaUrls);
 
           await txn.update(
@@ -569,42 +712,54 @@ class AppDb {
     return updated ? getEntryById(id) : null;
   }
 
+  /// Toggles half/whole portion using a dedicated per-entry `halve_snapshot`
+  /// captured from the actual entry immediately before halving (independent of
+  /// any saved-meal template `base_items`). Restoring copies that snapshot back
+  /// verbatim; only legacy already-halved rows without a snapshot scale by 2.0.
   Future<EntryItem?> toggleHalveMeal(int id) async {
     final existing = await getEntryById(id);
     if (existing == null || existing.kind != EntryKinds.meal) return null;
 
     final next = Map<String, dynamic>.from(existing.payload);
     final isHalved = existing.isHalved;
-    final factor = isHalved ? 2.0 : 0.5;
 
-    for (final key in ['kcal']) {
-      if (next[key] is num) {
-        next[key] = ((next[key] as num) * factor).round();
-      }
-    }
-    for (final key in ['protein_g', 'carbs_g', 'fat_g']) {
-      if (next[key] is num) {
-        next[key] = double.parse(((next[key] as num) * factor).toStringAsFixed(1));
-      }
-    }
-    if (next['items'] is List) {
-      next['items'] = (next['items'] as List).map((raw) {
-        if (raw is! Map) return raw;
-        final m = Map<String, dynamic>.from(raw);
-        if (m['kcal'] is num) {
-          m['kcal'] = ((m['kcal'] as num) * factor).round();
+    if (!isHalved) {
+      final snapshot = _captureHalveSnapshot(existing.payload);
+      next[_halveSnapshotKey] = snapshot;
+      _applyUniformMealFactor(next, 0.5);
+      next['is_halved'] = true;
+    } else if (next[_halveSnapshotKey] is Map) {
+      final snapshot = Map<String, dynamic>.from(next[_halveSnapshotKey] as Map);
+      for (final key in const ['kcal', ..._mealMacroKeys]) {
+        if (snapshot[key] is num) {
+          next[key] = snapshot[key];
+        } else {
+          next.remove(key);
         }
-        for (final key in ['protein_g', 'carbs_g', 'fat_g']) {
-          if (m[key] is num) {
-            m[key] = double.parse(((m[key] as num) * factor).toStringAsFixed(1));
-          }
-        }
-        return m;
-      }).toList();
+      }
+      if (snapshot['items'] is List) {
+        next['items'] = jsonDecode(jsonEncode(snapshot['items']));
+      } else {
+        next.remove('items');
+      }
+      next['portion_multiplier'] =
+          snapshot['portion_multiplier'] is num ? snapshot['portion_multiplier'] : 1.0;
+      next.remove(_halveSnapshotKey);
+      next['is_halved'] = false;
+    } else {
+      // Legacy already-halved record with no snapshot: scale totals and items together.
+      _applyUniformMealFactor(next, 2.0);
+      if (existing.payload['portion_multiplier'] is! num) {
+        next['portion_multiplier'] = 1.0;
+      }
+      next['is_halved'] = false;
     }
-    next['is_halved'] = !isHalved;
 
-    return updateEntry(id, payload: next);
+    return _updateEntryInternal(
+      id,
+      payload: next,
+      invalidateStaleHalveBase: false,
+    );
   }
 
   Future<int> confirmDrafts({List<int>? ids}) => _runSettingsWrite(
@@ -1030,7 +1185,8 @@ class AppDb {
 
   Future<List<CalibratedFood>> listCalibratedFoods() async {
     final rows = await db.rawQuery('''
-      SELECT id, name, portion, kcal, protein, carbs, fat, note, updated_at
+      SELECT id, name, brand_or_spec, portion, kcal, protein, carbs, fat,
+             protein_known, carbs_known, fat_known, source, note, updated_at
       FROM calibrated_foods
       ORDER BY updated_at DESC
     ''');
@@ -1048,6 +1204,7 @@ class AppDb {
     bool mergeByNamePortion = true,
   }) async {
     final cleanName = food.name.trim();
+    final cleanBrand = food.brandOrSpec.trim();
     final cleanPortion = food.portion.trim().isEmpty ? '1份' : food.portion.trim();
     final nowIso = food.updatedAt.isNotEmpty
         ? food.updatedAt
@@ -1057,7 +1214,11 @@ class AppDb {
 
     if (mergeByNamePortion) {
       final all = await listCalibratedFoods();
-      final normKey = '${cleanName.toLowerCase()}|${cleanPortion.toLowerCase()}';
+      final normKey = buildFoodSpecKey(
+        name: cleanName,
+        brandOrSpec: cleanBrand,
+        portion: cleanPortion,
+      );
       for (final existing in all) {
         if (existing.id == targetId || existing.normalizedKey == normKey) {
           targetId = existing.id;
@@ -1070,11 +1231,19 @@ class AppDb {
     final saved = CalibratedFood(
       id: targetId,
       name: cleanName,
+      brandOrSpec: cleanBrand,
       portion: cleanPortion,
       kcal: food.kcal,
-      protein: food.protein,
-      carbs: food.carbs,
-      fat: food.fat,
+      protein: food.proteinKnown ? food.protein : 0,
+      carbs: food.carbsKnown ? food.carbs : 0,
+      fat: food.fatKnown ? food.fat : 0,
+      proteinKnown: food.proteinKnown,
+      carbsKnown: food.carbsKnown,
+      fatKnown: food.fatKnown,
+      source: FoodSourceLabels.normalize(
+        food.source,
+        fallback: FoodSourceLabels.personalCalibration,
+      ),
       note: food.note.trim(),
       updatedAt: nowIso,
     );
@@ -1084,11 +1253,16 @@ class AppDb {
       {
         'id': saved.id,
         'name': saved.name,
+        'brand_or_spec': saved.brandOrSpec,
         'portion': saved.portion,
         'kcal': saved.kcal,
         'protein': saved.protein,
         'carbs': saved.carbs,
         'fat': saved.fat,
+        'protein_known': saved.proteinKnown ? 1 : 0,
+        'carbs_known': saved.carbsKnown ? 1 : 0,
+        'fat_known': saved.fatKnown ? 1 : 0,
+        'source': saved.source,
         'note': saved.note,
         'updated_at': saved.updatedAt,
       },
@@ -1101,6 +1275,339 @@ class AppDb {
     final clean = id.trim();
     if (clean.isEmpty) return;
     await db.delete('calibrated_foods', where: 'id = ?', whereArgs: [clean]);
+  }
+
+  // ==================== D15-03 Calibration Correction Tracker ====================
+
+  static String _correctionValueKey({
+    required int kcal,
+    double? proteinG,
+    double? carbsG,
+    double? fatG,
+  }) {
+    String fmt(double? v) => v == null ? '?' : roundMacro1(v).toStringAsFixed(1);
+    return '$kcal|${fmt(proteinG)}|${fmt(carbsG)}|${fmt(fatG)}';
+  }
+
+  Future<Map<String, dynamic>> _readCalibrationCorrections() async {
+    final raw = await _getSetting(_calibrationCorrectionsKey);
+    if (raw == null || raw.trim().isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    return <String, dynamic>{};
+  }
+
+  /// Records a manual food value correction and returns `shouldPrompt = true`
+  /// only when the exact same food + brand/spec + portion is corrected to the
+  /// exact same value 3 times in a row without being declined or already calibrated.
+  Future<({bool shouldPrompt, String specKey, String valueKey, int count})>
+      recordFoodCorrection({
+    required String name,
+    String brandOrSpec = '',
+    String portion = '1份',
+    required int kcal,
+    double? proteinG,
+    double? carbsG,
+    double? fatG,
+  }) =>
+          _runSettingsWrite(() async {
+            final cleanName = name.trim();
+            final cleanBrand = brandOrSpec.trim();
+            final cleanPortion = portion.trim().isEmpty ? '1份' : portion.trim();
+            final specKey = buildFoodSpecKey(
+              name: cleanName,
+              brandOrSpec: cleanBrand,
+              portion: cleanPortion,
+            );
+            final valueKey = _correctionValueKey(
+              kcal: kcal,
+              proteinG: proteinG,
+              carbsG: carbsG,
+              fatG: fatG,
+            );
+            if (cleanName.isEmpty) {
+              return (
+                shouldPrompt: false,
+                specKey: specKey,
+                valueKey: valueKey,
+                count: 0,
+              );
+            }
+
+            final map = await _readCalibrationCorrections();
+            final prev = map[specKey] is Map
+                ? Map<String, dynamic>.from(map[specKey] as Map)
+                : <String, dynamic>{};
+            final declined = (prev['declinedValueKey'] ?? '').toString();
+            if (declined == valueKey) {
+              return (
+                shouldPrompt: false,
+                specKey: specKey,
+                valueKey: valueKey,
+                count: 0,
+              );
+            }
+
+            final existingCal = await listCalibratedFoods();
+            for (final cal in existingCal) {
+              if (cal.normalizedKey == specKey) {
+                final calValueKey = _correctionValueKey(
+                  kcal: cal.kcal.round(),
+                  proteinG: cal.knownProteinG,
+                  carbsG: cal.knownCarbsG,
+                  fatG: cal.knownFatG,
+                );
+                if (calValueKey == valueKey) {
+                  return (
+                    shouldPrompt: false,
+                    specKey: specKey,
+                    valueKey: valueKey,
+                    count: 0,
+                  );
+                }
+              }
+            }
+
+            final prevVal = (prev['valueKey'] ?? '').toString();
+            final prevCount = (prev['count'] as num?)?.toInt() ?? 0;
+            final nextCount = prevVal == valueKey ? prevCount + 1 : 1;
+            map[specKey] = {
+              'valueKey': valueKey,
+              'count': nextCount,
+              if (declined.isNotEmpty) 'declinedValueKey': declined,
+              'updatedAt': DateTime.now().toIso8601String(),
+            };
+            await _setSetting(_calibrationCorrectionsKey, jsonEncode(map));
+            return (
+              shouldPrompt: nextCount == 3,
+              specKey: specKey,
+              valueKey: valueKey,
+              count: nextCount,
+            );
+          });
+
+  Future<void> declineFoodCorrectionPrompt({
+    required String specKey,
+    required String valueKey,
+  }) =>
+      _runSettingsWrite(() async {
+        final map = await _readCalibrationCorrections();
+        map[specKey] = {
+          'valueKey': valueKey,
+          'count': 0,
+          'declinedValueKey': valueKey,
+          'updatedAt': DateTime.now().toIso8601String(),
+        };
+        await _setSetting(_calibrationCorrectionsKey, jsonEncode(map));
+      });
+
+  Future<void> clearFoodCorrectionState(String specKey) =>
+      _runSettingsWrite(() async {
+        final map = await _readCalibrationCorrections();
+        if (map.remove(specKey) != null) {
+          await _setSetting(_calibrationCorrectionsKey, jsonEncode(map));
+        }
+      });
+
+  // ==================== D15-01 Saved Meals ====================
+
+  Future<List<SavedMeal>> listSavedMeals({
+    String? mealSlot,
+    bool sortByRecent = false,
+  }) async {
+    final rows = await db.rawQuery('''
+      SELECT id, name, meal_slot, items_json, default_kcal, note,
+             use_count, last_used_at, created_at, updated_at
+      FROM saved_meals
+      ORDER BY updated_at DESC
+    ''');
+    var list = rows.map((r) => SavedMeal.fromJson(r)).toList();
+    if (mealSlot != null && mealSlot.trim().isNotEmpty && mealSlot != 'all') {
+      final norm = MealSlots.normalize(mealSlot);
+      list = list.where((m) => m.mealSlot == norm).toList();
+    }
+    if (sortByRecent) {
+      list.sort((a, b) {
+        final la = a.lastUsedAt ?? '';
+        final lb = b.lastUsedAt ?? '';
+        final cmpLast = lb.compareTo(la);
+        if (cmpLast != 0) return cmpLast;
+        final cmpCount = b.useCount.compareTo(a.useCount);
+        if (cmpCount != 0) return cmpCount;
+        return b.updatedAt.compareTo(a.updatedAt);
+      });
+    }
+    return list;
+  }
+
+  Future<List<SavedMeal>> getRecommendedSavedMeals({
+    DateTime? now,
+    int limit = 8,
+  }) async {
+    final all = await listSavedMeals();
+    if (all.isEmpty) return const [];
+    final currentSlot = MealSlots.recommendFor(now ?? DateTime.now());
+    all.sort((a, b) {
+      final aSlotMatch = a.mealSlot == currentSlot ? 0 : (a.mealSlot == MealSlots.any ? 1 : 2);
+      final bSlotMatch = b.mealSlot == currentSlot ? 0 : (b.mealSlot == MealSlots.any ? 1 : 2);
+      if (aSlotMatch != bSlotMatch) return aSlotMatch.compareTo(bSlotMatch);
+      final la = a.lastUsedAt ?? '';
+      final lb = b.lastUsedAt ?? '';
+      final cmpLast = lb.compareTo(la);
+      if (cmpLast != 0) return cmpLast;
+      final cmpCount = b.useCount.compareTo(a.useCount);
+      if (cmpCount != 0) return cmpCount;
+      return b.updatedAt.compareTo(a.updatedAt);
+    });
+    return all.take(limit).toList(growable: false);
+  }
+
+  Future<int> countSavedMeals() async {
+    final rows = await db.rawQuery('SELECT COUNT(*) AS cnt FROM saved_meals');
+    if (rows.isEmpty) return 0;
+    return (rows.first['cnt'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<SavedMeal?> getSavedMealById(String id) async {
+    final clean = id.trim();
+    if (clean.isEmpty) return null;
+    final rows = await db.rawQuery('''
+      SELECT id, name, meal_slot, items_json, default_kcal, note,
+             use_count, last_used_at, created_at, updated_at
+      FROM saved_meals
+      WHERE id = ?
+      LIMIT 1
+    ''', [clean]);
+    if (rows.isEmpty) return null;
+    return SavedMeal.fromJson(rows.first);
+  }
+
+  Future<SavedMeal> upsertSavedMeal(SavedMeal meal) async {
+    final nowIso = DateTime.now().toIso8601String();
+    final targetId = meal.id.trim().isNotEmpty ? meal.id.trim() : _newUuid();
+    final cleanName = meal.name.trim().isEmpty ? '未命名常用餐' : meal.name.trim();
+    final saved = meal.copyWith(
+      id: targetId,
+      name: cleanName,
+      mealSlot: MealSlots.normalize(meal.mealSlot),
+      createdAt: meal.createdAt.isNotEmpty ? meal.createdAt : nowIso,
+      updatedAt: meal.updatedAt.isNotEmpty ? meal.updatedAt : nowIso,
+    );
+    await db.insert(
+      'saved_meals',
+      {
+        'id': saved.id,
+        'name': saved.name,
+        'meal_slot': saved.mealSlot,
+        'items_json': jsonEncode(saved.items.map((e) => e.toJson()).toList()),
+        'default_kcal': saved.defaultKcal,
+        'note': saved.note.trim(),
+        'use_count': saved.useCount,
+        'last_used_at': saved.lastUsedAt,
+        'created_at': saved.createdAt,
+        'updated_at': saved.updatedAt,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return saved;
+  }
+
+  Future<SavedMeal?> renameSavedMeal(String id, String newName) async {
+    final existing = await getSavedMealById(id);
+    if (existing == null) return null;
+    final clean = newName.trim();
+    if (clean.isEmpty) return existing;
+    return upsertSavedMeal(
+      existing.copyWith(name: clean, updatedAt: DateTime.now().toIso8601String()),
+    );
+  }
+
+  Future<void> deleteSavedMeal(String id) async {
+    final clean = id.trim();
+    if (clean.isEmpty) return;
+    await db.delete('saved_meals', where: 'id = ?', whereArgs: [clean]);
+  }
+
+  Future<SavedMeal> saveEntryAsSavedMeal(
+    EntryItem entry, {
+    required String name,
+    String? mealSlot,
+    String? note,
+  }) {
+    final meal = SavedMeal.fromEntry(
+      entry,
+      id: _newUuid(),
+      name: name,
+      mealSlot: mealSlot,
+      note: note,
+    );
+    return upsertSavedMeal(meal);
+  }
+
+  /// Logs an independent snapshot entry from [meal] onto [targetDate] and updates
+  /// template usage counters without ever linking historical entries back to the template.
+  Future<EntryItem> logSavedMeal(
+    SavedMeal meal, {
+    required String targetDate,
+    double multiplier = 1.0,
+    List<MealItem>? overrideBaseItems,
+    String? summaryOverride,
+    String? noteOverride,
+  }) async {
+    final now = DateTime.now();
+    final occurredAt =
+        '${targetDate}T${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}:${now.second.toString().padLeft(2, '0')}';
+    final safeMult = (!multiplier.isFinite || multiplier <= 0) ? 1.0 : multiplier;
+    final payload = meal.buildEntryPayload(
+      multiplier: safeMult,
+      overrideBaseItems: overrideBaseItems,
+    );
+    final baseList = overrideBaseItems ?? meal.items;
+    final multSuffix = (safeMult - 1.0).abs() < 0.01
+        ? ''
+        : '（${formatQtyNumber(safeMult)}份）';
+    final summary = (summaryOverride != null && summaryOverride.trim().isNotEmpty)
+        ? summaryOverride.trim()
+        : '${meal.name}$multSuffix';
+    final rawText = (noteOverride != null && noteOverride.trim().isNotEmpty)
+        ? noteOverride.trim()
+        : baseList
+            .map((e) {
+              final amt = e.displayAmount;
+              return amt != null ? '${e.name} $amt' : e.name;
+            })
+            .join(' + ');
+    final nowSql = nowSqlStamp();
+    final nowIso = now.toIso8601String();
+    final id = await _runSettingsWrite(() => db.transaction((txn) async {
+          final insertedId = await txn.insert('entries', {
+            'occurred_date': targetDate,
+            'occurred_at': occurredAt,
+            'kind': EntryKinds.meal,
+            'raw_text': rawText.isNotEmpty ? rawText : summary,
+            'media_json': '[]',
+            'summary': summary,
+            'payload_json': normalizePayloadJson(EntryKinds.meal, payload),
+            'ai_comment': '',
+            'status': EntryStatuses.confirmed,
+            'created_at': nowSql,
+            'sync_uuid': _newUuid(),
+            'updated_at': nowSql,
+          });
+          await reopenDietDatesInTxn(txn, [targetDate]);
+          await txn.rawUpdate(
+            '''
+            UPDATE saved_meals
+            SET use_count = use_count + 1, last_used_at = ?
+            WHERE id = ?
+            ''',
+            [nowIso, meal.id],
+          );
+          return insertedId;
+        }));
+    return (await getEntryById(id))!;
   }
 
   Future<Map<String, List<String>>> getAllBodyTags() async {
@@ -1799,6 +2306,7 @@ class AppDb {
     final bodyTagOptions = await getBodyTagOptions();
     final dailyWeather = await getAllDailyWeather();
     final calibratedFoods = await listCalibratedFoods();
+    final savedMeals = await listSavedMeals();
     final closedDietDays = await getClosedDietDays();
     final aiConfig = includeAiConfig ? await getAiConfig() : null;
     final now = DateTime.now();
@@ -1815,6 +2323,7 @@ class AppDb {
       bodyTagOptions: bodyTagOptions,
       dailyWeather: dailyWeather,
       calibratedFoods: calibratedFoods,
+      savedMeals: savedMeals,
       closedDietDays: closedDietDays,
       aiConfig: aiConfig,
     );
@@ -1937,6 +2446,7 @@ class AppDb {
           await txn.delete('messages');
           await txn.delete('daily_weather');
           await txn.delete('calibrated_foods');
+          await txn.delete('saved_meals');
         }
 
         if (snapshot.calibratedFoods.isNotEmpty) {
@@ -1944,7 +2454,8 @@ class AppDb {
           final existingFoodsByKey = <String, CalibratedFood>{};
           if (!replaceExisting) {
             final rows = await txn.rawQuery(
-              'SELECT id, name, portion, kcal, protein, carbs, fat, note, updated_at FROM calibrated_foods',
+              'SELECT id, name, brand_or_spec, portion, kcal, protein, carbs, fat, '
+              'protein_known, carbs_known, fat_known, source, note, updated_at FROM calibrated_foods',
             );
             for (final r in rows) {
               final f = CalibratedFood.fromJson(r);
@@ -1954,32 +2465,129 @@ class AppDb {
           }
           for (final incoming in snapshot.calibratedFoods) {
             if (incoming.name.trim().isEmpty) continue;
-            final targetId = incoming.id.trim().isNotEmpty ? incoming.id.trim() : _newUuid();
-            final matched = existingFoodsById[targetId] ??
-                existingFoodsByKey[incoming.normalizedKey];
-            if (!replaceExisting &&
-                matched != null &&
-                matched.updatedAt.compareTo(incoming.updatedAt) >= 0) {
-              continue;
+            final rawId = incoming.id.trim();
+            final targetId = rawId.isNotEmpty ? rawId : _newUuid();
+            final sameKeyMatch = existingFoodsByKey[incoming.normalizedKey];
+            final sameIdMatch = existingFoodsById[targetId];
+            if (!replaceExisting) {
+              if (sameKeyMatch != null) {
+                if (sameKeyMatch.updatedAt.compareTo(incoming.updatedAt) >= 0) {
+                  skipped++;
+                  continue;
+                }
+              } else if (sameIdMatch != null) {
+                // ID collision with a different food/brand/spec: keep both by allocating a new ID.
+                final resolvedId = _newUuid();
+                final newRow = {
+                  'id': resolvedId,
+                  'name': incoming.name.trim(),
+                  'brand_or_spec': incoming.brandOrSpec.trim(),
+                  'portion': incoming.portion.trim().isEmpty ? '1份' : incoming.portion.trim(),
+                  'kcal': incoming.kcal,
+                  'protein': incoming.proteinKnown ? incoming.protein : 0,
+                  'carbs': incoming.carbsKnown ? incoming.carbs : 0,
+                  'fat': incoming.fatKnown ? incoming.fat : 0,
+                  'protein_known': incoming.proteinKnown ? 1 : 0,
+                  'carbs_known': incoming.carbsKnown ? 1 : 0,
+                  'fat_known': incoming.fatKnown ? 1 : 0,
+                  'source': FoodSourceLabels.normalize(
+                    incoming.source,
+                    fallback: FoodSourceLabels.personalCalibration,
+                  ),
+                  'note': incoming.note.trim(),
+                  'updated_at': incoming.updatedAt.isNotEmpty
+                      ? incoming.updatedAt
+                      : DateTime.now().toIso8601String(),
+                };
+                await txn.insert('calibrated_foods', newRow);
+                final stored = CalibratedFood.fromJson(newRow);
+                existingFoodsById[resolvedId] = stored;
+                existingFoodsByKey[stored.normalizedKey] = stored;
+                continue;
+              }
             }
-            final finalId = matched?.id ?? targetId;
+            final finalId = sameKeyMatch?.id ?? targetId;
+            final row = {
+              'id': finalId,
+              'name': incoming.name.trim(),
+              'brand_or_spec': incoming.brandOrSpec.trim(),
+              'portion': incoming.portion.trim().isEmpty ? '1份' : incoming.portion.trim(),
+              'kcal': incoming.kcal,
+              'protein': incoming.proteinKnown ? incoming.protein : 0,
+              'carbs': incoming.carbsKnown ? incoming.carbs : 0,
+              'fat': incoming.fatKnown ? incoming.fat : 0,
+              'protein_known': incoming.proteinKnown ? 1 : 0,
+              'carbs_known': incoming.carbsKnown ? 1 : 0,
+              'fat_known': incoming.fatKnown ? 1 : 0,
+              'source': FoodSourceLabels.normalize(
+                incoming.source,
+                fallback: FoodSourceLabels.personalCalibration,
+              ),
+              'note': incoming.note.trim(),
+              'updated_at': incoming.updatedAt.isNotEmpty
+                  ? incoming.updatedAt
+                  : DateTime.now().toIso8601String(),
+            };
             await txn.insert(
               'calibrated_foods',
-              {
-                'id': finalId,
-                'name': incoming.name.trim(),
-                'portion': incoming.portion.trim().isEmpty ? '1份' : incoming.portion.trim(),
-                'kcal': incoming.kcal,
-                'protein': incoming.protein,
-                'carbs': incoming.carbs,
-                'fat': incoming.fat,
-                'note': incoming.note.trim(),
-                'updated_at': incoming.updatedAt.isNotEmpty
-                    ? incoming.updatedAt
-                    : DateTime.now().toIso8601String(),
-              },
+              row,
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
+            final stored = CalibratedFood.fromJson(row);
+            existingFoodsById[finalId] = stored;
+            existingFoodsByKey[stored.normalizedKey] = stored;
+          }
+        }
+
+        if (snapshot.savedMeals.isNotEmpty) {
+          final existingMealsById = <String, SavedMeal>{};
+          final existingMealSigs = <String>{};
+          if (!replaceExisting) {
+            final rows = await txn.rawQuery(
+              'SELECT id, name, meal_slot, items_json, default_kcal, note, '
+              'use_count, last_used_at, created_at, updated_at FROM saved_meals',
+            );
+            for (final r in rows) {
+              final m = SavedMeal.fromJson(r);
+              if (m.id.isNotEmpty) existingMealsById[m.id] = m;
+              existingMealSigs.add(m.contentSignature);
+            }
+          }
+          for (final incoming in snapshot.savedMeals) {
+            if (incoming.name.trim().isEmpty) continue;
+            final sig = incoming.contentSignature;
+            final rawId = incoming.id.trim();
+            var finalId = rawId.isNotEmpty ? rawId : _newUuid();
+            if (!replaceExisting) {
+              if (existingMealSigs.contains(sig)) {
+                skipped++;
+                continue;
+              }
+              if (existingMealsById.containsKey(finalId)) {
+                // ID conflict with different template content: preserve both with a new ID.
+                finalId = _newUuid();
+              }
+            }
+            final nowIso = DateTime.now().toIso8601String();
+            final row = {
+              'id': finalId,
+              'name': incoming.name.trim(),
+              'meal_slot': MealSlots.normalize(incoming.mealSlot),
+              'items_json': jsonEncode(incoming.items.map((e) => e.toJson()).toList()),
+              'default_kcal': incoming.defaultKcal,
+              'note': incoming.note.trim(),
+              'use_count': incoming.useCount,
+              'last_used_at': incoming.lastUsedAt,
+              'created_at': incoming.createdAt.isNotEmpty ? incoming.createdAt : nowIso,
+              'updated_at': incoming.updatedAt.isNotEmpty ? incoming.updatedAt : nowIso,
+            };
+            await txn.insert(
+              'saved_meals',
+              row,
+              conflictAlgorithm: ConflictAlgorithm.replace,
+            );
+            existingMealsById[finalId] = SavedMeal.fromJson(row);
+            existingMealSigs.add(sig);
           }
         }
 

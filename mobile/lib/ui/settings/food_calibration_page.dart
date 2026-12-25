@@ -5,6 +5,49 @@ import '../widgets/shared_widgets.dart';
 import 'food_catalog_page.dart';
 import 'settings_shared.dart';
 
+/// Prompts the user once after 3 consecutive identical corrections to the same
+/// food + brand/spec + portion. Returns true only when explicitly confirmed.
+Future<bool> showCalibrationSuggestionDialog({
+  required BuildContext context,
+  required String name,
+  String brandOrSpec = '',
+  required String portion,
+  required int kcal,
+  double? proteinG,
+  double? carbsG,
+  double? fatG,
+}) async {
+  String fmtMacro(String label, double? v) =>
+      v == null ? '$label 待补充' : '$label ${formatQtyNumber(v)}g';
+  final specLine = [
+    if (brandOrSpec.trim().isNotEmpty) brandOrSpec.trim(),
+    portion.trim().isEmpty ? '1份' : portion.trim(),
+  ].join(' · ');
+  final res = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('以后都按这个数值记录吗？'),
+      content: Text(
+        '你已连续 3 次将「$name」${specLine.isNotEmpty ? '（$specLine）' : ''}修正为：\n'
+        '$kcal kcal\n'
+        '${fmtMacro('蛋白', proteinG)} · ${fmtMacro('碳水', carbsG)} · ${fmtMacro('脂肪', fatG)}\n\n'
+        '仅对相同品牌与规格生效，不会修改历史记录。',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('暂不记住'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('确认保存'),
+        ),
+      ],
+    ),
+  );
+  return res ?? false;
+}
+
 /// Shared lightweight bottom sheet for adding/editing a calibrated food item.
 /// Returns saved item metadata or `null` if cancelled.
 Future<({CalibratedFood saved, bool updatedExisting})?> showCalibrateFoodSheet({
@@ -12,11 +55,13 @@ Future<({CalibratedFood saved, bool updatedExisting})?> showCalibrateFoodSheet({
   required AppDb db,
   CalibratedFood? initialFood,
   String? prefillName,
+  String? prefillBrandOrSpec,
   String? prefillPortion,
   double? prefillKcal,
   double? prefillProtein,
   double? prefillCarbs,
   double? prefillFat,
+  String? prefillSource,
   String? prefillNote,
 }) {
   return showModalBottomSheet<({CalibratedFood saved, bool updatedExisting})>(
@@ -30,11 +75,13 @@ Future<({CalibratedFood saved, bool updatedExisting})?> showCalibrateFoodSheet({
       db: db,
       initialFood: initialFood,
       prefillName: prefillName,
+      prefillBrandOrSpec: prefillBrandOrSpec,
       prefillPortion: prefillPortion,
       prefillKcal: prefillKcal,
       prefillProtein: prefillProtein,
       prefillCarbs: prefillCarbs,
       prefillFat: prefillFat,
+      prefillSource: prefillSource,
       prefillNote: prefillNote,
     ),
   );
@@ -44,22 +91,26 @@ class _CalibrateFoodSheet extends StatefulWidget {
   final AppDb db;
   final CalibratedFood? initialFood;
   final String? prefillName;
+  final String? prefillBrandOrSpec;
   final String? prefillPortion;
   final double? prefillKcal;
   final double? prefillProtein;
   final double? prefillCarbs;
   final double? prefillFat;
+  final String? prefillSource;
   final String? prefillNote;
 
   const _CalibrateFoodSheet({
     required this.db,
     this.initialFood,
     this.prefillName,
+    this.prefillBrandOrSpec,
     this.prefillPortion,
     this.prefillKcal,
     this.prefillProtein,
     this.prefillCarbs,
     this.prefillFat,
+    this.prefillSource,
     this.prefillNote,
   });
 
@@ -69,17 +120,19 @@ class _CalibrateFoodSheet extends StatefulWidget {
 
 class _CalibrateFoodSheetState extends State<_CalibrateFoodSheet> {
   late final TextEditingController _nameCtrl;
+  late final TextEditingController _brandCtrl;
   late final TextEditingController _portionCtrl;
   late final TextEditingController _kcalCtrl;
   late final TextEditingController _proteinCtrl;
   late final TextEditingController _carbsCtrl;
   late final TextEditingController _fatCtrl;
   late final TextEditingController _noteCtrl;
+  late String _source;
   bool _saving = false;
   String? _error;
 
-  String _fmtNum(double? v) {
-    if (v == null || v == 0) return '';
+  String _fmtNum(double? v, {bool known = true}) {
+    if (!known || v == null) return '';
     return (v - v.round()).abs() < 0.05 ? v.round().toString() : v.toStringAsFixed(1);
   }
 
@@ -88,17 +141,29 @@ class _CalibrateFoodSheetState extends State<_CalibrateFoodSheet> {
     super.initState();
     final f = widget.initialFood;
     _nameCtrl = TextEditingController(text: f?.name ?? widget.prefillName ?? '');
+    _brandCtrl = TextEditingController(text: f?.brandOrSpec ?? widget.prefillBrandOrSpec ?? '');
     _portionCtrl = TextEditingController(text: f?.portion ?? widget.prefillPortion ?? '1份');
     _kcalCtrl = TextEditingController(text: _fmtNum(f?.kcal ?? widget.prefillKcal));
-    _proteinCtrl = TextEditingController(text: _fmtNum(f?.protein ?? widget.prefillProtein));
-    _carbsCtrl = TextEditingController(text: _fmtNum(f?.carbs ?? widget.prefillCarbs));
-    _fatCtrl = TextEditingController(text: _fmtNum(f?.fat ?? widget.prefillFat));
+    _proteinCtrl = TextEditingController(
+      text: f != null ? _fmtNum(f.protein, known: f.proteinKnown) : _fmtNum(widget.prefillProtein),
+    );
+    _carbsCtrl = TextEditingController(
+      text: f != null ? _fmtNum(f.carbs, known: f.carbsKnown) : _fmtNum(widget.prefillCarbs),
+    );
+    _fatCtrl = TextEditingController(
+      text: f != null ? _fmtNum(f.fat, known: f.fatKnown) : _fmtNum(widget.prefillFat),
+    );
     _noteCtrl = TextEditingController(text: f?.note ?? widget.prefillNote ?? '');
+    _source = FoodSourceLabels.normalize(
+      f?.source ?? widget.prefillSource,
+      fallback: FoodSourceLabels.personalCalibration,
+    );
   }
 
   @override
   void dispose() {
     _nameCtrl.dispose();
+    _brandCtrl.dispose();
     _portionCtrl.dispose();
     _kcalCtrl.dispose();
     _proteinCtrl.dispose();
@@ -121,6 +186,16 @@ class _CalibrateFoodSheetState extends State<_CalibrateFoodSheet> {
       setState(() => _error = '请填写有效的热量数值');
       return;
     }
+    double? parseOpt(TextEditingController ctrl) {
+      final t = ctrl.text.trim();
+      if (t.isEmpty) return null;
+      final v = double.tryParse(t);
+      return (v != null && v.isFinite && v >= 0) ? v : null;
+    }
+    final pVal = parseOpt(_proteinCtrl);
+    final cVal = parseOpt(_carbsCtrl);
+    final fVal = parseOpt(_fatCtrl);
+
     setState(() {
       _saving = true;
       _error = null;
@@ -130,11 +205,16 @@ class _CalibrateFoodSheetState extends State<_CalibrateFoodSheet> {
         CalibratedFood(
           id: widget.initialFood?.id ?? '',
           name: name,
+          brandOrSpec: _brandCtrl.text.trim(),
           portion: portion,
           kcal: kcal,
-          protein: double.tryParse(_proteinCtrl.text.trim()) ?? 0,
-          carbs: double.tryParse(_carbsCtrl.text.trim()) ?? 0,
-          fat: double.tryParse(_fatCtrl.text.trim()) ?? 0,
+          protein: pVal ?? 0,
+          carbs: cVal ?? 0,
+          fat: fVal ?? 0,
+          proteinKnown: pVal != null,
+          carbsKnown: cVal != null,
+          fatKnown: fVal != null,
+          source: _source,
           note: _noteCtrl.text.trim(),
           updatedAt: DateTime.now().toIso8601String(),
         ),
@@ -234,7 +314,9 @@ class _CalibrateFoodSheetState extends State<_CalibrateFoodSheet> {
               ),
             ),
             const SizedBox(height: 14),
-            _fieldBox('食物名称', _nameCtrl, hint: '如：天润浓缩纯牛奶 / 食堂琵琶腿'),
+            _fieldBox('食物名称', _nameCtrl, hint: '如：纯牛奶 / 食堂琵琶腿'),
+            const SizedBox(height: 10),
+            _fieldBox('品牌或规格（区分同名不同款）', _brandCtrl, hint: '如：天润浓缩 / 低脂 250ml'),
             const SizedBox(height: 10),
             Row(
               children: [
@@ -246,11 +328,31 @@ class _CalibrateFoodSheetState extends State<_CalibrateFoodSheet> {
             const SizedBox(height: 10),
             Row(
               children: [
-                Expanded(child: _fieldBox('蛋白 (g)', _proteinCtrl, hint: '0', numeric: true)),
+                Expanded(child: _fieldBox('蛋白 (g)', _proteinCtrl, hint: '留空待补充', numeric: true)),
                 const SizedBox(width: 8),
-                Expanded(child: _fieldBox('碳水 (g)', _carbsCtrl, hint: '0', numeric: true)),
+                Expanded(child: _fieldBox('碳水 (g)', _carbsCtrl, hint: '留空待补充', numeric: true)),
                 const SizedBox(width: 8),
-                Expanded(child: _fieldBox('脂肪 (g)', _fatCtrl, hint: '0', numeric: true)),
+                Expanded(child: _fieldBox('脂肪 (g)', _fatCtrl, hint: '留空待补充', numeric: true)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text('数据来源', style: TextStyle(fontSize: 12, color: kMuted)),
+            const SizedBox(height: 5),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final src in const [
+                  FoodSourceLabels.personalCalibration,
+                  FoodSourceLabels.packaging,
+                  FoodSourceLabels.manual,
+                  FoodSourceLabels.offlineReference,
+                ])
+                  ChoiceChip(
+                    label: Text(src, style: const TextStyle(fontSize: 11.5)),
+                    selected: _source == src,
+                    onSelected: (_) => setState(() => _source = src),
+                  ),
               ],
             ),
             const SizedBox(height: 10),
@@ -390,7 +492,9 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
         : _foods
             .where((f) =>
                 f.name.toLowerCase().contains(q) ||
+                f.brandOrSpec.toLowerCase().contains(q) ||
                 f.portion.toLowerCase().contains(q) ||
+                f.source.toLowerCase().contains(q) ||
                 f.note.toLowerCase().contains(q))
             .toList();
 
@@ -530,7 +634,7 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       children: [
                                         Text(
-                                          '${filtered[i].name} · ${filtered[i].portion}',
+                                          filtered[i].displayLabel,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
@@ -541,7 +645,10 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
                                         ),
                                         const SizedBox(height: 3),
                                         Text(
-                                          '蛋白质 ${_fmtNum(filtered[i].protein)}g · 碳水 ${_fmtNum(filtered[i].carbs)}g · 脂肪 ${_fmtNum(filtered[i].fat)}g'
+                                          '${FoodSourceLabels.normalize(filtered[i].source)} · '
+                                          '蛋白 ${filtered[i].proteinKnown ? '${_fmtNum(filtered[i].protein)}g' : '待补充'} · '
+                                          '碳水 ${filtered[i].carbsKnown ? '${_fmtNum(filtered[i].carbs)}g' : '待补充'} · '
+                                          '脂肪 ${filtered[i].fatKnown ? '${_fmtNum(filtered[i].fat)}g' : '待补充'}'
                                           '${filtered[i].note.isNotEmpty ? ' · ${filtered[i].note}' : ''}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,

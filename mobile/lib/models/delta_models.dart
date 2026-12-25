@@ -68,6 +68,93 @@ bool entryAffectsDiet(String kind, String status) =>
     kind == EntryKinds.meal ||
     (kind == EntryKinds.note && status == EntryStatuses.pendingAi);
 
+abstract final class FoodSourceLabels {
+  static const String packaging = '包装标注';
+  static const String personalCalibration = '个人校准';
+  static const String offlineReference = '离线食物参考';
+  static const String aiEstimate = 'AI 估算';
+  static const String manual = '手动输入';
+  static const String pending = '待补充';
+
+  static const List<String> all = [
+    packaging,
+    personalCalibration,
+    offlineReference,
+    aiEstimate,
+    manual,
+    pending,
+  ];
+
+  static String normalize(String? raw, {String fallback = pending}) {
+    final clean = (raw ?? '').trim();
+    if (clean.isEmpty) return fallback;
+    if (clean == '食物参考表' || clean == '食物参考' || clean == '参考成分表') {
+      return offlineReference;
+    }
+    return clean;
+  }
+}
+
+abstract final class MealSlots {
+  static const String breakfast = 'breakfast';
+  static const String lunch = 'lunch';
+  static const String dinner = 'dinner';
+  static const String snack = 'snack';
+  static const String any = 'any';
+
+  static const List<String> ordered = [breakfast, lunch, dinner, snack, any];
+
+  static String labelOf(String slot) => switch (slot) {
+        breakfast => '早餐',
+        lunch => '午餐',
+        dinner => '晚餐',
+        snack => '加餐',
+        _ => '通用',
+      };
+
+  static String normalize(String? raw) {
+    final clean = (raw ?? '').trim().toLowerCase();
+    return ordered.contains(clean) ? clean : any;
+  }
+
+  static String recommendFor(DateTime time) {
+    final minutes = time.hour * 60 + time.minute;
+    if (minutes >= 240 && minutes < 630) return breakfast; // 04:00 - 10:29
+    if (minutes >= 630 && minutes < 870) return lunch; // 10:30 - 14:29
+    if (minutes >= 1020 && minutes < 1230) return dinner; // 17:00 - 20:29
+    return snack;
+  }
+
+  static String inferFromOccurredAt(String occurredAt) {
+    final dt = DateTime.tryParse(occurredAt);
+    if (dt != null) return recommendFor(dt);
+    return any;
+  }
+}
+
+double roundMacro1(double value) =>
+    double.parse(value.toStringAsFixed(1));
+
+String formatQtyNumber(double value) {
+  if (!value.isFinite) return '0';
+  final rounded = double.parse(value.toStringAsFixed(2));
+  if ((rounded - rounded.round()).abs() < 0.01) return rounded.round().toString();
+  final oneDec = double.parse(rounded.toStringAsFixed(1));
+  if ((rounded - oneDec).abs() < 0.01) return oneDec.toStringAsFixed(1);
+  return rounded.toStringAsFixed(2);
+}
+
+String buildFoodSpecKey({
+  required String name,
+  String brandOrSpec = '',
+  String portion = '1份',
+}) {
+  final n = name.trim().toLowerCase();
+  final b = brandOrSpec.trim().toLowerCase();
+  final p = (portion.trim().isEmpty ? '1份' : portion.trim()).toLowerCase();
+  return '$n|$b|$p';
+}
+
 const List<String> kBodyStateTags = ['晚睡', '酸痛', '高钠', '储水'];
 
 abstract final class WeatherConditions {
@@ -252,41 +339,158 @@ class WeatherSettings {
 
 class MealItem {
   final String name;
+  final String? brandOrSpec;
+  final double? quantity;
+  final String? unit;
   final String? amount;
   final int kcal;
+  final bool kcalKnown;
   final double? proteinG;
   final double? carbsG;
   final double? fatG;
+  final String? source;
 
   const MealItem({
     required this.name,
+    this.brandOrSpec,
+    this.quantity,
+    this.unit,
     this.amount,
     required this.kcal,
+    this.kcalKnown = true,
     this.proteinG,
     this.carbsG,
     this.fatG,
+    this.source,
   });
 
+  int? get knownKcal => kcalKnown ? kcal : null;
   bool get hasMacros => proteinG != null || carbsG != null || fatG != null;
+  bool get hasUnknownMacros => proteinG == null || carbsG == null || fatG == null;
+  String get displaySource => FoodSourceLabels.normalize(source);
+  String get specKey => buildFoodSpecKey(
+        name: name,
+        brandOrSpec: brandOrSpec ?? '',
+        portion: (amount != null && amount!.trim().isNotEmpty)
+            ? amount!.trim()
+            : (quantity != null && unit != null && unit!.trim().isNotEmpty)
+                ? '${formatQtyNumber(quantity!)}${unit!.trim()}'
+                : '1份',
+      );
+
+  String? get displayAmount {
+    if (amount != null && amount!.trim().isNotEmpty) return amount!.trim();
+    if (quantity != null && quantity! > 0 && unit != null && unit!.trim().isNotEmpty) {
+      return '${formatQtyNumber(quantity!)}${unit!.trim()}';
+    }
+    if (quantity != null && quantity! > 0) {
+      return '${formatQtyNumber(quantity!)}份';
+    }
+    return null;
+  }
+
+  /// Scales this immutable base item by [multiplier] without cumulative rounding drift.
+  MealItem scaleFromBase(double multiplier) {
+    final m = (!multiplier.isFinite || multiplier <= 0) ? 1.0 : multiplier;
+    final nextQty = quantity != null && quantity! > 0
+        ? double.parse((quantity! * m).toStringAsFixed(2))
+        : null;
+    String? nextAmount = amount;
+    if (nextQty != null && unit != null && unit!.trim().isNotEmpty) {
+      nextAmount = '${formatQtyNumber(nextQty)}${unit!.trim()}';
+    } else if ((m - 1.0).abs() >= 0.01 && amount != null && amount!.trim().isNotEmpty) {
+      nextAmount = '${formatQtyNumber(m)}×${amount!.trim()}';
+    }
+    return MealItem(
+      name: name,
+      brandOrSpec: brandOrSpec,
+      quantity: nextQty,
+      unit: unit,
+      amount: nextAmount,
+      kcal: kcalKnown ? (kcal * m).round().clamp(0, 50000) : 0,
+      kcalKnown: kcalKnown,
+      proteinG: proteinG != null ? roundMacro1(proteinG! * m) : null,
+      carbsG: carbsG != null ? roundMacro1(carbsG! * m) : null,
+      fatG: fatG != null ? roundMacro1(fatG! * m) : null,
+      source: source,
+    );
+  }
+
+  MealItem copyWith({
+    String? name,
+    String? brandOrSpec,
+    bool clearBrandOrSpec = false,
+    double? quantity,
+    bool clearQuantity = false,
+    String? unit,
+    bool clearUnit = false,
+    String? amount,
+    bool clearAmount = false,
+    int? kcal,
+    bool? kcalKnown,
+    double? proteinG,
+    bool clearProtein = false,
+    double? carbsG,
+    bool clearCarbs = false,
+    double? fatG,
+    bool clearFat = false,
+    String? source,
+    bool clearSource = false,
+  }) {
+    return MealItem(
+      name: name ?? this.name,
+      brandOrSpec: clearBrandOrSpec ? null : (brandOrSpec ?? this.brandOrSpec),
+      quantity: clearQuantity ? null : (quantity ?? this.quantity),
+      unit: clearUnit ? null : (unit ?? this.unit),
+      amount: clearAmount ? null : (amount ?? this.amount),
+      kcal: kcal ?? this.kcal,
+      kcalKnown: kcalKnown ?? this.kcalKnown,
+      proteinG: clearProtein ? null : (proteinG ?? this.proteinG),
+      carbsG: clearCarbs ? null : (carbsG ?? this.carbsG),
+      fatG: clearFat ? null : (fatG ?? this.fatG),
+      source: clearSource ? null : (source ?? this.source),
+    );
+  }
 
   factory MealItem.fromJson(Map<String, dynamic> json) {
+    final hasExplicitKnown = json.containsKey('kcal_known');
+    final rawKcal = json['kcal'];
+    final kcalKnown = hasExplicitKnown
+        ? _toBool(json['kcal_known'])
+        : (json.containsKey('kcal') ? rawKcal != null : true);
+    final rawBrand = (json['brand_or_spec'] ?? json['brandOrSpec'] ?? '').toString().trim();
+    final rawUnit = (json['unit'] ?? '').toString().trim();
+    final rawSource = (json['source'] ?? '').toString().trim();
     return MealItem(
       name: (json['name'] ?? '').toString(),
+      brandOrSpec: rawBrand.isEmpty ? null : rawBrand,
+      quantity: _nonNegDouble(json['quantity']),
+      unit: rawUnit.isEmpty ? null : rawUnit,
       amount: json['amount']?.toString(),
-      kcal: _toInt(json['kcal']),
-      proteinG: _toDouble(json['protein_g']),
-      carbsG: _toDouble(json['carbs_g']),
-      fatG: _toDouble(json['fat_g']),
+      kcal: kcalKnown ? _toInt(rawKcal) : 0,
+      kcalKnown: kcalKnown,
+      proteinG: _nonNegDouble(json['protein_g']),
+      carbsG: _nonNegDouble(json['carbs_g']),
+      fatG: _nonNegDouble(json['fat_g']),
+      source: rawSource.isEmpty ? null : FoodSourceLabels.normalize(rawSource),
     );
   }
 
   Map<String, dynamic> toJson() => {
         'name': name,
+        if (brandOrSpec != null && brandOrSpec!.trim().isNotEmpty)
+          'brand_or_spec': brandOrSpec!.trim(),
+        if (quantity != null && quantity!.isFinite && quantity! > 0)
+          'quantity': quantity,
+        if (unit != null && unit!.trim().isNotEmpty) 'unit': unit!.trim(),
         if (amount != null && amount!.isNotEmpty) 'amount': amount,
-        'kcal': kcal,
+        if (kcalKnown) 'kcal': kcal else 'kcal': null,
+        if (!kcalKnown) 'kcal_known': false,
         if (proteinG != null && proteinG!.isFinite) 'protein_g': proteinG,
         if (carbsG != null && carbsG!.isFinite) 'carbs_g': carbsG,
         if (fatG != null && fatG!.isFinite) 'fat_g': fatG,
+        if (source != null && source!.trim().isNotEmpty)
+          'source': FoodSourceLabels.normalize(source),
       };
 }
 
@@ -1311,52 +1515,99 @@ class FrequentEntryTemplate {
 class CalibratedFood {
   final String id;
   final String name;
+  final String brandOrSpec;
   final String portion;
   final double kcal;
   final double protein;
   final double carbs;
   final double fat;
+  final bool proteinKnown;
+  final bool carbsKnown;
+  final bool fatKnown;
+  final String source;
   final String note;
   final String updatedAt;
 
   const CalibratedFood({
     required this.id,
     required this.name,
+    this.brandOrSpec = '',
     required this.portion,
     required this.kcal,
     this.protein = 0,
     this.carbs = 0,
     this.fat = 0,
+    this.proteinKnown = true,
+    this.carbsKnown = true,
+    this.fatKnown = true,
+    this.source = FoodSourceLabels.personalCalibration,
     this.note = '',
     required this.updatedAt,
   });
 
-  String get normalizedKey =>
-      '${name.trim().toLowerCase()}|${portion.trim().toLowerCase()}';
+  double? get knownProteinG => proteinKnown ? protein : null;
+  double? get knownCarbsG => carbsKnown ? carbs : null;
+  double? get knownFatG => fatKnown ? fat : null;
+
+  String get normalizedKey => buildFoodSpecKey(
+        name: name,
+        brandOrSpec: brandOrSpec,
+        portion: portion,
+      );
+
+  String get displayLabel {
+    final brand = brandOrSpec.trim();
+    return brand.isNotEmpty ? '$name（$brand）· $portion' : '$name · $portion';
+  }
 
   String formatForPrompt() {
     String fmt(double v) => (v - v.round()).abs() < 0.05
         ? v.round().toString()
         : v.toStringAsFixed(1);
     final macros = [
-      '蛋白 ${fmt(protein)}g',
-      '碳水 ${fmt(carbs)}g',
-      '脂肪 ${fmt(fat)}g',
+      '蛋白 ${proteinKnown ? '${fmt(protein)}g' : '待补充'}',
+      '碳水 ${carbsKnown ? '${fmt(carbs)}g' : '待补充'}',
+      '脂肪 ${fatKnown ? '${fmt(fat)}g' : '待补充'}',
     ].join(' / ');
+    final cleanBrand = brandOrSpec.trim();
+    final brandSuffix = cleanBrand.isNotEmpty ? ' [$cleanBrand]' : '';
     final cleanNote = note.trim();
     final noteSuffix = cleanNote.isNotEmpty ? '（$cleanNote）' : '';
-    return '- $name ($portion)$noteSuffix: ${fmt(kcal)} kcal | $macros';
+    return '- $name$brandSuffix ($portion)$noteSuffix: ${fmt(kcal)} kcal | $macros';
   }
 
   factory CalibratedFood.fromJson(Map<String, dynamic> json) {
+    final hasPKnown = json.containsKey('protein_known') || json.containsKey('proteinKnown');
+    final hasCKnown = json.containsKey('carbs_known') || json.containsKey('carbsKnown');
+    final hasFKnown = json.containsKey('fat_known') || json.containsKey('fatKnown');
+    final rawP = json['protein'];
+    final rawC = json['carbs'];
+    final rawF = json['fat'];
+    final pKnown = hasPKnown
+        ? _toBool(json['protein_known'] ?? json['proteinKnown'])
+        : (!json.containsKey('protein') ? true : rawP != null);
+    final cKnown = hasCKnown
+        ? _toBool(json['carbs_known'] ?? json['carbsKnown'])
+        : (!json.containsKey('carbs') ? true : rawC != null);
+    final fKnown = hasFKnown
+        ? _toBool(json['fat_known'] ?? json['fatKnown'])
+        : (!json.containsKey('fat') ? true : rawF != null);
     return CalibratedFood(
       id: (json['id'] ?? '').toString().trim(),
       name: (json['name'] ?? '').toString().trim(),
+      brandOrSpec: (json['brand_or_spec'] ?? json['brandOrSpec'] ?? '').toString().trim(),
       portion: (json['portion'] ?? '1份').toString().trim(),
       kcal: _toDouble(json['kcal']) ?? 0,
-      protein: _toDouble(json['protein']) ?? 0,
-      carbs: _toDouble(json['carbs']) ?? 0,
-      fat: _toDouble(json['fat']) ?? 0,
+      protein: pKnown ? (_toDouble(rawP) ?? 0) : 0,
+      carbs: cKnown ? (_toDouble(rawC) ?? 0) : 0,
+      fat: fKnown ? (_toDouble(rawF) ?? 0) : 0,
+      proteinKnown: pKnown,
+      carbsKnown: cKnown,
+      fatKnown: fKnown,
+      source: FoodSourceLabels.normalize(
+        json['source']?.toString(),
+        fallback: FoodSourceLabels.personalCalibration,
+      ),
       note: (json['note'] ?? '').toString().trim(),
       updatedAt: (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
     );
@@ -1365,12 +1616,313 @@ class CalibratedFood {
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
+        if (brandOrSpec.trim().isNotEmpty) 'brandOrSpec': brandOrSpec.trim(),
         'portion': portion,
         'kcal': kcal,
-        'protein': protein,
-        'carbs': carbs,
-        'fat': fat,
+        'protein': proteinKnown ? protein : null,
+        'carbs': carbsKnown ? carbs : null,
+        'fat': fatKnown ? fat : null,
+        'proteinKnown': proteinKnown,
+        'carbsKnown': carbsKnown,
+        'fatKnown': fatKnown,
+        'source': FoodSourceLabels.normalize(
+          source,
+          fallback: FoodSourceLabels.personalCalibration,
+        ),
         if (note.isNotEmpty) 'note': note,
+        'updatedAt': updatedAt,
+      };
+}
+
+class SavedMeal {
+  final String id;
+  final String name;
+  final String mealSlot;
+  final List<MealItem> items;
+  final int? defaultKcal;
+  final String note;
+  final int useCount;
+  final String? lastUsedAt;
+  final String createdAt;
+  final String updatedAt;
+
+  const SavedMeal({
+    required this.id,
+    required this.name,
+    this.mealSlot = MealSlots.any,
+    required this.items,
+    this.defaultKcal,
+    this.note = '',
+    this.useCount = 0,
+    this.lastUsedAt,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+
+  bool get hasUnknownKcal =>
+      items.isNotEmpty ? items.any((i) => !i.kcalKnown) : defaultKcal == null;
+
+  int? get totalKnownKcal {
+    if (items.isEmpty) return defaultKcal;
+    if (items.any((i) => !i.kcalKnown)) return null;
+    return items.fold<int>(0, (sum, i) => sum + i.kcal);
+  }
+
+  int get knownKcalSubtotal {
+    if (items.isEmpty) return defaultKcal ?? 0;
+    return items.fold<int>(0, (sum, i) => sum + (i.kcalKnown ? i.kcal : 0));
+  }
+
+  bool get hasUnknownProtein => items.isEmpty || items.any((i) => i.proteinG == null);
+  bool get hasUnknownCarbs => items.isEmpty || items.any((i) => i.carbsG == null);
+  bool get hasUnknownFat => items.isEmpty || items.any((i) => i.fatG == null);
+  bool get hasAnyKnownProtein => items.any((i) => i.proteinG != null);
+  bool get hasAnyKnownCarbs => items.any((i) => i.carbsG != null);
+  bool get hasAnyKnownFat => items.any((i) => i.fatG != null);
+
+  double? get totalKnownProteinG {
+    if (!hasAnyKnownProtein) return null;
+    return roundMacro1(items.fold<double>(0, (s, i) => s + (i.proteinG ?? 0)));
+  }
+
+  double? get totalKnownCarbsG {
+    if (!hasAnyKnownCarbs) return null;
+    return roundMacro1(items.fold<double>(0, (s, i) => s + (i.carbsG ?? 0)));
+  }
+
+  double? get totalKnownFatG {
+    if (!hasAnyKnownFat) return null;
+    return roundMacro1(items.fold<double>(0, (s, i) => s + (i.fatG ?? 0)));
+  }
+
+  /// Exact content signature used during merge import deduplication.
+  String get contentSignature {
+    final normItems = items.map((e) => e.toJson()).toList();
+    return jsonEncode({
+      'name': name.trim().toLowerCase(),
+      'mealSlot': MealSlots.normalize(mealSlot),
+      'defaultKcal': defaultKcal,
+      'items': normItems,
+    });
+  }
+
+  /// Computes a brand-new list of scaled items from the immutable base items.
+  List<MealItem> scaledItems(double multiplier) =>
+      items.map((item) => item.scaleFromBase(multiplier)).toList(growable: false);
+
+  /// Builds an independent entry payload snapshot from [items] (or defaults)
+  /// scaled by [multiplier] without mutating this template.
+  Map<String, dynamic> buildEntryPayload({
+    required double multiplier,
+    List<MealItem>? overrideBaseItems,
+  }) {
+    final m = (!multiplier.isFinite || multiplier <= 0) ? 1.0 : multiplier;
+    final isHalved = (m - 0.5).abs() < 0.01;
+    final baseList = List<MealItem>.unmodifiable(overrideBaseItems ?? items);
+    final scaled = baseList.map((e) => e.scaleFromBase(m)).toList(growable: false);
+    final payload = <String, dynamic>{
+      'saved_meal_id': id,
+      'saved_meal_name': name,
+      'portion_multiplier': double.parse(m.toStringAsFixed(2)),
+      'is_halved': isHalved,
+    };
+
+    if (baseList.isNotEmpty) {
+      payload['base_items'] = baseList.map((e) => e.toJson()).toList();
+      payload['items'] = scaled.map((e) => e.toJson()).toList();
+      final anyUnknownKcal = scaled.any((e) => !e.kcalKnown);
+      if (!anyUnknownKcal) {
+        payload['kcal'] = scaled.fold<int>(0, (sum, e) => sum + e.kcal);
+      }
+      if (scaled.any((e) => e.proteinG != null)) {
+        payload['protein_g'] =
+            roundMacro1(scaled.fold<double>(0, (s, e) => s + (e.proteinG ?? 0)));
+      }
+      if (scaled.any((e) => e.carbsG != null)) {
+        payload['carbs_g'] =
+            roundMacro1(scaled.fold<double>(0, (s, e) => s + (e.carbsG ?? 0)));
+      }
+      if (scaled.any((e) => e.fatG != null)) {
+        payload['fat_g'] =
+            roundMacro1(scaled.fold<double>(0, (s, e) => s + (e.fatG ?? 0)));
+      }
+      if (isHalved) {
+        // Store the exact unhalved snapshot of the user's chosen items so restore never drifts.
+        final snapshot = <String, dynamic>{
+          'items': baseList.map((e) => e.toJson()).toList(),
+          'portion_multiplier': 1.0,
+        };
+        if (!baseList.any((e) => !e.kcalKnown)) {
+          snapshot['kcal'] = baseList.fold<int>(0, (sum, e) => sum + e.kcal);
+        }
+        if (baseList.any((e) => e.proteinG != null)) {
+          snapshot['protein_g'] =
+              roundMacro1(baseList.fold<double>(0, (s, e) => s + (e.proteinG ?? 0)));
+        }
+        if (baseList.any((e) => e.carbsG != null)) {
+          snapshot['carbs_g'] =
+              roundMacro1(baseList.fold<double>(0, (s, e) => s + (e.carbsG ?? 0)));
+        }
+        if (baseList.any((e) => e.fatG != null)) {
+          snapshot['fat_g'] =
+              roundMacro1(baseList.fold<double>(0, (s, e) => s + (e.fatG ?? 0)));
+        }
+        payload['halve_snapshot'] = snapshot;
+      }
+      final sources = scaled
+          .map((e) => e.displaySource)
+          .toSet()
+          .toList(growable: false);
+      if (sources.length == 1) {
+        payload['source'] = sources.first;
+      } else {
+        payload['source'] = '混合来源（${sources.join('、')}）';
+      }
+    } else if (defaultKcal != null) {
+      payload['base_kcal'] = defaultKcal;
+      payload['kcal'] = (defaultKcal! * m).round().clamp(0, 50000);
+      if (isHalved) {
+        payload['halve_snapshot'] = <String, dynamic>{
+          'kcal': defaultKcal,
+          'portion_multiplier': 1.0,
+        };
+      }
+      payload['source'] = FoodSourceLabels.manual;
+    } else {
+      if (isHalved) {
+        payload['halve_snapshot'] = <String, dynamic>{
+          'portion_multiplier': 1.0,
+        };
+      }
+      payload['source'] = FoodSourceLabels.pending;
+    }
+    return payload;
+  }
+
+  static SavedMeal fromEntry(
+    EntryItem entry, {
+    required String id,
+    required String name,
+    String? mealSlot,
+    String? note,
+    String? nowIso,
+  }) {
+    final stamp = nowIso ?? DateTime.now().toIso8601String();
+    final rawSource = entry.payload['source']?.toString();
+    final existingItems = entry.mealItems;
+    final baseItems = existingItems.isNotEmpty
+        ? existingItems
+            .map((item) => item.copyWith(
+                  source: (item.source == null || item.source!.trim().isEmpty)
+                      ? FoodSourceLabels.normalize(rawSource, fallback: FoodSourceLabels.manual)
+                      : FoodSourceLabels.normalize(item.source),
+                ))
+            .toList(growable: false)
+        : <MealItem>[
+            MealItem(
+              name: name.trim().isNotEmpty ? name.trim() : entry.summary.trim(),
+              quantity: 1,
+              unit: '份',
+              amount: '1份',
+              kcal: entry.knownKcal ?? 0,
+              kcalKnown: entry.knownKcal != null,
+              proteinG: entry.knownProteinG,
+              carbsG: entry.knownCarbsG,
+              fatG: entry.knownFatG,
+              source: FoodSourceLabels.normalize(
+                rawSource,
+                fallback: entry.knownKcal != null
+                    ? FoodSourceLabels.manual
+                    : FoodSourceLabels.pending,
+              ),
+            ),
+          ];
+    return SavedMeal(
+      id: id,
+      name: name.trim().isNotEmpty ? name.trim() : entry.summary.trim(),
+      mealSlot: mealSlot != null
+          ? MealSlots.normalize(mealSlot)
+          : MealSlots.inferFromOccurredAt(entry.occurredAt),
+      items: baseItems,
+      defaultKcal: entry.knownKcal,
+      note: (note ?? '').trim(),
+      createdAt: stamp,
+      updatedAt: stamp,
+    );
+  }
+
+  SavedMeal copyWith({
+    String? id,
+    String? name,
+    String? mealSlot,
+    List<MealItem>? items,
+    int? defaultKcal,
+    bool clearDefaultKcal = false,
+    String? note,
+    int? useCount,
+    String? lastUsedAt,
+    String? createdAt,
+    String? updatedAt,
+  }) {
+    return SavedMeal(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      mealSlot: mealSlot != null ? MealSlots.normalize(mealSlot) : this.mealSlot,
+      items: items ?? this.items,
+      defaultKcal: clearDefaultKcal ? null : (defaultKcal ?? this.defaultKcal),
+      note: note ?? this.note,
+      useCount: useCount ?? this.useCount,
+      lastUsedAt: lastUsedAt ?? this.lastUsedAt,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
+  factory SavedMeal.fromJson(Map<String, dynamic> json) {
+    List<MealItem> parsedItems = const [];
+    final rawItems = json['items'] ?? json['items_json'];
+    if (rawItems is String && rawItems.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawItems);
+        if (decoded is List) {
+          parsedItems = decoded
+              .whereType<Map>()
+              .map((e) => MealItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList(growable: false);
+        }
+      } catch (_) {}
+    } else if (rawItems is List) {
+      parsedItems = rawItems
+          .whereType<Map>()
+          .map((e) => MealItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(growable: false);
+    }
+    final rawDefaultKcal = json['defaultKcal'] ?? json['default_kcal'];
+    final now = DateTime.now().toIso8601String();
+    return SavedMeal(
+      id: (json['id'] ?? '').toString().trim(),
+      name: (json['name'] ?? '').toString().trim(),
+      mealSlot: MealSlots.normalize((json['mealSlot'] ?? json['meal_slot'])?.toString()),
+      items: parsedItems,
+      defaultKcal: rawDefaultKcal == null ? null : _toInt(rawDefaultKcal),
+      note: (json['note'] ?? '').toString().trim(),
+      useCount: _toInt(json['useCount'] ?? json['use_count']),
+      lastUsedAt: (json['lastUsedAt'] ?? json['last_used_at'])?.toString(),
+      createdAt: (json['createdAt'] ?? json['created_at'] ?? now).toString(),
+      updatedAt: (json['updatedAt'] ?? json['updated_at'] ?? now).toString(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'mealSlot': MealSlots.normalize(mealSlot),
+        'items': items.map((i) => i.toJson()).toList(),
+        if (defaultKcal != null) 'defaultKcal': defaultKcal,
+        if (note.isNotEmpty) 'note': note,
+        'useCount': useCount,
+        if (lastUsedAt != null && lastUsedAt!.isNotEmpty) 'lastUsedAt': lastUsedAt,
+        'createdAt': createdAt,
         'updatedAt': updatedAt,
       };
 }
@@ -1426,6 +1978,7 @@ class ExportSnapshot {
   final List<String> bodyTagOptions;
   final Map<String, DailyWeather> dailyWeather;
   final List<CalibratedFood> calibratedFoods;
+  final List<SavedMeal> savedMeals;
   final Set<String> closedDietDays;
   final AiConfig? aiConfig;
 
@@ -1439,6 +1992,7 @@ class ExportSnapshot {
     this.bodyTagOptions = const [],
     this.dailyWeather = const {},
     this.calibratedFoods = const [],
+    this.savedMeals = const [],
     this.closedDietDays = const {},
     this.aiConfig,
   });
@@ -1525,6 +2079,76 @@ class ExportSnapshot {
     if (rawCal != null && rawCal is! List) {
       throw const FormatException('备份 calibratedFoods 格式无效');
     }
+    bool isValidNonNegNum(Object? v) {
+      if (v is num) return v.isFinite && v >= 0;
+      if (v is String) {
+        final parsed = double.tryParse(v.trim());
+        return parsed != null && parsed.isFinite && parsed >= 0;
+      }
+      return false;
+    }
+
+    final rawSavedMeals = json['savedMeals'] ?? json['saved_meals'];
+    if (rawSavedMeals != null && rawSavedMeals is! List) {
+      throw const FormatException('备份 savedMeals 格式无效');
+    }
+    if (rawSavedMeals is List) {
+      for (var i = 0; i < rawSavedMeals.length; i++) {
+        final rawMeal = rawSavedMeals[i];
+        if (rawMeal is! Map) {
+          throw FormatException('备份 savedMeals[$i] 不是有效对象');
+        }
+        final mealMap = Map<String, dynamic>.from(rawMeal);
+        final mealName = mealMap['name'];
+        if (mealName is! String || mealName.trim().isEmpty) {
+          throw FormatException('备份 savedMeals[$i] 缺少有效名称 name');
+        }
+        final rawDefaultKcal = mealMap['defaultKcal'] ?? mealMap['default_kcal'];
+        if (rawDefaultKcal != null && !isValidNonNegNum(rawDefaultKcal)) {
+          throw FormatException('备份 savedMeals[$i] defaultKcal 格式无效');
+        }
+        final rawItems = mealMap['items'] ?? mealMap['items_json'];
+        if (rawItems != null) {
+          List<dynamic> itemList;
+          if (rawItems is List) {
+            itemList = rawItems;
+          } else if (rawItems is String) {
+            try {
+              final decoded = jsonDecode(rawItems);
+              if (decoded is! List) {
+                throw FormatException('备份 savedMeals[$i] items_json 不是列表');
+              }
+              itemList = decoded;
+            } catch (_) {
+              throw FormatException('备份 savedMeals[$i] items_json JSON 无效');
+            }
+          } else {
+            throw FormatException('备份 savedMeals[$i] items 格式无效');
+          }
+          for (var j = 0; j < itemList.length; j++) {
+            final rawItem = itemList[j];
+            if (rawItem is! Map) {
+              throw FormatException('备份 savedMeals[$i].items[$j] 不是有效对象');
+            }
+            final itemMap = Map<String, dynamic>.from(rawItem);
+            final itemName = itemMap['name'];
+            if (itemName is! String || itemName.trim().isEmpty) {
+              throw FormatException('备份 savedMeals[$i].items[$j] 缺少有效名称 name');
+            }
+            final itemKcal = itemMap['kcal'];
+            if (itemKcal != null && !isValidNonNegNum(itemKcal)) {
+              throw FormatException('备份 savedMeals[$i].items[$j] kcal 格式无效');
+            }
+            for (final macroKey in const ['protein_g', 'carbs_g', 'fat_g', 'quantity']) {
+              final mv = itemMap[macroKey];
+              if (mv != null && !isValidNonNegNum(mv)) {
+                throw FormatException('备份 savedMeals[$i].items[$j] $macroKey 格式无效');
+              }
+            }
+          }
+        }
+      }
+    }
     final rawClosed = json['closedDietDays'] ?? json['closed_diet_days'];
     if (rawClosed != null && rawClosed is! List) {
       throw const FormatException('备份 closedDietDays 格式无效');
@@ -1591,7 +2215,19 @@ class ExportSnapshot {
       }
     }
 
-      final parsedClosedDays = <String>{};
+    final parsedSavedMeals = <SavedMeal>[];
+    final rawSavedMeals = json['savedMeals'] ?? json['saved_meals'];
+    if (rawSavedMeals is List) {
+      for (final item in rawSavedMeals) {
+        if (item is! Map) continue;
+        final meal = SavedMeal.fromJson(Map<String, dynamic>.from(item));
+        if (meal.name.isNotEmpty) {
+          parsedSavedMeals.add(meal);
+        }
+      }
+    }
+
+    final parsedClosedDays = <String>{};
     final rawClosedDays = json['closedDietDays'] ?? json['closed_diet_days'];
     if (rawClosedDays is List) {
       for (final item in rawClosedDays) {
@@ -1621,6 +2257,7 @@ class ExportSnapshot {
       bodyTagOptions: parsedTagOptions,
       dailyWeather: parsedWeather,
       calibratedFoods: parsedCalibratedFoods,
+      savedMeals: parsedSavedMeals,
       closedDietDays: parsedClosedDays,
       aiConfig: json['aiConfig'] is Map
           ? AiConfig.fromJson(Map<String, dynamic>.from(json['aiConfig'] as Map))
@@ -1642,6 +2279,8 @@ class ExportSnapshot {
           },
         if (calibratedFoods.isNotEmpty)
           'calibratedFoods': calibratedFoods.map((f) => f.toJson()).toList(),
+        if (savedMeals.isNotEmpty)
+          'savedMeals': savedMeals.map((m) => m.toJson()).toList(),
         if (closedDietDays.isNotEmpty)
           'closedDietDays': (closedDietDays.toList()..sort()),
         if (aiConfig != null) 'aiConfig': aiConfig!.toJson(),

@@ -14,6 +14,7 @@ import '../settings/personal_goal_page.dart';
 import '../settings/security_page.dart';
 import '../settings/trash_page.dart';
 import '../settings/weather_page.dart';
+import '../saved_meals_page.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/voice_picker_sheet.dart';
 
@@ -53,6 +54,7 @@ class LiteMePage extends StatefulWidget {
 
 class _LiteMePageState extends State<LiteMePage> {
   int _calCount = 0;
+  int _savedMealCount = 0;
   String _lastBackup = '';
   int _activeEntries = 0;
   bool _hasPin = false;
@@ -71,6 +73,7 @@ class _LiteMePageState extends State<LiteMePage> {
       widget.db.countActiveEntries(),
       widget.db.getLocalPinHash(),
       widget.db.getAiConfig(),
+      widget.db.countSavedMeals(),
     ]);
     if (!mounted) return;
     final pin = results[3] as String?;
@@ -80,6 +83,7 @@ class _LiteMePageState extends State<LiteMePage> {
       _activeEntries = results[2] as int;
       _hasPin = pin != null && pin.isNotEmpty;
       _ai = results[4] as AiConfig;
+      _savedMealCount = results[5] as int;
     });
   }
 
@@ -363,6 +367,15 @@ class _LiteMePageState extends State<LiteMePage> {
               latestWeightJin: widget.latestWeightJin,
               onSaved: widget.onChanged,
             ),
+          ),
+        ),
+        _row(
+          palette,
+          title: '常用餐',
+          subtitle: '离线一键复用固定搭配，已存 $_savedMealCount 份',
+          trailing: '管理',
+          onTap: () => _push(
+            SavedMealsManagePage(db: widget.db, onChanged: widget.onChanged),
           ),
         ),
         _row(

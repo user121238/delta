@@ -11,6 +11,7 @@ import '../../models/delta_models.dart';
 import '../../models/voice_persona.dart';
 import '../../services/ai_client.dart';
 import '../entry_detail_page.dart';
+import '../saved_meals_page.dart';
 import '../timeline/month_calendar_overlay.dart';
 import '../timeline/record_composer_sheet.dart';
 import '../timeline/timeline_models.dart';
@@ -398,6 +399,27 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                 '${entry.proteinG.round()}g · ${entry.carbsG.round()}g · ${entry.fatG.round()}g',
               ),
               const SizedBox(height: 12),
+              if (entry.status == EntryStatuses.confirmed) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      Navigator.pop(ctx);
+                      final saved = await showSaveAsSavedMealSheet(
+                        context: context,
+                        db: widget.db,
+                        entry: entry,
+                      );
+                      if (saved != null && mounted) {
+                        widget.onToast('已保存为常用餐「${saved.name}」');
+                      }
+                    },
+                    icon: const Icon(Icons.restaurant_menu_rounded, size: 16),
+                    label: const Text('存为常用餐'),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 children: [
                   Expanded(
@@ -1480,7 +1502,44 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: 8),
+              Material(
+                color: palette.canvas,
+                elevation: 2,
+                shadowColor: Colors.black.withValues(alpha: 0.12),
+                shape: const CircleBorder(),
+                child: InkWell(
+                  onTap: () async {
+                    final created = await showSavedMealPickerSheet(
+                      context: context,
+                      db: widget.db,
+                      targetDate: widget.selectedDate,
+                      onRefresh: widget.onRefresh,
+                    );
+                    if (created != null && mounted) {
+                      widget.onToast('已记入常用餐「${created.summary}」');
+                    }
+                  },
+                  customBorder: const CircleBorder(),
+                  child: Tooltip(
+                    message: '常用餐',
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: palette.hairline),
+                      ),
+                      child: Icon(
+                        Icons.restaurant_menu_rounded,
+                        size: 20,
+                        color: palette.ink,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Material(
                 color: palette.amberAccent,
                 elevation: 3,

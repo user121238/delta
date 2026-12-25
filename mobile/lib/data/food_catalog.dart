@@ -67,9 +67,9 @@ class OfflineFoodCandidate {
 
   ({
     int kcal,
-    double protein,
-    double carbs,
-    double fat,
+    double? protein,
+    double? carbs,
+    double? fat,
     String amountLabel,
     String conversionNote,
   }) estimate({double count = 1.0, FoodUnit? unit, double? customGrams}) {
@@ -81,16 +81,23 @@ class OfflineFoodCandidate {
           ? pLabel
           : '${FoodCatalog.formatNumber(safeCount)}×$pLabel';
       final kcal = (cal.kcal * safeCount).round().clamp(0, 20000);
-      final protein = double.parse((cal.protein * safeCount).toStringAsFixed(1));
-      final carbs = double.parse((cal.carbs * safeCount).toStringAsFixed(1));
-      final fat = double.parse((cal.fat * safeCount).toStringAsFixed(1));
+      final protein = cal.proteinKnown
+          ? double.parse((cal.protein * safeCount).toStringAsFixed(1))
+          : null;
+      final carbs = cal.carbsKnown
+          ? double.parse((cal.carbs * safeCount).toStringAsFixed(1))
+          : null;
+      final fat = cal.fatKnown
+          ? double.parse((cal.fat * safeCount).toStringAsFixed(1))
+          : null;
+      final brandPart = cal.brandOrSpec.trim().isNotEmpty ? '（${cal.brandOrSpec.trim()}）' : '';
       return (
         kcal: kcal,
         protein: protein,
         carbs: carbs,
         fat: fat,
         amountLabel: amountLabel,
-        conversionNote: '$amountLabel · 按个人校准 ${FoodCatalog.formatNumber(cal.kcal)} kcal/$pLabel 换算',
+        conversionNote: '$amountLabel$brandPart · 按个人校准 ${FoodCatalog.formatNumber(cal.kcal)} kcal/$pLabel 换算',
       );
     }
 
@@ -755,13 +762,17 @@ class FoodCatalog {
           (base.length >= 2 && cleanText.contains(base));
       if (!hit) continue;
       final pLabel = cal.portion.trim().isEmpty ? '1份' : cal.portion.trim();
+      final brandPart = cal.brandOrSpec.trim().isNotEmpty ? '${cal.brandOrSpec.trim()} · ' : '';
       final notePart = cal.note.trim().isNotEmpty ? ' · ${cal.note.trim()}' : '';
       out.add(
         OfflineFoodCandidate(
           name: name,
-          sourceLabel: '个人校准',
+          sourceLabel: FoodSourceLabels.normalize(
+            cal.source,
+            fallback: FoodSourceLabels.personalCalibration,
+          ),
           basisText: '${formatNumber(cal.kcal)} kcal / $pLabel',
-          detailHint: '$pLabel$notePart',
+          detailHint: '$brandPart$pLabel$notePart',
           calibratedFood: cal,
         ),
       );
@@ -777,7 +788,7 @@ class FoodCatalog {
           out.add(
             OfflineFoodCandidate(
               name: item.name,
-              sourceLabel: '食物参考表',
+              sourceLabel: FoodSourceLabels.offlineReference,
               basisText: '${item.kcal} kcal / 100g 可食部',
               detailHint: item.category,
               catalogItem: item,

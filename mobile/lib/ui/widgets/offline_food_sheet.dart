@@ -124,20 +124,23 @@ class _OfflineFoodCandidateBodyState extends State<_OfflineFoodCandidateBody> {
       customGrams: customGrams,
     );
     final summary = '${active.name} ${est.amountLabel}';
+    final brand = active.calibratedFood?.brandOrSpec.trim() ?? '';
     final payload = <String, dynamic>{
       'kcal': est.kcal,
-      'protein_g': est.protein,
-      'carbs_g': est.carbs,
-      'fat_g': est.fat,
+      if (est.protein != null) 'protein_g': est.protein,
+      if (est.carbs != null) 'carbs_g': est.carbs,
+      if (est.fat != null) 'fat_g': est.fat,
       'source': active.sourceLabel,
       'items': [
         {
           'name': active.name,
+          if (brand.isNotEmpty) 'brand_or_spec': brand,
           'amount': est.amountLabel,
           'kcal': est.kcal,
-          'protein_g': est.protein,
-          'carbs_g': est.carbs,
-          'fat_g': est.fat,
+          if (est.protein != null) 'protein_g': est.protein,
+          if (est.carbs != null) 'carbs_g': est.carbs,
+          if (est.fat != null) 'fat_g': est.fat,
+          'source': active.sourceLabel,
         },
       ],
     };

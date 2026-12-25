@@ -13,6 +13,7 @@ import 'settings/security_page.dart';
 import 'settings/settings_shared.dart';
 import 'settings/trash_page.dart';
 import 'settings/weather_page.dart';
+import 'saved_meals_page.dart';
 import 'widgets/shared_widgets.dart';
 import 'widgets/voice_picker_sheet.dart';
 
@@ -65,6 +66,7 @@ class _SettingsPageState extends State<SettingsPage> {
   int _activeEntryCount = 0;
   List<String> _bodyTagOptions = kBodyStateTags;
   int _calibratedFoodCount = 0;
+  int _savedMealCount = 0;
   ThemeMode _themeMode = ThemeMode.system;
   double _fontScale = 1.0;
   String _weightUnit = 'jin';
@@ -115,6 +117,7 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.db.countCalibratedFoods(),
       widget.db.getFontScaleSetting(),
       widget.db.getWeightUnitSetting(),
+      widget.db.countSavedMeals(),
     ]);
     if (!mounted) return;
     final pinHash = results[2] as String?;
@@ -139,6 +142,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _calibratedFoodCount = results[10] as int;
       _fontScale = results[11] as double;
       _weightUnit = results[12] as String;
+      _savedMealCount = results[13] as int;
       _loading = false;
     });
   }
@@ -601,6 +605,20 @@ class _SettingsPageState extends State<SettingsPage> {
                             subtitle: '在斤与公斤之间切换',
                             trailingText: _weightUnit == 'kg' ? 'kg' : '斤',
                             onTap: _openWeightUnitPicker,
+                          ),
+                          Divider(height: 1, indent: 56, color: kHairline),
+                          _categoryRow(
+                            icon: Icons.restaurant_menu_rounded,
+                            iconBg: kAmberAccent,
+                            title: '常用餐',
+                            subtitle: '管理固定套餐、份量与推荐时段',
+                            trailingText: '$_savedMealCount 份',
+                            onTap: () => _pushSubPage(
+                              SavedMealsManagePage(
+                                db: widget.db,
+                                onChanged: widget.onChanged,
+                              ),
+                            ),
                           ),
                           Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(
