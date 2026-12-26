@@ -518,6 +518,39 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                             initialEntry: entry,
                             fallbackWeightJin: _latestWeightJinBefore(entry.occurredDate),
                             onChanged: widget.onRefresh,
+                            onDuplicateToToday: (item) async {
+                              if (item.status != EntryStatuses.confirmed) {
+                                if (mounted) widget.onToast('请先确认或整理该记录后再复记');
+                                return;
+                              }
+                              final dup = await widget.db.duplicateEntryToDate(
+                                item.id,
+                                targetDate: localTodayIso(),
+                              );
+                              if (dup != null) {
+                                await widget.onRefresh();
+                                if (mounted) widget.onToast('已复制「${dup.summary}」到今天');
+                              }
+                            },
+                            onDelete: (item) async {
+                              final deleted = await widget.db.deleteEntry(item.id);
+                              if (!deleted) return;
+                              await widget.onRefresh();
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(persona.toastDeleted(item.summary)),
+                                  action: SnackBarAction(
+                                    label: '撤销',
+                                    onPressed: () async {
+                                      await widget.db.restoreEntry(item.id);
+                                      await widget.onRefresh();
+                                      if (mounted) widget.onToast(persona.toastUndo());
+                                    },
+                                  ),
+                                ),
+                              );
+                            },
                           ),
                         ),
                       );

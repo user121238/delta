@@ -265,7 +265,10 @@ void main() {
     );
     await tester.enterText(summaryField, '午餐 · 减脂鸡胸沙拉');
     await tester.tap(find.text('保存'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    for (var i = 0; i < 60 && changed == 0; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 20));
+    }
     await tester.pumpAndSettle();
 
     expect(find.text('午餐 · 减脂鸡胸沙拉'), findsOneWidget);

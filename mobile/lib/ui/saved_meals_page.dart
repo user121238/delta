@@ -34,12 +34,15 @@ Future<SavedMeal?> showSavedMealEditorSheet({
   SavedMeal? initialMeal,
   bool isCreateFromEntry = false,
 }) {
+  final palette = DeltaPalette.of(context);
   return showModalBottomSheet<SavedMeal>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: kCanvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    backgroundColor: palette.card,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(palette.cardRadius + 4),
+      ),
     ),
     builder: (_) => _SavedMealEditorSheet(
       db: db,
@@ -59,12 +62,15 @@ Future<EntryItem?> showSavedMealReuseSheet({
   required String targetDate,
   Future<void> Function()? onRefresh,
 }) {
+  final palette = DeltaPalette.of(context);
   return showModalBottomSheet<EntryItem>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: kCanvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    backgroundColor: palette.card,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(palette.cardRadius + 4),
+      ),
     ),
     builder: (_) => _SavedMealReuseSheet(
       db: db,
@@ -83,12 +89,15 @@ Future<EntryItem?> showSavedMealPickerSheet({
   required String targetDate,
   Future<void> Function()? onRefresh,
 }) {
+  final palette = DeltaPalette.of(context);
   return showModalBottomSheet<EntryItem>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: kCanvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    backgroundColor: palette.card,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(palette.cardRadius + 4),
+      ),
     ),
     builder: (_) => _SavedMealPickerSheet(
       db: db,
@@ -107,12 +116,15 @@ Future<MealItem?> showMealItemDraftEditorSheet({
   MealItem? existing,
   String title = '编辑食物单品',
 }) {
+  final palette = DeltaPalette.of(context);
   return showModalBottomSheet<MealItem>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: kCanvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    backgroundColor: palette.card,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(palette.cardRadius + 4),
+      ),
     ),
     builder: (_) => _MealItemDraftEditorSheet(
       db: db,
@@ -135,29 +147,78 @@ String _formatMealKcalSummary(SavedMeal meal) {
   return '热量待补充';
 }
 
-Widget _sourceBadge(String rawSource) {
+Widget _sourceBadge(DeltaPalette palette, String rawSource) {
   final label = FoodSourceLabels.normalize(rawSource);
   final isCal = label == FoodSourceLabels.personalCalibration;
   final isPack = label == FoodSourceLabels.packaging;
   final fg = isCal
-      ? kAmberAccent
+      ? palette.amberAccent
       : isPack
-          ? kEmeraldAccent
-          : kSub;
+          ? palette.positive
+          : palette.sub;
+  final bg = isCal
+      ? palette.amberSoftBg
+      : isPack
+          ? palette.positive.withValues(alpha: 0.12)
+          : palette.card;
   return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(
-      color: isCal
-          ? kAmberAccent.withValues(alpha: 0.12)
-          : isPack
-              ? kEmeraldAccent.withValues(alpha: 0.12)
-              : kSurface,
-      borderRadius: BorderRadius.circular(5),
-      border: Border.all(color: kHairline),
+      color: bg,
+      borderRadius: BorderRadius.circular(999),
+      border: Border.all(
+        color: isCal
+            ? palette.amberAccent.withValues(alpha: 0.35)
+            : isPack
+                ? palette.positive.withValues(alpha: 0.35)
+                : palette.hairline,
+      ),
     ),
     child: Text(
       label,
       style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg),
+    ),
+  );
+}
+
+Widget _sheetHandle(DeltaPalette palette) {
+  return Center(
+    child: Container(
+      width: 36,
+      height: 4,
+      decoration: BoxDecoration(
+        color: palette.hairline,
+        borderRadius: BorderRadius.circular(999),
+      ),
+    ),
+  );
+}
+
+InputDecoration _sheetInputDecoration(
+  DeltaPalette palette, {
+  String? labelText,
+  String? hintText,
+}) {
+  return InputDecoration(
+    isDense: true,
+    labelText: labelText,
+    labelStyle: TextStyle(fontSize: 13, color: palette.sub),
+    hintText: hintText,
+    hintStyle: TextStyle(fontSize: 13.5, color: palette.muted),
+    filled: true,
+    fillColor: palette.fill,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide.none,
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: palette.accent.withValues(alpha: 0.6)),
     ),
   );
 }
@@ -221,21 +282,47 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
     final ctrl = TextEditingController(text: meal.name);
     final nextName = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重命名常用餐'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '输入新名称'),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('保存'),
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return AlertDialog(
+          backgroundColor: palette.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(palette.cardRadius),
           ),
-        ],
-      ),
+          title: Text(
+            '重命名常用餐',
+            style: TextStyle(color: palette.ink, fontWeight: FontWeight.w700),
+          ),
+          content: TextField(
+            controller: ctrl,
+            autofocus: true,
+            style: TextStyle(color: palette.ink),
+            decoration: _sheetInputDecoration(palette, hintText: '输入新名称'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              style: TextButton.styleFrom(
+                foregroundColor: palette.sub,
+                minimumSize: const Size(64, 44),
+              ),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.mainButton,
+                foregroundColor: palette.onMainButton,
+                minimumSize: const Size(76, 44),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              child: const Text('保存'),
+            ),
+          ],
+        );
+      },
     );
     ctrl.dispose();
     if (nextName == null || nextName.isEmpty || nextName == meal.name) return;
@@ -250,14 +337,23 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
     await _load();
     widget.onChanged();
     if (!mounted) return;
+    final palette = DeltaPalette.of(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text('已删除常用餐「${meal.name}」（历史记录不受影响）'),
+          backgroundColor: palette.ink,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          content: Text(
+            '已删除常用餐「${meal.name}」（历史记录不受影响）',
+            style: TextStyle(color: palette.onInk),
+          ),
           action: SnackBarAction(
             label: '撤销',
+            textColor: palette.selectedSubAccent,
             onPressed: () async {
               await widget.db.upsertSavedMeal(meal);
               await _load();
@@ -284,12 +380,13 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final filtered = _slotFilter == 'all'
         ? _meals
         : _meals.where((m) => m.mealSlot == _slotFilter).toList(growable: false);
 
     return Scaffold(
-      backgroundColor: kBackdrop,
+      backgroundColor: palette.canvas,
       appBar: settingsSubPageAppBar(
         context,
         title: '常用餐',
@@ -297,12 +394,18 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
           IconButton(
             onPressed: () => _createOrEdit(),
             tooltip: '新建常用餐',
-            icon: Icon(Icons.add_rounded, size: 22, color: kInk),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            icon: Icon(Icons.add_rounded, size: 22, color: palette.ink),
           ),
         ],
       ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: kInk, strokeWidth: 2))
+          ? Center(
+              child: CircularProgressIndicator(
+                color: palette.accent,
+                strokeWidth: 2,
+              ),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
               children: [
@@ -322,7 +425,24 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                           child: ChoiceChip(
                             label: Text(opt.$2),
                             selected: _slotFilter == opt.$1,
-                            onSelected: (_) => setState(() => _slotFilter = opt.$1),
+                            selectedColor: palette.tint,
+                            backgroundColor: palette.card,
+                            side: BorderSide(
+                              color: _slotFilter == opt.$1
+                                  ? palette.accent.withValues(alpha: 0.45)
+                                  : palette.hairline,
+                            ),
+                            labelStyle: TextStyle(
+                              fontSize: 13,
+                              fontWeight: _slotFilter == opt.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: _slotFilter == opt.$1
+                                  ? palette.accent
+                                  : palette.sub,
+                            ),
+                            onSelected: (_) =>
+                                setState(() => _slotFilter = opt.$1),
                           ),
                         ),
                     ],
@@ -334,24 +454,40 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                     padding: const EdgeInsets.fromLTRB(20, 56, 20, 0),
                     child: Column(
                       children: [
-                        Icon(Icons.restaurant_menu_rounded, size: 34, color: kMuted),
+                        Icon(
+                          Icons.restaurant_menu_rounded,
+                          size: 36,
+                          color: palette.muted,
+                        ),
                         const SizedBox(height: 10),
                         Text(
                           _meals.isEmpty ? '还没有常用餐' : '该时段暂无常用餐',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: kSub),
+                          style: TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.sub,
+                          ),
                         ),
                         const SizedBox(height: 6),
                         Text(
                           '点右上角 + 新建组合，或在饮食详情页点击「存为常用餐」。修改或删除模板不会影响历史记录。',
                           textAlign: TextAlign.center,
-                          style: TextStyle(fontSize: 12.5, height: 1.5, color: kMuted),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.5,
+                            color: palette.muted,
+                          ),
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 18),
                         FilledButton.icon(
                           onPressed: () => _createOrEdit(),
                           style: FilledButton.styleFrom(
-                            backgroundColor: kInk,
-                            foregroundColor: kOnInk,
+                            backgroundColor: palette.mainButton,
+                            foregroundColor: palette.onMainButton,
+                            minimumSize: const Size(150, 46),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                           icon: const Icon(Icons.add_rounded, size: 18),
                           label: const Text('新建常用餐'),
@@ -362,12 +498,13 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                 else
                   for (final meal in filtered) ...[
                     Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(14),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(15),
                       decoration: BoxDecoration(
-                        color: kCanvas,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: kHairline),
+                        color: palette.card,
+                        borderRadius: BorderRadius.circular(palette.cardRadius - 4),
+                        border: palette.cardBorder,
+                        boxShadow: palette.cardShadow,
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -381,34 +518,68 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 15.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: kInk,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.ink,
                                   ),
                                 ),
                               ),
+                              const SizedBox(width: 6),
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: kSurface,
-                                  borderRadius: BorderRadius.circular(6),
+                                  color: palette.fill,
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
                                   MealSlots.labelOf(meal.mealSlot),
-                                  style: TextStyle(fontSize: 11, color: kSub),
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.sub,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
                               PopupMenuButton<String>(
-                                icon: Icon(Icons.more_horiz_rounded, size: 20, color: kMuted),
+                                icon: Icon(
+                                  Icons.more_horiz_rounded,
+                                  size: 20,
+                                  color: palette.muted,
+                                ),
+                                color: palette.card,
+                                constraints: const BoxConstraints(
+                                  minWidth: 44,
+                                  minHeight: 44,
+                                ),
                                 onSelected: (action) {
                                   if (action == 'rename') _rename(meal);
                                   if (action == 'edit') _createOrEdit(meal);
                                   if (action == 'delete') _deleteWithUndo(meal);
                                 },
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(value: 'rename', child: Text('重命名')),
-                                  PopupMenuItem(value: 'edit', child: Text('编辑内容')),
-                                  PopupMenuItem(value: 'delete', child: Text('删除模板')),
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: 'rename',
+                                    child: Text(
+                                      '重命名',
+                                      style: TextStyle(color: palette.ink),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'edit',
+                                    child: Text(
+                                      '编辑内容',
+                                      style: TextStyle(color: palette.ink),
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'delete',
+                                    child: Text(
+                                      '删除模板',
+                                      style: TextStyle(color: palette.danger),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ],
@@ -418,59 +589,95 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                             meal.items.isEmpty
                                 ? '单餐模板'
                                 : meal.items
-                                    .map((e) => e.displayAmount != null
-                                        ? '${e.name} ${e.displayAmount}'
-                                        : e.name)
+                                    .map(
+                                      (e) => e.displayAmount != null
+                                          ? '${e.name} ${e.displayAmount}'
+                                          : e.name,
+                                    )
                                     .join(' · '),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5, height: 1.4, color: kSub),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.4,
+                              color: palette.sub,
+                            ),
                           ),
-                          const SizedBox(height: 10),
-                          Row(
+                          const SizedBox(height: 12),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
                             children: [
-                              Expanded(
-                                child: Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 8,
-                                  runSpacing: 2,
-                                  children: [
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 2,
+                                children: [
+                                  Text(
+                                    _formatMealKcalSummary(meal),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.amberAccent,
+                                      fontFeatures: kTabularFigures,
+                                    ),
+                                  ),
+                                  if (meal.useCount > 0)
                                     Text(
-                                      _formatMealKcalSummary(meal),
+                                      '已复用 ${meal.useCount} 次',
                                       style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: kAmberAccent,
-                                        fontFeatures: kTabularFigures,
+                                        fontSize: 11.5,
+                                        color: palette.muted,
                                       ),
                                     ),
-                                    if (meal.useCount > 0)
-                                      Text(
-                                        '已复用 ${meal.useCount} 次',
-                                        style: TextStyle(fontSize: 11.5, color: kMuted),
+                                ],
+                              ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  OutlinedButton(
+                                    onPressed: () => _createOrEdit(meal),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: palette.ink,
+                                      side: BorderSide(color: palette.hairline),
+                                      minimumSize: const Size(64, 44),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
                                       ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              OutlinedButton(
-                                onPressed: () => _createOrEdit(meal),
-                                style: OutlinedButton.styleFrom(
-                                  minimumSize: const Size(0, 32),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                ),
-                                child: const Text('编辑', style: TextStyle(fontSize: 12.5)),
-                              ),
-                              const SizedBox(width: 6),
-                              FilledButton(
-                                onPressed: () => _reuse(meal),
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: kInk,
-                                  foregroundColor: kOnInk,
-                                  minimumSize: const Size(0, 32),
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                ),
-                                child: const Text('记这一餐', style: TextStyle(fontSize: 12.5)),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      '编辑',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  FilledButton(
+                                    onPressed: () => _reuse(meal),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: palette.mainButton,
+                                      foregroundColor: palette.onMainButton,
+                                      minimumSize: const Size(84, 44),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      '记这一餐',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -540,6 +747,7 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final filtered = _slotFilter == 'recommended'
         ? _meals
@@ -549,56 +757,77 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.84,
         ),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + bottomInset),
+          padding: EdgeInsets.fromLTRB(16, 10, 16, 16 + bottomInset),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
+              _sheetHandle(palette),
               const SizedBox(height: 12),
               Row(
                 children: [
-                  Text(
-                    '常用餐',
-                    style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: isBackfill ? kAmberAccent.withValues(alpha: 0.14) : kSurface,
-                      borderRadius: BorderRadius.circular(6),
+                  Flexible(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          '常用餐',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: palette.ink,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isBackfill
+                                ? palette.amberSoftBg
+                                : palette.fill,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isBackfill
+                                ? '补记 ${widget.targetDate}'
+                                : '记入 ${widget.targetDate}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: isBackfill
+                                  ? palette.amberAccent
+                                  : palette.sub,
+                              fontFeatures: kTabularFigures,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    child: Text(
-                      isBackfill ? '补记 ${widget.targetDate}' : '记入 ${widget.targetDate}',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: isBackfill ? kAmberAccent : kSub,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
                   ),
-                  const Spacer(),
                   TextButton.icon(
                     onPressed: _createNew,
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.accent,
+                      minimumSize: const Size(64, 44),
+                    ),
                     icon: const Icon(Icons.add_rounded, size: 17),
-                    label: const Text('新建', style: TextStyle(fontSize: 13)),
+                    label: const Text('新建', style: TextStyle(fontSize: 13.5)),
                   ),
                 ],
               ),
+              const SizedBox(height: 4),
+              Text(
+                '选择一份模板进入份量与明细预览，确认后才写入记录',
+                style: TextStyle(fontSize: 12, color: palette.muted),
+              ),
+              const SizedBox(height: 8),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -613,9 +842,28 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: ChoiceChip(
-                          label: Text(opt.$2, style: const TextStyle(fontSize: 12.5)),
+                          label: Text(
+                            opt.$2,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: _slotFilter == opt.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              color: _slotFilter == opt.$1
+                                  ? palette.accent
+                                  : palette.sub,
+                            ),
+                          ),
+                          selectedColor: palette.tint,
+                          backgroundColor: palette.fill,
+                          side: BorderSide(
+                            color: _slotFilter == opt.$1
+                                ? palette.accent.withValues(alpha: 0.45)
+                                : palette.hairline,
+                          ),
                           selected: _slotFilter == opt.$1,
-                          onSelected: (_) => setState(() => _slotFilter = opt.$1),
+                          onSelected: (_) =>
+                              setState(() => _slotFilter = opt.$1),
                         ),
                       ),
                   ],
@@ -623,9 +871,14 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
               ),
               const SizedBox(height: 10),
               if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  child: Center(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: palette.accent,
+                    ),
+                  ),
                 )
               else if (filtered.isEmpty)
                 Padding(
@@ -634,13 +887,23 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
                     child: Column(
                       children: [
                         Text(
-                          _meals.isEmpty ? '还没有常用餐模板，离线也能随时创建' : '该时段暂无常用餐',
-                          style: TextStyle(fontSize: 13.5, color: kMuted),
+                          _meals.isEmpty
+                              ? '还没有常用餐模板，离线也能随时创建'
+                              : '该时段暂无常用餐',
+                          style: TextStyle(fontSize: 13.5, color: palette.muted),
                         ),
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
+                        const SizedBox(height: 12),
+                        FilledButton.icon(
                           onPressed: _createNew,
-                          icon: const Icon(Icons.add_rounded, size: 16),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.mainButton,
+                            foregroundColor: palette.onMainButton,
+                            minimumSize: const Size(156, 44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                          icon: const Icon(Icons.add_rounded, size: 17),
                           label: const Text('创建第一份常用餐'),
                         ),
                       ],
@@ -655,70 +918,91 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
                     separatorBuilder: (_, _) => const SizedBox(height: 8),
                     itemBuilder: (_, idx) {
                       final meal = filtered[idx];
-                      return InkWell(
-                        onTap: () => _pickAndReuse(meal),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: kSurface,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: kHairline),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
+                      return Material(
+                        color: palette.fill,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => _pickAndReuse(meal),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 56),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(color: palette.hairline),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Wrap(
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        spacing: 6,
+                                        runSpacing: 2,
+                                        children: [
+                                          Text(
                                             meal.name,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 14.5,
                                               fontWeight: FontWeight.w600,
-                                              color: kInk,
+                                              color: palette.ink,
                                             ),
                                           ),
+                                          Text(
+                                            MealSlots.labelOf(meal.mealSlot),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: palette.muted,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        meal.items
+                                            .map(
+                                              (e) => e.displayAmount != null
+                                                  ? '${e.name} ${e.displayAmount}'
+                                                  : e.name,
+                                            )
+                                            .join(' · '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: palette.sub,
                                         ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          MealSlots.labelOf(meal.mealSlot),
-                                          style: TextStyle(fontSize: 11, color: kMuted),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      meal.items
-                                          .map((e) => e.displayAmount != null
-                                              ? '${e.name} ${e.displayAmount}'
-                                              : e.name)
-                                          .join(' · '),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 12, color: kSub),
-                                    ),
-                                  ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _formatMealKcalSummary(meal),
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: kAmberAccent,
-                                  fontFeatures: kTabularFigures,
+                                const SizedBox(width: 8),
+                                Text(
+                                  _formatMealKcalSummary(meal),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.amberAccent,
+                                    fontFeatures: kTabularFigures,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(Icons.chevron_right_rounded, size: 18, color: kMuted),
-                            ],
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  size: 18,
+                                  color: palette.muted,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );
@@ -824,7 +1108,11 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
         multiplier: _multiplier,
         overrideBaseItems: _workingBaseItems,
       );
-      await widget.onRefresh?.call();
+      try {
+        await widget.onRefresh?.call();
+      } catch (_) {
+        // Already committed; do not unlock duplicate insert.
+      }
       if (mounted) Navigator.pop(context, created);
     } catch (e) {
       if (mounted) {
@@ -838,14 +1126,18 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final scaled = _workingBaseItems
         .map((item) => item.scaleFromBase(_multiplier))
         .toList(growable: false);
     final anyUnknownKcal = scaled.any((e) => !e.kcalKnown);
     final totalKcal = scaled.isEmpty
-        ? (widget.meal.defaultKcal != null ? (widget.meal.defaultKcal! * _multiplier).round() : null)
+        ? (widget.meal.defaultKcal != null
+            ? (widget.meal.defaultKcal! * _multiplier).round()
+            : null)
         : (anyUnknownKcal ? null : scaled.fold<int>(0, (s, e) => s + e.kcal));
-    final knownKcalSub = scaled.fold<int>(0, (s, e) => s + (e.kcalKnown ? e.kcal : 0));
+    final knownKcalSub =
+        scaled.fold<int>(0, (s, e) => s + (e.kcalKnown ? e.kcal : 0));
 
     final hasAnyP = scaled.any((e) => e.proteinG != null);
     final hasAnyC = scaled.any((e) => e.carbsG != null);
@@ -866,46 +1158,61 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
 
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+        ),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 14 + MediaQuery.viewInsetsOf(context).bottom),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            10,
+            16,
+            14 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
+              _sheetHandle(palette),
+              const SizedBox(height: 10),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
                     child: Text(
                       widget.meal.name,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: kInk),
+                      style: TextStyle(
+                        fontSize: 17.5,
+                        fontWeight: FontWeight.w700,
+                        color: palette.ink,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
-                      color: isBackfill ? kAmberAccent.withValues(alpha: 0.14) : kSurface,
-                      borderRadius: BorderRadius.circular(6),
+                      color: isBackfill ? palette.amberSoftBg : palette.fill,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      isBackfill ? '补记 ${widget.targetDate}' : '记入 ${widget.targetDate}',
+                      isBackfill
+                          ? '补记 ${widget.targetDate}'
+                          : '记入 ${widget.targetDate}',
                       style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w600,
-                        color: isBackfill ? kAmberAccent : kSub,
+                        color: isBackfill ? palette.amberAccent : palette.sub,
                         fontFeatures: kTabularFigures,
                       ),
                     ),
@@ -915,63 +1222,95 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
               const SizedBox(height: 3),
               Text(
                 '临时调整仅影响本次新记录，不会修改原常用餐模板或历史记录',
-                style: TextStyle(fontSize: 12, color: kMuted),
+                style: TextStyle(fontSize: 12, color: palette.muted),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  for (final opt in const [
-                    (0.5, '半份'),
-                    (1.0, '正常份'),
-                    (1.5, '1.5 份'),
-                  ])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: ChoiceChip(
-                          label: SizedBox(
-                            width: double.infinity,
-                            child: Text(opt.$2, textAlign: TextAlign.center),
-                          ),
-                          selected: (_multiplier - opt.$1).abs() < 0.01,
-                          onSelected: _saving
+              // Portion multiplier segmented selector (>= 44px height)
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: palette.fill,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    for (final opt in const [
+                      (0.5, '半份'),
+                      (1.0, '正常份'),
+                      (1.5, '1.5 份'),
+                    ])
+                      Expanded(
+                        child: InkWell(
+                          onTap: _saving
                               ? null
-                              : (_) => setState(() => _multiplier = opt.$1),
+                              : () => setState(() => _multiplier = opt.$1),
+                          borderRadius: BorderRadius.circular(11),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: (_multiplier - opt.$1).abs() < 0.01
+                                  ? palette.card
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(11),
+                              boxShadow: (_multiplier - opt.$1).abs() < 0.01
+                                  ? palette.cardShadow
+                                  : null,
+                            ),
+                            child: Text(
+                              opt.$2,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: (_multiplier - opt.$1).abs() < 0.01
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: (_multiplier - opt.$1).abs() < 0.01
+                                    ? palette.accent
+                                    : palette.sub,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               Container(
                 width: double.infinity,
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
-                  color: kSurface,
-                  borderRadius: BorderRadius.circular(12),
+                  color: palette.fill,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: palette.hairline),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 2,
                       children: [
                         Text(
                           totalKcal != null
                               ? '$totalKcal kcal'
-                              : (knownKcalSub > 0 ? '$knownKcalSub kcal+（部分待补充）' : '热量待补充'),
+                              : (knownKcalSub > 0
+                                  ? '$knownKcalSub kcal+（部分待补充）'
+                                  : '热量待补充'),
                           style: TextStyle(
-                            fontSize: 20,
+                            fontSize: 21,
                             fontWeight: FontWeight.w700,
-                            color: kAmberAccent,
+                            color: palette.amberAccent,
                             fontFeatures: kTabularFigures,
                           ),
                         ),
-                        const Spacer(),
                         Text(
-                          '${formatQtyNumber(_multiplier)} 份',
+                          '${formatQtyNumber(_multiplier)} 份（基于原份量计算）',
                           style: TextStyle(
-                            fontSize: 12.5,
-                            color: kSub,
+                            fontSize: 11.5,
+                            color: palette.sub,
                             fontFeatures: kTabularFigures,
                           ),
                         ),
@@ -984,7 +1323,7 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
                       '脂肪 ${_formatMacroOrPending(fVal, hasUnknown: hasUnknownF && hasAnyF)}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: kSub,
+                        color: palette.sub,
                         fontFeatures: kTabularFigures,
                       ),
                     ),
@@ -996,107 +1335,184 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
                 children: [
                   Text(
                     '食物明细（${scaled.length}）',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.ink,
+                    ),
                   ),
                   const Spacer(),
                   TextButton.icon(
                     onPressed: _saving ? null : _addItem,
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.accent,
+                      minimumSize: const Size(64, 44),
+                    ),
                     icon: const Icon(Icons.add_rounded, size: 16),
                     label: const Text('临时加一项', style: TextStyle(fontSize: 12.5)),
                   ),
                 ],
               ),
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: scaled.length,
-                  separatorBuilder: (_, _) => Divider(height: 1, color: kHairline),
-                  itemBuilder: (_, idx) {
-                    final item = scaled[idx];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: [
+              ListView.separated(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: scaled.length,
+                separatorBuilder: (_, _) =>
+                    Divider(height: 1, color: palette.hairline),
+                itemBuilder: (_, idx) {
+                  final item = scaled[idx];
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 6,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    item.name,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.ink,
+                                    ),
+                                  ),
+                                  if (item.brandOrSpec != null &&
+                                      item.brandOrSpec!.isNotEmpty)
                                     Text(
-                                      item.name,
+                                      item.brandOrSpec!,
                                       style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                        color: kInk,
+                                        fontSize: 11.5,
+                                        color: palette.muted,
                                       ),
                                     ),
-                                    if (item.brandOrSpec != null && item.brandOrSpec!.isNotEmpty)
-                                      Text(
-                                        item.brandOrSpec!,
-                                        style: TextStyle(fontSize: 11.5, color: kMuted),
-                                      ),
-                                    _sourceBadge(item.displaySource),
-                                  ],
+                                  _sourceBadge(palette, item.displaySource),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              item.kcalKnown
+                                  ? '${item.kcal} kcal'
+                                  : '待补充',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.ink,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: [
+                            Text(
+                              item.displayAmount ?? '未标份量',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.sub,
+                                fontFeatures: kTabularFigures,
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                TextButton(
+                                  onPressed:
+                                      _saving ? null : () => _editItem(idx),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: palette.sub,
+                                    minimumSize: const Size(44, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    '调整',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${item.displayAmount ?? '未标份量'} · '
-                                  '${item.kcalKnown ? '${item.kcal} kcal' : '热量待补充'}',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: kSub,
-                                    fontFeatures: kTabularFigures,
+                                TextButton(
+                                  onPressed: _saving
+                                      ? null
+                                      : () => _replaceItem(idx),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: palette.accent,
+                                    minimumSize: const Size(44, 40),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                    ),
+                                  ),
+                                  child: const Text(
+                                    '替换',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
+                                ),
+                                IconButton(
+                                  onPressed: _saving
+                                      ? null
+                                      : () => setState(
+                                            () => _workingBaseItems
+                                                .removeAt(idx),
+                                          ),
+                                  tooltip: '移除',
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 40,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 17,
+                                    color: palette.muted,
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                          TextButton(
-                            onPressed: _saving ? null : () => _editItem(idx),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 30),
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            child: const Text('调整', style: TextStyle(fontSize: 12)),
-                          ),
-                          TextButton(
-                            onPressed: _saving ? null : () => _replaceItem(idx),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 30),
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            child: const Text('替换', style: TextStyle(fontSize: 12)),
-                          ),
-                          IconButton(
-                            onPressed: _saving
-                                ? null
-                                : () => setState(() => _workingBaseItems.removeAt(idx)),
-                            tooltip: '移除',
-                            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                            padding: EdgeInsets.zero,
-                            icon: Icon(Icons.close_rounded, size: 16, color: kMuted),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+                    ],
+                  ),
                 ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 6),
-                Text(_error!, style: TextStyle(fontSize: 12.5, color: kDanger)),
+                Text(
+                  _error!,
+                  style: TextStyle(fontSize: 12.5, color: palette.danger),
+                ),
               ],
               const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      onPressed:
+                          _saving ? null : () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.ink,
+                        side: BorderSide(color: palette.hairline),
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
                       child: const Text('取消'),
                     ),
                   ),
@@ -1106,17 +1522,26 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
                     child: FilledButton(
                       onPressed: _saving ? null : _confirmSave,
                       style: FilledButton.styleFrom(
-                        backgroundColor: kInk,
-                        foregroundColor: kOnInk,
-                        minimumSize: const Size(0, 44),
+                        backgroundColor: palette.mainButton,
+                        foregroundColor: palette.onMainButton,
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
                       ),
                       child: _saving
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                          ? SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: palette.onMainButton,
+                              ),
                             )
-                          : const Text('确认记入这一餐', style: TextStyle(fontWeight: FontWeight.w600)),
+                          : const Text(
+                              '确认记入这一餐',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
                     ),
                   ),
                 ],
@@ -1220,7 +1645,9 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
           note: _noteCtrl.text.trim(),
           useCount: widget.isCreateFromEntry ? 0 : (existing?.useCount ?? 0),
           lastUsedAt: widget.isCreateFromEntry ? null : existing?.lastUsedAt,
-          createdAt: widget.isCreateFromEntry ? nowIso : (existing?.createdAt ?? nowIso),
+          createdAt: widget.isCreateFromEntry
+              ? nowIso
+              : (existing?.createdAt ?? nowIso),
           updatedAt: nowIso,
         ),
       );
@@ -1237,44 +1664,42 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final isEdit = widget.initialMeal != null && !widget.isCreateFromEntry;
     return SafeArea(
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+        ),
         child: Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            10,
+            16,
+            16 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
+              _sheetHandle(palette),
               const SizedBox(height: 12),
               Text(
                 isEdit ? '编辑常用餐' : '保存为常用餐',
-                style: TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600, color: kInk),
+                style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w700,
+                  color: palette.ink,
+                ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _nameCtrl,
-                decoration: InputDecoration(
-                  isDense: true,
+                style: TextStyle(color: palette.ink),
+                decoration: _sheetInputDecoration(
+                  palette,
                   labelText: '常用餐名称',
                   hintText: '例如：工作日早餐',
-                  filled: true,
-                  fillColor: kSurface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
                 ),
               ),
               const SizedBox(height: 10),
@@ -1284,7 +1709,22 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
                 children: [
                   for (final slot in MealSlots.ordered)
                     ChoiceChip(
-                      label: Text(MealSlots.labelOf(slot), style: const TextStyle(fontSize: 12)),
+                      label: Text(
+                        MealSlots.labelOf(slot),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: _mealSlot == slot
+                              ? palette.accent
+                              : palette.sub,
+                        ),
+                      ),
+                      selectedColor: palette.tint,
+                      backgroundColor: palette.fill,
+                      side: BorderSide(
+                        color: _mealSlot == slot
+                            ? palette.accent.withValues(alpha: 0.45)
+                            : palette.hairline,
+                      ),
                       selected: _mealSlot == slot,
                       onSelected: (_) => setState(() => _mealSlot = slot),
                     ),
@@ -1295,11 +1735,19 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
                 children: [
                   Text(
                     '包含食物（${_items.length}）',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kInk),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.ink,
+                    ),
                   ),
                   const Spacer(),
                   TextButton.icon(
                     onPressed: _saving ? null : () => _addOrEditItem(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: palette.accent,
+                      minimumSize: const Size(64, 44),
+                    ),
                     icon: const Icon(Icons.add_rounded, size: 17),
                     label: const Text('添加食物', style: TextStyle(fontSize: 12.5)),
                   ),
@@ -1310,43 +1758,66 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
                     ? Padding(
                         padding: const EdgeInsets.symmetric(vertical: 18),
                         child: Center(
-                          child: Text('点击右上角「添加食物」组成套餐',
-                              style: TextStyle(fontSize: 13, color: kMuted)),
+                          child: Text(
+                            '点击右上角「添加食物」组成套餐',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: palette.muted,
+                            ),
+                          ),
                         ),
                       )
                     : ListView.separated(
                         shrinkWrap: true,
                         itemCount: _items.length,
-                        separatorBuilder: (_, _) => Divider(height: 1, color: kHairline),
+                        separatorBuilder: (_, _) =>
+                            Divider(height: 1, color: palette.hairline),
                         itemBuilder: (_, idx) {
                           final item = _items[idx];
                           return ListTile(
                             dense: true,
                             contentPadding: EdgeInsets.zero,
                             onTap: () => _addOrEditItem(idx),
-                            title: Row(
+                            title: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 6,
+                              runSpacing: 2,
                               children: [
-                                Flexible(
-                                  child: Text(
-                                    item.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: kInk),
+                                Text(
+                                  item.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.ink,
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                _sourceBadge(item.displaySource),
+                                _sourceBadge(palette, item.displaySource),
                               ],
                             ),
                             subtitle: Text(
                               '${item.brandOrSpec != null ? '${item.brandOrSpec} · ' : ''}'
                               '${item.displayAmount ?? '1份'} · '
                               '${item.kcalKnown ? '${item.kcal} kcal' : '热量待补充'}',
-                              style: TextStyle(fontSize: 12, color: kSub),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: palette.sub,
+                                fontFeatures: kTabularFigures,
+                              ),
                             ),
                             trailing: IconButton(
-                              icon: Icon(Icons.close_rounded, size: 16, color: kMuted),
-                              onPressed: () => setState(() => _items.removeAt(idx)),
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              icon: Icon(
+                                Icons.close_rounded,
+                                size: 17,
+                                color: palette.muted,
+                              ),
+                              onPressed: () =>
+                                  setState(() => _items.removeAt(idx)),
                             ),
                           );
                         },
@@ -1355,27 +1826,34 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
               const SizedBox(height: 8),
               TextField(
                 controller: _noteCtrl,
-                decoration: InputDecoration(
-                  isDense: true,
+                style: TextStyle(color: palette.ink),
+                decoration: _sheetInputDecoration(
+                  palette,
                   labelText: '备注（可选）',
-                  filled: true,
-                  fillColor: kSurface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide.none,
-                  ),
                 ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 6),
-                Text(_error!, style: TextStyle(fontSize: 12.5, color: kDanger)),
+                Text(
+                  _error!,
+                  style: TextStyle(fontSize: 12.5, color: palette.danger),
+                ),
               ],
               const SizedBox(height: 12),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: _saving ? null : () => Navigator.pop(context),
+                      onPressed:
+                          _saving ? null : () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.ink,
+                        side: BorderSide(color: palette.hairline),
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
                       child: const Text('取消'),
                     ),
                   ),
@@ -1385,13 +1863,16 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
                     child: FilledButton(
                       onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(
-                        backgroundColor: kInk,
-                        foregroundColor: kOnInk,
-                        minimumSize: const Size(0, 44),
+                        backgroundColor: palette.mainButton,
+                        foregroundColor: palette.onMainButton,
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
                       ),
                       child: Text(
                         isEdit ? '保存模板修改' : '保存常用餐',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
+                        style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
                   ),
@@ -1417,7 +1898,8 @@ class _MealItemDraftEditorSheet extends StatefulWidget {
   });
 
   @override
-  State<_MealItemDraftEditorSheet> createState() => _MealItemDraftEditorSheetState();
+  State<_MealItemDraftEditorSheet> createState() =>
+      _MealItemDraftEditorSheetState();
 }
 
 class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
@@ -1441,7 +1923,9 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
     _nameCtrl = TextEditingController(text: e?.name ?? '');
     _brandCtrl = TextEditingController(text: e?.brandOrSpec ?? '');
     _qtyCtrl = TextEditingController(
-      text: e?.quantity != null && e!.quantity! > 0 ? formatQtyNumber(e.quantity!) : '1',
+      text: e?.quantity != null && e!.quantity! > 0
+          ? formatQtyNumber(e.quantity!)
+          : '1',
     );
     _unitCtrl = TextEditingController(text: e?.unit ?? (e?.amount ?? '份'));
     _kcalCtrl = TextEditingController(
@@ -1501,7 +1985,8 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
   }
 
   Future<void> _pickFromCatalog() async {
-    final picked = await showFoodCatalogMultiPickerPage(context, confirmLabel: '填入单品');
+    final picked =
+        await showFoodCatalogMultiPickerPage(context, confirmLabel: '填入单品');
     if (picked == null || picked.isEmpty || !mounted) return;
     final p = picked.first;
     final scaled = p.item.scaleToGrams(p.grams);
@@ -1546,7 +2031,8 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
       context,
       MealItem(
         name: name,
-        brandOrSpec: _brandCtrl.text.trim().isEmpty ? null : _brandCtrl.text.trim(),
+        brandOrSpec:
+            _brandCtrl.text.trim().isEmpty ? null : _brandCtrl.text.trim(),
         quantity: safeQty,
         unit: unit,
         amount: '${formatQtyNumber(safeQty)}$unit',
@@ -1562,48 +2048,56 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final q = _nameCtrl.text.trim().toLowerCase();
     final calHits = _calibrated
-        .where((c) =>
-            q.isEmpty ||
-            c.name.toLowerCase().contains(q) ||
-            c.brandOrSpec.toLowerCase().contains(q))
+        .where(
+          (c) =>
+              q.isEmpty ||
+              c.name.toLowerCase().contains(q) ||
+              c.brandOrSpec.toLowerCase().contains(q),
+        )
         .take(4)
         .toList(growable: false);
 
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          10,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: kHairline,
-                  borderRadius: BorderRadius.circular(999),
-                ),
-              ),
-            ),
+            _sheetHandle(palette),
             const SizedBox(height: 12),
             Row(
               children: [
-                Text(
-                  widget.title,
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                Expanded(
+                  child: Text(
+                    widget.title,
+                    style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w700,
+                      color: palette.ink,
+                    ),
+                  ),
                 ),
-                const Spacer(),
                 TextButton.icon(
                   onPressed: _pickFromCatalog,
+                  style: TextButton.styleFrom(
+                    foregroundColor: palette.accent,
+                    minimumSize: const Size(64, 44),
+                  ),
                   icon: const Icon(Icons.menu_book_outlined, size: 15),
                   label: const Text('离线食物库', style: TextStyle(fontSize: 12.5)),
                 ),
               ],
             ),
-            if (calHits.isNotEmpty) ...[
+            if (calHits.isNotEmpty)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -1612,9 +2106,14 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                       Padding(
                         padding: const EdgeInsets.only(right: 6, bottom: 8),
                         child: ActionChip(
+                          backgroundColor: palette.amberSoftBg,
+                          side: BorderSide.none,
                           label: Text(
                             '${cal.name}${cal.brandOrSpec.isNotEmpty ? '(${cal.brandOrSpec})' : ''} · ${cal.kcal.round()}',
-                            style: const TextStyle(fontSize: 11.5),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: palette.amberAccent,
+                            ),
                           ),
                           onPressed: () => _applyCalibrated(cal),
                         ),
@@ -1622,34 +2121,20 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   ],
                 ),
               ),
-            ],
             TextField(
               controller: _nameCtrl,
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                isDense: true,
-                labelText: '食物名称',
-                filled: true,
-                fillColor: kSurface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-              ),
+              style: TextStyle(color: palette.ink),
+              decoration: _sheetInputDecoration(palette, labelText: '食物名称'),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: _brandCtrl,
-              decoration: InputDecoration(
-                isDense: true,
+              style: TextStyle(color: palette.ink),
+              decoration: _sheetInputDecoration(
+                palette,
                 labelText: '品牌或规格（可选）',
                 hintText: '如：无糖 250ml',
-                filled: true,
-                fillColor: kSurface,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
               ),
             ),
             const SizedBox(height: 8),
@@ -1658,33 +2143,24 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                 Expanded(
                   child: TextField(
                     controller: _qtyCtrl,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: '数量',
-                      filled: true,
-                      fillColor: kSurface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
+                    keyboardType:
+                        const TextInputType.numberWithOptions(decimal: true),
+                    style: TextStyle(
+                      color: palette.ink,
+                      fontFeatures: kTabularFigures,
                     ),
+                    decoration: _sheetInputDecoration(palette, labelText: '数量'),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextField(
                     controller: _unitCtrl,
-                    decoration: InputDecoration(
-                      isDense: true,
+                    style: TextStyle(color: palette.ink),
+                    decoration: _sheetInputDecoration(
+                      palette,
                       labelText: '单位/份量',
                       hintText: '个 / 片 / ml',
-                      filled: true,
-                      fillColor: kSurface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
                     ),
                   ),
                 ),
@@ -1693,16 +2169,14 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   child: TextField(
                     controller: _kcalCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      isDense: true,
+                    style: TextStyle(
+                      color: palette.ink,
+                      fontFeatures: kTabularFigures,
+                    ),
+                    decoration: _sheetInputDecoration(
+                      palette,
                       labelText: '热量 kcal',
                       hintText: '可留空',
-                      filled: true,
-                      fillColor: kSurface,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide.none,
-                      ),
                     ),
                   ),
                 ),
@@ -1711,20 +2185,23 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
             const SizedBox(height: 8),
             InkWell(
               onTap: () => setState(() => _showNutrition = !_showNutrition),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
+              borderRadius: BorderRadius.circular(8),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 40),
                 child: Row(
                   children: [
                     Text(
-                      _showNutrition ? '收起营养明细（留空表示待补充）' : '展开营养明细（选填，留空不转零）',
-                      style: TextStyle(fontSize: 12.5, color: kSub),
+                      _showNutrition
+                          ? '收起营养明细（留空表示待补充）'
+                          : '展开营养明细（选填，留空不转零）',
+                      style: TextStyle(fontSize: 12.5, color: palette.sub),
                     ),
                     Icon(
                       _showNutrition
                           ? Icons.keyboard_arrow_up_rounded
                           : Icons.keyboard_arrow_down_rounded,
                       size: 16,
-                      color: kMuted,
+                      color: palette.muted,
                     ),
                   ],
                 ),
@@ -1737,17 +2214,16 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   Expanded(
                     child: TextField(
                       controller: _pCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        isDense: true,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      style: TextStyle(
+                        color: palette.ink,
+                        fontFeatures: kTabularFigures,
+                      ),
+                      decoration: _sheetInputDecoration(
+                        palette,
                         labelText: '蛋白 g',
                         hintText: '待补充',
-                        filled: true,
-                        fillColor: kSurface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
                       ),
                     ),
                   ),
@@ -1755,17 +2231,16 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   Expanded(
                     child: TextField(
                       controller: _cCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        isDense: true,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      style: TextStyle(
+                        color: palette.ink,
+                        fontFeatures: kTabularFigures,
+                      ),
+                      decoration: _sheetInputDecoration(
+                        palette,
                         labelText: '碳水 g',
                         hintText: '待补充',
-                        filled: true,
-                        fillColor: kSurface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
                       ),
                     ),
                   ),
@@ -1773,17 +2248,16 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   Expanded(
                     child: TextField(
                       controller: _fCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        isDense: true,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      style: TextStyle(
+                        color: palette.ink,
+                        fontFeatures: kTabularFigures,
+                      ),
+                      decoration: _sheetInputDecoration(
+                        palette,
                         labelText: '脂肪 g',
                         hintText: '待补充',
-                        filled: true,
-                        fillColor: kSurface,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10),
-                          borderSide: BorderSide.none,
-                        ),
                       ),
                     ),
                   ),
@@ -1791,7 +2265,7 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
               ),
             ],
             const SizedBox(height: 8),
-            Text('数据来源', style: TextStyle(fontSize: 12, color: kMuted)),
+            Text('数据来源', style: TextStyle(fontSize: 12, color: palette.muted)),
             const SizedBox(height: 4),
             Wrap(
               spacing: 6,
@@ -1799,7 +2273,20 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
               children: [
                 for (final src in FoodSourceLabels.all)
                   ChoiceChip(
-                    label: Text(src, style: const TextStyle(fontSize: 11.5)),
+                    label: Text(
+                      src,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: _source == src ? palette.accent : palette.sub,
+                      ),
+                    ),
+                    selectedColor: palette.tint,
+                    backgroundColor: palette.fill,
+                    side: BorderSide(
+                      color: _source == src
+                          ? palette.accent.withValues(alpha: 0.45)
+                          : palette.hairline,
+                    ),
                     selected: _source == src,
                     onSelected: (_) => setState(() => _source = src),
                   ),
@@ -1807,7 +2294,10 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
             ),
             if (_error != null) ...[
               const SizedBox(height: 6),
-              Text(_error!, style: TextStyle(fontSize: 12.5, color: kDanger)),
+              Text(
+                _error!,
+                style: TextStyle(fontSize: 12.5, color: palette.danger),
+              ),
             ],
             const SizedBox(height: 12),
             Row(
@@ -1815,6 +2305,14 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => Navigator.pop(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.ink,
+                      side: BorderSide(color: palette.hairline),
+                      minimumSize: const Size(0, 46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
                     child: const Text('取消'),
                   ),
                 ),
@@ -1824,10 +2322,17 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   child: FilledButton(
                     onPressed: _confirm,
                     style: FilledButton.styleFrom(
-                      backgroundColor: kInk,
-                      foregroundColor: kOnInk,
+                      backgroundColor: palette.mainButton,
+                      foregroundColor: palette.onMainButton,
+                      minimumSize: const Size(0, 46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
-                    child: const Text('确认单品'),
+                    child: const Text(
+                      '确认单品',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ],

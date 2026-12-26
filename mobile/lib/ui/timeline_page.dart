@@ -601,6 +601,21 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     );
   }
 
+  Future<void> _duplicateEntryToToday(EntryItem entry) async {
+    if (entry.status != EntryStatuses.confirmed) {
+      widget.onToast('请先确认或整理该记录后再复记');
+      return;
+    }
+    final dup = await widget.db.duplicateEntryToDate(
+      entry.id,
+      targetDate: localTodayIso(),
+    );
+    if (dup != null) {
+      await widget.onRefresh();
+      widget.onToast('已复制「${dup.summary}」到今天');
+    }
+  }
+
   Future<void> _openEntryDetailPage(
     EntryItem entry, {
     bool initialEditing = false,
@@ -614,6 +629,8 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
           fallbackWeightJin: _weightSnapshotForDate(entry.occurredDate).$1,
           onChanged: widget.onRefresh,
           initialEditing: initialEditing,
+          onDuplicateToToday: _duplicateEntryToToday,
+          onDelete: _softDeleteEntry,
         ),
       ),
     );
@@ -1169,16 +1186,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
               context: context,
               entry: list[i],
               onEdit: () => _openEntryDetailPage(list[i], initialEditing: true),
-              onDuplicateToToday: () async {
-                final dup = await widget.db.duplicateEntryToDate(
-                  list[i].id,
-                  targetDate: localTodayIso(),
-                );
-                if (dup != null) {
-                  await widget.onRefresh();
-                  widget.onToast('已复制「${dup.summary}」到今天');
-                }
-              },
+              onDuplicateToToday: () => _duplicateEntryToToday(list[i]),
               onToggleHalve: () async {
                 final updated = await widget.db.toggleHalveMeal(list[i].id);
                 if (updated == null) {

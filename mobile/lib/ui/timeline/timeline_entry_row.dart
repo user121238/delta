@@ -575,14 +575,15 @@ Future<void> showNodeQuickMenu({
                 onEdit();
               },
             ),
-            ListTile(
-              leading: Icon(Icons.copy_outlined, size: 20, color: palette.ink),
-              title: Text('再记一次（复制到今天）', style: TextStyle(fontSize: 15, color: palette.ink)),
-              onTap: () async {
-                Navigator.pop(ctx);
-                await onDuplicateToToday();
-              },
-            ),
+            if (entry.status == EntryStatuses.confirmed)
+              ListTile(
+                leading: Icon(Icons.copy_outlined, size: 20, color: palette.ink),
+                title: Text('再记一次（复制到今天）', style: TextStyle(fontSize: 15, color: palette.ink)),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  await onDuplicateToToday();
+                },
+              ),
             if (entry.kind == EntryKinds.meal)
               ListTile(
                 leading: Icon(Icons.exposure_neg_2_rounded, size: 20, color: palette.ink),
