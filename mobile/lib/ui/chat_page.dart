@@ -12,6 +12,8 @@ import '../services/ai_client.dart';
 import '../services/local_review_service.dart';
 import 'entry_detail_page.dart';
 import 'settings/food_catalog_page.dart';
+import 'widgets/delta_nav_bar.dart';
+import 'widgets/delta_scene_backdrop.dart';
 import 'widgets/local_review_panel.dart';
 import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
@@ -31,6 +33,8 @@ class ChatPage extends StatefulWidget {
   final Set<String> closedDietDays;
   final Set<String> reopenedDietDays;
   final VoiceStyle voiceStyle;
+  final String? todayDateOverride;
+  final VoidCallback? onOpenAppearance;
   final Future<void> Function() onRefresh;
   final void Function(EntryItem entry)? onJumpToEntry;
   final http.Client Function()? httpClientFactory;
@@ -48,6 +52,8 @@ class ChatPage extends StatefulWidget {
     this.closedDietDays = const {},
     this.reopenedDietDays = const {},
     this.voiceStyle = VoiceStyle.buddy,
+    this.todayDateOverride,
+    this.onOpenAppearance,
     required this.onRefresh,
     this.onJumpToEntry,
     this.httpClientFactory,
@@ -71,9 +77,12 @@ class _ChatPageState extends State<ChatPage> {
   String? _progressText;
   String? _error;
 
+  String get _today => widget.todayDateOverride ?? localTodayIso();
+
   @override
   void initState() {
     super.initState();
+    _selectedDay = _today;
     _syncDefaultSelectedDay();
   }
 
@@ -85,6 +94,8 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// Syncs default chat filter day & collapses older days WITHOUT scrolling
+  /// away from the top local review report on first open.
   void _syncDefaultSelectedDay() {
     final days = widget.messages
         .map((m) => m.createdAt.length >= 10 ? m.createdAt.substring(0, 10) : '')
@@ -92,13 +103,11 @@ class _ChatPageState extends State<ChatPage> {
         .toSet()
         .toList();
     if (days.isNotEmpty) {
-      final today = localTodayIso();
-      _selectedDay = days.contains(today) ? today : days.last;
+      _selectedDay = days.contains(_today) ? _today : days.last;
       final last = days.last;
       for (final d in days) {
         if (d != last) _collapsedDays.putIfAbsent(d, () => true);
       }
-      _scrollToBottom();
     }
   }
 
@@ -146,11 +155,13 @@ class _ChatPageState extends State<ChatPage> {
     if (raw == kWeeklyReviewPrompt ||
         (raw.startsWith('请基于我近 7 天') && raw.contains('本周减脂复盘'))) {
       final end = DateTime.tryParse(
-            msg.createdAt.length >= 10 ? msg.createdAt.substring(0, 10) : localTodayIso(),
+            msg.createdAt.length >= 10
+                ? msg.createdAt.substring(0, 10)
+                : _today,
           ) ??
           DateTime.now();
       final start = end.subtract(const Duration(days: 6));
-      return '✨ 生成本周减脂复盘（${start.month}/${start.day}–${end.month}/${end.day}）';
+      return '✨ 生成本周复盘解释（${start.month}/${start.day}–${end.month}/${end.day}）';
     }
     if (raw.startsWith(AiClient.nextMealPromptMarker)) {
       return '✨ 按当前剩余额度推荐下一餐';
@@ -163,14 +174,13 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _triggerNextMealSuggest() async {
     if (_busy) return;
-    final today = localTodayIso();
     final prompt = AiClient.buildNextMealPrompt(
       hour: DateTime.now().hour,
       summary: widget.todaySummary,
       profile: widget.profile ?? const UserProfile(),
-      todayTags: widget.bodyTags[today] ?? const <String>[],
-      todayWeather: widget.dailyWeather[today],
-      solarTermName: getSolarTermForIsoDate(today)?.name,
+      todayTags: widget.bodyTags[_today] ?? const <String>[],
+      todayWeather: widget.dailyWeather[_today],
+      solarTermName: getSolarTermForIsoDate(_today)?.name,
     );
     await _send(overrideText: prompt, overrideImages: const []);
   }
@@ -187,10 +197,9 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _openContextSheet() async {
     final summary = widget.todaySummary;
     final profile = widget.profile;
-    final today = localTodayIso();
-    final todayTags = widget.bodyTags[today] ?? const <String>[];
-    final todayWeather = widget.dailyWeather[today];
-    final todayTerm = getSolarTermForIsoDate(today);
+    final todayTags = widget.bodyTags[_today] ?? const <String>[];
+    final todayWeather = widget.dailyWeather[_today];
+    final todayTerm = getSolarTermForIsoDate(_today);
     final foodCount = await widget.db.countCalibratedFoods();
     final injectedFoodCount = foodCount > 30 ? 30 : foodCount;
     final energy = summary?.resolveEnergy(profile ?? const UserProfile());
@@ -206,89 +215,102 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Row(
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return Container(
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 7,
-                    height: 7,
-                    decoration: BoxDecoration(
-                      color: kEmeraldAccent,
-                      shape: BoxShape.circle,
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: palette.hairline,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: palette.positive,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'AI 参考的数据',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
-                    'AI 参考的数据',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+                    '主动提问时才会附带这些本地数据，且仅发送给你配置的 AI 服务',
+                    style: TextStyle(fontSize: 12, color: palette.muted),
+                  ),
+                  const SizedBox(height: 14),
+                  _ctxInfoRow(palette, '今日能量账本', energyLine),
+                  _ctxInfoRow(
+                    palette,
+                    '动态预算与加成',
+                    profile != null && profile.budgetConfirmed
+                        ? '基础 ${profile.dailyCalorieBudget} kcal · 运动折算 ${(profile.exerciseBonusRatio * 100).round()}%'
+                        : '预算待确认',
+                  ),
+                  _ctxInfoRow(
+                    palette,
+                    '体重与 7 日均线',
+                    summary?.movingAvg7Jin != null
+                        ? '均线 ${formatWeight(summary!.movingAvg7Jin!)}（目标 ${profile != null ? formatWeight(profile.targetWeightJin) : '--'}）'
+                        : '暂无均线数据',
+                  ),
+                  _ctxInfoRow(
+                    palette,
+                    '今日身体状态',
+                    todayTags.isNotEmpty ? todayTags.join('、') : '未打卡',
+                  ),
+                  _ctxInfoRow(
+                    palette,
+                    '今日天气印记',
+                    todayWeather != null ? todayWeather.displayText : '未记录',
+                  ),
+                  if (todayTerm != null)
+                    _ctxInfoRow(palette, '今日节气', todayTerm.name),
+                  _ctxInfoRow(
+                    palette,
+                    '食物校准库',
+                    foodCount > 0 ? '参考 $injectedFoodCount / $foodCount 项' : '未添加',
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
-              Text(
-                '提问时会附上这些今日数据，仅发送给你配置的 AI 服务',
-                style: TextStyle(fontSize: 12, color: kMuted),
-              ),
-              const SizedBox(height: 14),
-              _ctxInfoRow(
-                '今日能量账本',
-                energyLine,
-              ),
-              _ctxInfoRow(
-                '动态预算与加成',
-                profile != null && profile.budgetConfirmed
-                    ? '基础 ${profile.dailyCalorieBudget} kcal · 运动折算 ${(profile.exerciseBonusRatio * 100).round()}%'
-                    : '预算待确认',
-              ),
-              _ctxInfoRow(
-                '体重与 7 日均线',
-                summary?.movingAvg7Jin != null
-                    ? '均线 ${formatWeight(summary!.movingAvg7Jin!)}（目标 ${profile != null ? formatWeight(profile.targetWeightJin) : '--'}）'
-                    : '暂无均线数据',
-              ),
-              _ctxInfoRow(
-                '今日身体状态',
-                todayTags.isNotEmpty ? todayTags.join('、') : '未打卡',
-              ),
-              _ctxInfoRow(
-                '今日天气印记',
-                todayWeather != null ? todayWeather.displayText : '未记录',
-              ),
-              if (todayTerm != null)
-                _ctxInfoRow('今日节气', todayTerm.name),
-              _ctxInfoRow(
-                '食物校准库',
-                foodCount > 0 ? '参考 $injectedFoodCount / $foodCount 项' : '未添加',
-              ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _ctxInfoRow(String label, String value) {
+  Widget _ctxInfoRow(DeltaPalette palette, String label, String value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -296,7 +318,7 @@ class _ChatPageState extends State<ChatPage> {
         children: [
           SizedBox(
             width: 104,
-            child: Text(label, style: TextStyle(fontSize: 13, color: kMuted)),
+            child: Text(label, style: TextStyle(fontSize: 13, color: palette.muted)),
           ),
           Expanded(
             child: Text(
@@ -304,7 +326,7 @@ class _ChatPageState extends State<ChatPage> {
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: kInk,
+                color: palette.ink,
                 fontFeatures: kTabularFigures,
               ),
             ),
@@ -347,7 +369,7 @@ class _ChatPageState extends State<ChatPage> {
     });
 
     try {
-      final today = localTodayIso();
+      final today = _today;
       final history = await widget.db.getMessages(limit: 12);
       final snapshot = await widget.db.buildDynamicContextSnapshot(
         today,
@@ -476,18 +498,35 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _confirmClearChat() async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清空 AI 对话历史？', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-        content: Text('清空后不会删除时间线已记录的卡片。', style: TextStyle(fontSize: 13, color: kSub)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: kDanger),
-            child: const Text('清空'),
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return AlertDialog(
+          backgroundColor: palette.card,
+          title: Text(
+            '清空对话历史？',
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: palette.ink,
+            ),
           ),
-        ],
-      ),
+          content: Text(
+            '清空后不会删除时间线已记录的卡片。',
+            style: TextStyle(fontSize: 13, color: palette.sub),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('取消', style: TextStyle(color: palette.sub)),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(backgroundColor: palette.danger),
+              child: const Text('清空'),
+            ),
+          ],
+        );
+      },
     );
     if (ok == true) {
       await widget.db.clearMessages();
@@ -499,64 +538,83 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _openDateFilterSheet(Set<String> activeDates, int dayCount) async {
     await showModalBottomSheet<void>(
       context: context,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: kHairline,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text('筛选 AI 复盘对话日期',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kInk)),
-              const SizedBox(height: 12),
-              DateFilterBar(
-                selectedDate: _selectedDay,
-                onSelectDate: (d) {
-                  setState(() {
-                    _selectedDay = d;
-                    if (d != 'all') _collapsedDays[d] = false;
-                  });
-                  Navigator.pop(ctx);
-                },
-                activeDates: activeDates,
-                allLabel: '全部 ($dayCount天)',
-              ),
-              if (widget.messages.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Divider(height: 1, color: kHairline),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton.icon(
-                    onPressed: () {
-                      Navigator.pop(ctx);
-                      _confirmClearChat();
-                    },
-                    style: TextButton.styleFrom(foregroundColor: kDanger),
-                    icon: const Icon(Icons.delete_sweep_outlined, size: 17),
-                    label: const Text('清空全部对话记录', style: TextStyle(fontSize: 12.5)),
-                  ),
-                ),
-              ],
-            ],
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return Container(
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
           ),
-        ),
-      ),
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: palette.hairline,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    '筛选复盘对话日期',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: palette.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DateFilterBar(
+                    selectedDate: _selectedDay,
+                    onSelectDate: (d) {
+                      setState(() {
+                        _selectedDay = d;
+                        if (d != 'all') _collapsedDays[d] = false;
+                      });
+                      Navigator.pop(ctx);
+                    },
+                    activeDates: activeDates,
+                    allLabel: '全部 ($dayCount天)',
+                  ),
+                  if (widget.messages.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Divider(height: 1, color: palette.hairline),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _confirmClearChat();
+                        },
+                        style: TextButton.styleFrom(
+                          foregroundColor: palette.danger,
+                          minimumSize: const Size(44, 44),
+                        ),
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 17),
+                        label: const Text(
+                          '清空全部对话记录',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -567,377 +625,664 @@ class _ChatPageState extends State<ChatPage> {
     return '${dt.month}月${dt.day}日';
   }
 
+  Widget _buildSceneBanner(DeltaPalette palette) {
+    final isChestnut = palette.style == DeltaThemeStyle.chestnut;
+    final tokens = DeltaSceneTokens.of(palette);
+    final scrimColors = palette.isDark
+        ? (isChestnut
+            ? [const Color(0x9E2E2433), const Color(0x332E2433)]
+            : [const Color(0x9E0E1A38), const Color(0x330E1A38)])
+        : (isChestnut
+            ? [const Color(0xC2FFF3D1), const Color(0x28FFF3D1)]
+            : [const Color(0xD8F1F9FF), const Color(0x36F1F9FF)]);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      height: 108,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(palette.cardRadius),
+        boxShadow: palette.cardShadow,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DeltaSceneBackdrop(
+            style: palette.style,
+            isDark: palette.isDark,
+            compact: true,
+            banner: true,
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                stops: const [0.0, 0.72],
+                colors: scrimColors,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FractionallySizedBox(
+                widthFactor: isChestnut ? 0.62 : 0.72,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isChestnut ? '先看数字，再聊感受' : '本地统计优先',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                        color: tokens.heroInk,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '没记下来的日子，不替你下结论',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: tokens.heroSub,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
+    final mq = MediaQuery.of(context);
+    final textScale = mq.textScaler.scale(1.0);
+    final keyboardOpen = mq.viewInsets.bottom > 40;
+
     final dayGroups = <String, List<ChatMessageItem>>{};
     for (final m in widget.messages) {
-      final day = m.createdAt.length >= 10 ? m.createdAt.substring(0, 10) : localTodayIso();
+      final day = m.createdAt.length >= 10 ? m.createdAt.substring(0, 10) : _today;
       dayGroups.putIfAbsent(day, () => []).add(m);
     }
     final activeDates = dayGroups.keys.toSet();
     final visibleDays = dayGroups.entries
         .where((e) => _selectedDay == 'all' || _selectedDay == e.key)
         .toList();
-    final latestDay = dayGroups.isNotEmpty ? dayGroups.keys.last : localTodayIso();
+    final latestDay = dayGroups.isNotEmpty ? dayGroups.keys.last : _today;
     final maText = widget.todaySummary?.movingAvg7Jin != null
-        ? ' / 7日均线 ${formatWeight(widget.todaySummary!.movingAvg7Jin!, space: false)}'
+        ? ' · 均线 ${formatWeight(widget.todaySummary!.movingAvg7Jin!, space: false)}'
         : '';
 
-    return Column(
-      children: [
-        Container(
-          color: kCanvas,
-          padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
-          child: Row(
+    final headerTitle =
+        palette.style == DeltaThemeStyle.chestnut ? '复盘 · 小栗' : '复盘';
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= kDeltaWideBreakpoint;
+        final horizontalPad = isWide ? 24.0 : 16.0;
+        // Scaffold consumes viewInsets.bottom before laying out its body, so
+        // detect cramped keyboard height using actual LayoutBuilder constraints.
+        final compactKeyboard = constraints.maxHeight < 380;
+        final showBanner = !keyboardOpen &&
+            !compactKeyboard &&
+            constraints.maxHeight >= 560 &&
+            textScale < 1.35;
+
+        Widget centered(Widget child) => isWide
+            ? Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 780),
+                  child: child,
+                ),
+              )
+            : child;
+
+        return ColoredBox(
+          color: palette.canvas,
+          child: Column(
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'AI 复盘顾问',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                        color: kInk,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    InkWell(
-                      onTap: _openContextSheet,
-                      borderRadius: BorderRadius.circular(6),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 1),
-                        child: Row(
+              // Clean dual-theme header (tightens vertically during compact keyboard typing)
+              Container(
+                color: palette.canvas,
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad + 4,
+                  compactKeyboard ? 4 : 10,
+                  horizontalPad,
+                  compactKeyboard ? 4 : 10,
+                ),
+                child: centered(
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: compactKeyboard ? 4 : 6,
+                    children: [
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: isWide
+                              ? 420
+                              : (constraints.maxWidth - 36).clamp(160, 420),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(
-                                color: kEmeraldAccent,
-                                shape: BoxShape.circle,
+                            Text(
+                              headerTitle,
+                              style: TextStyle(
+                                fontSize: compactKeyboard ? 19 : (isWide ? 26 : 24),
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.4,
+                                color: palette.ink,
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                '已同步今日数据$maText',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 12, color: kMuted),
+                            if (!compactKeyboard)
+                              InkWell(
+                                onTap: _openContextSheet,
+                                borderRadius: BorderRadius.circular(10),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 44,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: 1.0,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 2,
+                                        vertical: 4,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 6,
+                                            height: 6,
+                                            decoration: BoxDecoration(
+                                              color: palette.positive,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Flexible(
+                                            child: Text(
+                                              '已同步本地数据$maText',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: palette.sub,
+                                              ),
+                                            ),
+                                          ),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 14,
+                                            color: palette.muted,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(Icons.chevron_right_rounded, size: 13, color: kMuted),
                           ],
                         ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          InkWell(
+                            onTap: _busy ? null : _triggerWeeklyReview,
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.card,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: palette.hairline),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.auto_awesome_outlined,
+                                    size: 15,
+                                    color: palette.accent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '周复盘',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.ink,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () =>
+                                _openDateFilterSheet(activeDates, dayGroups.length),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Container(
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.card,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: palette.hairline),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    _datePillText(),
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: palette.sub,
+                                      fontFeatures: kTabularFigures,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: palette.muted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (widget.onOpenAppearance != null) ...[
+                            const SizedBox(width: 6),
+                            IconButton(
+                              onPressed: widget.onOpenAppearance,
+                              tooltip: '外观与主题',
+                              constraints: const BoxConstraints(
+                                minWidth: 44,
+                                minHeight: 44,
+                              ),
+                              style: IconButton.styleFrom(
+                                backgroundColor: palette.card,
+                                side: BorderSide(color: palette.hairline),
+                                shape: const CircleBorder(),
+                              ),
+                              icon: Icon(
+                                Icons.palette_outlined,
+                                size: 19,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              Expanded(
+                child: ListView(
+                  controller: _scrollCtrl,
+                  padding: EdgeInsets.fromLTRB(
+                    horizontalPad,
+                    4,
+                    horizontalPad,
+                    16,
+                  ),
+                  children: [
+                    centered(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (showBanner) _buildSceneBanner(palette),
+                          LocalReviewPanel(
+                            db: widget.db,
+                            media: widget.media,
+                            entries: widget.entries,
+                            messages: widget.messages,
+                            profile:
+                                widget.profile ?? const UserProfile.unconfigured(),
+                            bodyTags: widget.bodyTags,
+                            dailyWeather: widget.dailyWeather,
+                            closedDietDays: widget.closedDietDays,
+                            reopenedDietDays: widget.reopenedDietDays,
+                            voiceStyle: widget.voiceStyle,
+                            todayDateOverride: widget.todayDateOverride,
+                            openWeeklyExplainSignal: _openWeeklyExplainSignal,
+                            onRefresh: widget.onRefresh,
+                            onJumpToEntry: widget.onJumpToEntry,
+                            httpClientFactory: widget.httpClientFactory,
+                          ),
+                          if (widget.messages.isEmpty)
+                            _buildStarterPrompts(palette),
+                          if (visibleDays.isEmpty && widget.messages.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 32),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    '${_datePillText()} 暂无对话记录',
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      color: palette.sub,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  OutlinedButton(
+                                    onPressed: () =>
+                                        setState(() => _selectedDay = 'all'),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(44, 44),
+                                      foregroundColor: palette.ink,
+                                      side: BorderSide(color: palette.hairline),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      '查看全部历史对话',
+                                      style: TextStyle(fontSize: 12.5),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          for (final entry in visibleDays) ...[
+                            _buildCenteredDayPill(
+                              palette,
+                              entry.key,
+                              entry.value,
+                              latestDay,
+                            ),
+                            if (!(_selectedDay == 'all' &&
+                                (_collapsedDays[entry.key] ?? false) &&
+                                entry.key != latestDay))
+                              for (final msg in entry.value)
+                                _buildMessageBubble(palette, msg),
+                          ],
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: _busy ? null : _triggerWeeklyReview,
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: kSurface,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: kHairline),
-                  ),
-                  child: Row(
+
+              // Bottom chat composer dock
+              Container(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  8,
+                  horizontalPad,
+                  10,
+                ),
+                decoration: BoxDecoration(
+                  color: palette.canvas,
+                  border: Border(top: BorderSide(color: palette.hairline)),
+                ),
+                child: centered(
+                  Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.auto_awesome_outlined, size: 13, color: kInk),
-                      SizedBox(width: 4),
-                      Text(
-                        '周复盘',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: kInk,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              InkWell(
-                onTap: () => _openDateFilterSheet(activeDates, dayGroups.length),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: kSurface,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _datePillText(),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: kSub,
-                          fontFeatures: kTabularFigures,
-                        ),
-                      ),
-                      const SizedBox(width: 3),
-                      Icon(Icons.keyboard_arrow_down_rounded, size: 14, color: kMuted),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Divider(height: 1, color: kHairline),
-
-        Expanded(
-          child: Container(
-            color: kCanvas,
-            child: ListView(
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
-              children: [
-                LocalReviewPanel(
-                  db: widget.db,
-                  media: widget.media,
-                  entries: widget.entries,
-                  messages: widget.messages,
-                  profile: widget.profile ?? const UserProfile.unconfigured(),
-                  bodyTags: widget.bodyTags,
-                  dailyWeather: widget.dailyWeather,
-                  closedDietDays: widget.closedDietDays,
-                  reopenedDietDays: widget.reopenedDietDays,
-                  voiceStyle: widget.voiceStyle,
-                  openWeeklyExplainSignal: _openWeeklyExplainSignal,
-                  onRefresh: widget.onRefresh,
-                  onJumpToEntry: widget.onJumpToEntry,
-                  httpClientFactory: widget.httpClientFactory,
-                ),
-                if (widget.messages.isEmpty) _buildStarterPrompts(),
-                if (visibleDays.isEmpty && widget.messages.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 40),
-                    child: Column(
-                      children: [
-                        Text(
-                          '${_datePillText()} 暂无对话记录',
-                          style: TextStyle(fontSize: 13, color: kSub),
-                        ),
-                        const SizedBox(height: 10),
-                        OutlinedButton(
-                          onPressed: () => setState(() => _selectedDay = 'all'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: kInk,
-                            side: BorderSide(color: kHairline),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                          child: const Text('查看全部历史对话', style: TextStyle(fontSize: 12)),
-                        ),
-                      ],
-                    ),
-                  ),
-                for (final entry in visibleDays) ...[
-                  _buildCenteredDayPill(entry.key, entry.value, latestDay),
-                  if (!(_selectedDay == 'all' &&
-                      (_collapsedDays[entry.key] ?? false) &&
-                      entry.key != latestDay))
-                    for (final msg in entry.value) _buildMessageBubble(msg),
-                ],
-              ],
-            ),
-          ),
-        ),
-
-        Container(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-          decoration: BoxDecoration(
-            color: kCanvas,
-            border: Border(top: BorderSide(color: kHairline)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (_images.isNotEmpty)
-                Container(
-                  height: 54,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _images.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, idx) => Stack(
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.file(
-                            _images[idx],
-                            width: 52,
-                            height: 52,
-                            fit: BoxFit.cover,
-                            cacheWidth: 140,
-                            cacheHeight: 140,
-                          ),
-                        ),
-                        Positioned(
-                          right: 2,
-                          top: 2,
-                          child: InkWell(
-                            onTap: () => setState(() => _images.removeAt(idx)),
-                            child: Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                color: kInk,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(Icons.close, size: 11, color: kOnInk),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              if (_progressText != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 1.8, color: kInk),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          _progressText!,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: kMuted),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(_error!, style: TextStyle(fontSize: 11.5, color: kDanger)),
-                ),
-              ValueListenableBuilder<TextEditingValue>(
-                valueListenable: _inputCtrl,
-                builder: (_, value, _) {
-                  final showQuickPills =
-                      !_busy && _images.isEmpty && value.text.trim().isEmpty;
-                  if (!showQuickPills) return const SizedBox.shrink();
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            _quickActionPill(
-                              icon: Icons.restaurant_outlined,
-                              label: '下一餐吃什么',
-                              onTap: _triggerNextMealSuggest,
-                            ),
-                            const SizedBox(width: 8),
-                            _quickActionPill(
-                              icon: Icons.donut_large_outlined,
-                              label: '今日营养缺口',
-                              onTap: _triggerNutritionGapCheck,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-              Row(
-                children: [
-                  InkWell(
-                    onTap: _busy ? null : _pickImages,
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: kHairline),
-                        color: kCanvas,
-                      ),
-                      child: Icon(Icons.photo_library_outlined, size: 18, color: kSub),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _inputCtrl,
-                      minLines: 1,
-                      maxLines: 4,
-                      style: TextStyle(fontSize: 16, color: kInk),
-                      decoration: InputDecoration(
-                        hintText: '问 AI 复盘、饮食建议或调整记录…',
-                        hintStyle: TextStyle(fontSize: 14.5, color: kMuted),
-                        filled: true,
-                        fillColor: kSurface,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(999),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: _busy ? null : _send,
-                    borderRadius: BorderRadius.circular(999),
-                    child: Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: kInk,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Center(
-                        child: _busy
-                            ? SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: kOnInk,
+                      if (_images.isNotEmpty)
+                        Container(
+                          height: 54,
+                          margin: const EdgeInsets.only(bottom: 8),
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: _images.length,
+                            separatorBuilder: (_, _) => const SizedBox(width: 8),
+                            itemBuilder: (_, idx) => Stack(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.file(
+                                    _images[idx],
+                                    width: 52,
+                                    height: 52,
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 140,
+                                    cacheHeight: 140,
+                                  ),
                                 ),
-                              )
-                            : Icon(Icons.send_rounded, size: 17, color: kOnInk),
+                                Positioned(
+                                  right: 2,
+                                  top: 2,
+                                  child: InkWell(
+                                    onTap: () =>
+                                        setState(() => _images.removeAt(idx)),
+                                    child: Container(
+                                      padding: const EdgeInsets.all(2),
+                                      decoration: BoxDecoration(
+                                        color: palette.ink,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: Icon(
+                                        Icons.close,
+                                        size: 11,
+                                        color: palette.onInk,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      if (_progressText != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                height: 12,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.8,
+                                  color: palette.accent,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _progressText!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: palette.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_error != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: palette.danger,
+                            ),
+                          ),
+                        ),
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _inputCtrl,
+                        builder: (_, value, _) {
+                          final showQuickPills = !_busy &&
+                              !keyboardOpen &&
+                              !compactKeyboard &&
+                              _images.isEmpty &&
+                              value.text.trim().isEmpty;
+                          if (!showQuickPills) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    _quickActionPill(
+                                      palette,
+                                      icon: Icons.restaurant_outlined,
+                                      label: '下一餐吃什么',
+                                      onTap: _triggerNextMealSuggest,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _quickActionPill(
+                                      palette,
+                                      icon: Icons.donut_large_outlined,
+                                      label: '今日营养缺口',
+                                      onTap: _triggerNutritionGapCheck,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    ),
+                      Row(
+                        children: [
+                          InkWell(
+                            onTap: _busy ? null : _pickImages,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: palette.hairline),
+                                color: palette.card,
+                              ),
+                              child: Icon(
+                                Icons.photo_library_outlined,
+                                size: 19,
+                                color: palette.sub,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _inputCtrl,
+                              minLines: 1,
+                              maxLines: 4,
+                              style: TextStyle(fontSize: 15.5, color: palette.ink),
+                              decoration: InputDecoration(
+                                hintText: '问复盘、饮食建议或调整记录…',
+                                hintStyle: TextStyle(
+                                  fontSize: 14,
+                                  color: palette.muted,
+                                ),
+                                filled: true,
+                                fillColor: palette.card,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 11,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: BorderSide(color: palette.hairline),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(999),
+                                  borderSide: BorderSide(
+                                    color: palette.accent,
+                                    width: 1.4,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          InkWell(
+                            onTap: _busy ? null : _send,
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: palette.mainButton,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: palette.mainButtonShadow
+                                        .withValues(alpha: 0.45),
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: _busy
+                                    ? SizedBox(
+                                        width: 17,
+                                        height: 17,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: palette.onMainButton,
+                                        ),
+                                      )
+                                    : Icon(
+                                        Icons.send_rounded,
+                                        size: 18,
+                                        color: palette.onMainButton,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
-  Widget _quickActionPill({
+  Widget _quickActionPill(
+    DeltaPalette palette, {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
@@ -946,23 +1291,23 @@ class _ChatPageState extends State<ChatPage> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        constraints: const BoxConstraints(minHeight: 44),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: kSurface,
+          color: palette.tint,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: kHairline),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 13.5, color: kSub),
-            const SizedBox(width: 5),
+            Icon(icon, size: 15, color: palette.accent),
+            const SizedBox(width: 6),
             Text(
               label,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: kInk,
+                color: palette.accent,
               ),
             ),
           ],
@@ -971,20 +1316,26 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _buildStarterPrompts() {
+  Widget _buildStarterPrompts(DeltaPalette palette) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: kSurface,
-        borderRadius: BorderRadius.circular(16),
+        color: palette.card,
+        borderRadius: BorderRadius.circular(palette.cardRadius),
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '你可以随时这样问：',
-            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: kInk),
+            '想进一步了解时，可以问：',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: palette.ink,
+            ),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -992,21 +1343,31 @@ class _ChatPageState extends State<ChatPage> {
             runSpacing: 8,
             children: [
               for (final prompt in const [
-                '帮我做一下这周热量缺口和掉秤复盘',
-                '今晚食堂吃什么能把蛋白质补够又不超标？',
-                '昨晚练腿今天有点酸，晚上怎么安排？',
+                '帮我解释一下这周热量缺口和晨重变化',
+                '今晚吃什么能把蛋白质补够又不超预算？',
+                '昨晚练腿有点酸，今天怎么安排？',
               ])
                 InkWell(
                   onTap: () => _inputCtrl.text = prompt,
-                  borderRadius: BorderRadius.circular(999),
+                  borderRadius: BorderRadius.circular(20),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: kCanvas,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: kHairline),
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
                     ),
-                    child: Text(prompt, style: TextStyle(fontSize: 12, color: kInk)),
+                    decoration: BoxDecoration(
+                      color: palette.tint,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      prompt,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: palette.accent,
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -1016,7 +1377,12 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _buildCenteredDayPill(String day, List<ChatMessageItem> msgs, String latestDay) {
+  Widget _buildCenteredDayPill(
+    DeltaPalette palette,
+    String day,
+    List<ChatMessageItem> msgs,
+    String latestDay,
+  ) {
     final isCollapsed =
         _selectedDay == 'all' && (_collapsedDays[day] ?? false) && day != latestDay;
     final turns = msgs.where((m) => m.role == 'user').length;
@@ -1026,24 +1392,27 @@ class _ChatPageState extends State<ChatPage> {
 
     return Center(
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 16, top: 4),
+        padding: const EdgeInsets.only(bottom: 14, top: 4),
         child: InkWell(
           onTap: _selectedDay == 'all' && day != latestDay
-              ? () => setState(() => _collapsedDays[day] = !(_collapsedDays[day] ?? false))
+              ? () => setState(
+                    () => _collapsedDays[day] = !(_collapsedDays[day] ?? false),
+                  )
               : null,
           borderRadius: BorderRadius.circular(999),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             decoration: BoxDecoration(
-              color: kSurface,
+              color: palette.surface,
               borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: palette.hairline),
             ),
             child: Text(
               '${formatDayHeading(day)}$suffix',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w500,
-                color: kMuted,
+                color: palette.muted,
                 fontFeatures: kTabularFigures,
               ),
             ),
@@ -1066,9 +1435,10 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _buildMessageBubble(ChatMessageItem msg) {
+  Widget _buildMessageBubble(DeltaPalette palette, ChatMessageItem msg) {
     final isUser = msg.role == 'user';
-    final timeStr = msg.createdAt.length >= 16 ? msg.createdAt.substring(11, 16) : '';
+    final timeStr =
+        msg.createdAt.length >= 16 ? msg.createdAt.substring(11, 16) : '';
     final visibleLinkedEntries = <EntryItem>[];
     for (final eid in msg.linkedEntryIds) {
       for (final e in widget.entries) {
@@ -1084,21 +1454,24 @@ class _ChatPageState extends State<ChatPage> {
         .toList();
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(
-        crossAxisAlignment: isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment:
+            isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         children: [
           if (isUser)
             Container(
-              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.80),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.80,
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: kInk,
-                borderRadius: BorderRadius.only(
-                  topLeft: Radius.circular(18),
-                  topRight: Radius.circular(4),
-                  bottomLeft: Radius.circular(18),
-                  bottomRight: Radius.circular(18),
+                color: palette.mainButton,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(20),
+                  topRight: Radius.circular(6),
+                  bottomLeft: Radius.circular(20),
+                  bottomRight: Radius.circular(20),
                 ),
               ),
               child: Column(
@@ -1127,7 +1500,7 @@ class _ChatPageState extends State<ChatPage> {
                       fontFamilyFallback: kProseFontFallback,
                       fontSize: 15,
                       height: 1.55,
-                      color: kOnInk,
+                      color: palette.onMainButton,
                     ),
                   ),
                 ],
@@ -1135,20 +1508,27 @@ class _ChatPageState extends State<ChatPage> {
             )
           else
             Container(
-              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * 0.90),
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.90,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
-                      color: kSurface,
+                      color: palette.card,
                       borderRadius: BorderRadius.only(
-                        topLeft: Radius.circular(4),
-                        topRight: Radius.circular(18),
-                        bottomLeft: Radius.circular(18),
-                        bottomRight: Radius.circular(18),
+                        topLeft: const Radius.circular(6),
+                        topRight: Radius.circular(palette.cardRadius),
+                        bottomLeft: Radius.circular(palette.cardRadius),
+                        bottomRight: Radius.circular(palette.cardRadius),
                       ),
+                      border: palette.cardBorder,
+                      boxShadow: palette.cardShadow,
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1184,26 +1564,31 @@ class _ChatPageState extends State<ChatPage> {
                               await widget.db.confirmDrafts(ids: linkedDraftIds);
                               await widget.onRefresh();
                             },
-                            borderRadius: BorderRadius.circular(8),
+                            borderRadius: BorderRadius.circular(10),
                             child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                              constraints: const BoxConstraints(minHeight: 40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
                               decoration: BoxDecoration(
-                                color: kInk,
-                                borderRadius: BorderRadius.circular(8),
+                                color: palette.mainButton,
+                                borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
                                 '一键确认本轮草稿 (${linkedDraftIds.length})',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: kOnInk,
+                                  color: palette.onMainButton,
                                 ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    for (final item in visibleLinkedEntries) _buildReceiptCard(item),
+                    for (final item in visibleLinkedEntries)
+                      _buildReceiptCard(palette, item),
                   ],
                 ],
               ),
@@ -1214,8 +1599,8 @@ class _ChatPageState extends State<ChatPage> {
               child: Text(
                 timeStr,
                 style: TextStyle(
-                  fontSize: 10,
-                  color: kMuted,
+                  fontSize: 10.5,
+                  color: palette.muted,
                   fontFeatures: kTabularFigures,
                 ),
               ),
@@ -1225,15 +1610,17 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  Widget _buildReceiptCard(EntryItem item) {
+  Widget _buildReceiptCard(DeltaPalette palette, EntryItem item) {
     final dotColor = switch (item.kind) {
-      EntryKinds.meal => kAmberAccent,
-      EntryKinds.workout => kCobaltAccent,
-      EntryKinds.weight => kIndigoAccent,
-      _ => kInk,
+      EntryKinds.meal => palette.amberAccent,
+      EntryKinds.workout => palette.cobaltAccent,
+      EntryKinds.weight => palette.indigoAccent,
+      _ => palette.ink,
     };
-    final dateShort = item.occurredDate.length >= 10 ? item.occurredDate.substring(5) : item.occurredDate;
-    final timeShort = item.occurredAt.length >= 16 ? item.occurredAt.substring(11, 16) : '';
+    final dateShort =
+        item.occurredDate.length >= 10 ? item.occurredDate.substring(5) : item.occurredDate;
+    final timeShort =
+        item.occurredAt.length >= 16 ? item.occurredAt.substring(11, 16) : '';
     final isDraft = item.status == EntryStatuses.draft;
 
     final metricNumber = item.kind == EntryKinds.meal
@@ -1247,38 +1634,43 @@ class _ChatPageState extends State<ChatPage> {
 
     final detailText = item.kind == EntryKinds.meal && item.mealItems.isNotEmpty
         ? item.mealItems.map((m) => m.name).join('、')
-        : (item.rawText.trim().isNotEmpty && item.rawText.trim() != item.summary.trim()
+        : (item.rawText.trim().isNotEmpty &&
+                item.rawText.trim() != item.summary.trim()
             ? item.rawText.trim()
             : '');
 
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Container(
           decoration: BoxDecoration(
-            color: kCanvas,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: kHairline),
+            color: palette.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: palette.hairline),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               InkWell(
                 onTap: () => _openEntryDetail(item),
-                onLongPress: widget.onJumpToEntry != null ? () => widget.onJumpToEntry!(item) : null,
+                onLongPress: widget.onJumpToEntry != null
+                    ? () => widget.onJumpToEntry!(item)
+                    : null,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: kSurface.withValues(alpha: 0.75),
-                    border: Border(bottom: BorderSide(color: kHairline)),
+                    color: palette.surface,
+                    border: Border(bottom: BorderSide(color: palette.hairline)),
                   ),
                   child: Row(
                     children: [
                       Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                        width: 7,
+                        height: 7,
+                        decoration:
+                            BoxDecoration(color: dotColor, shape: BoxShape.circle),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
@@ -1289,7 +1681,7 @@ class _ChatPageState extends State<ChatPage> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: kInk,
+                            color: palette.ink,
                           ),
                         ),
                       ),
@@ -1298,12 +1690,16 @@ class _ChatPageState extends State<ChatPage> {
                         '$dateShort $timeShort',
                         style: TextStyle(
                           fontSize: 12,
-                          color: kMuted,
+                          color: palette.muted,
                           fontFeatures: kTabularFigures,
                         ),
                       ),
                       const SizedBox(width: 2),
-                      Icon(Icons.chevron_right_rounded, size: 15, color: kMuted),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 15,
+                        color: palette.muted,
+                      ),
                     ],
                   ),
                 ),
@@ -1320,15 +1716,23 @@ class _ChatPageState extends State<ChatPage> {
                           detailText,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13, height: 1.45, color: kSub),
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.45,
+                            color: palette.sub,
+                          ),
                         ),
                         const SizedBox(height: 8),
                       ],
                       Container(
-                        padding: detailText.isNotEmpty ? const EdgeInsets.only(top: 8) : EdgeInsets.zero,
+                        padding: detailText.isNotEmpty
+                            ? const EdgeInsets.only(top: 8)
+                            : EdgeInsets.zero,
                         decoration: detailText.isNotEmpty
                             ? BoxDecoration(
-                                border: Border(top: BorderSide(color: kHairline)),
+                                border: Border(
+                                  top: BorderSide(color: palette.hairline),
+                                ),
                               )
                             : null,
                         child: Row(
@@ -1342,24 +1746,26 @@ class _ChatPageState extends State<ChatPage> {
                                       TextSpan(
                                         style: TextStyle(
                                           fontSize: 13,
-                                          color: kSub,
+                                          color: palette.sub,
                                           fontFeatures: kTabularFigures,
                                         ),
                                         children: [
                                           const TextSpan(text: '蛋白质 '),
                                           TextSpan(
-                                            text: '${item.proteinG.toStringAsFixed(1)}g',
+                                            text:
+                                                '${item.proteinG.toStringAsFixed(1)}g',
                                             style: TextStyle(
                                               fontWeight: FontWeight.w600,
-                                              color: kInk,
+                                              color: palette.ink,
                                             ),
                                           ),
                                           const TextSpan(text: ' · 碳水 '),
                                           TextSpan(
-                                            text: '${item.carbsG.toStringAsFixed(1)}g',
+                                            text:
+                                                '${item.carbsG.toStringAsFixed(1)}g',
                                             style: TextStyle(
                                               fontWeight: FontWeight.w600,
-                                              color: kInk,
+                                              color: palette.ink,
                                             ),
                                           ),
                                         ],
@@ -1371,11 +1777,17 @@ class _ChatPageState extends State<ChatPage> {
                                               ? '${item.distanceKm} km 运动消耗'
                                               : '活动消耗')
                                           : '已同步至个人档案',
-                                      style: TextStyle(fontSize: 13, color: kSub),
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        color: palette.sub,
+                                      ),
                                     ),
                             ),
                             if (metricNumber == null)
-                              Text('待补充', style: TextStyle(color: kMuted))
+                              Text(
+                                '待补充',
+                                style: TextStyle(color: palette.muted),
+                              )
                             else if (metricNumber.isNotEmpty)
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -1386,14 +1798,17 @@ class _ChatPageState extends State<ChatPage> {
                                     style: TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.w700,
-                                      color: kInk,
+                                      color: palette.ink,
                                       fontFeatures: kTabularFigures,
                                     ),
                                   ),
                                   const SizedBox(width: 3),
                                   Text(
                                     metricUnit,
-                                    style: TextStyle(fontSize: 12, color: kMuted),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: palette.muted,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1407,10 +1822,11 @@ class _ChatPageState extends State<ChatPage> {
               if (isDraft)
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
-                    color: kSurface.withValues(alpha: 0.45),
-                    border: Border(top: BorderSide(color: kHairline)),
+                    color: palette.surface,
+                    border: Border(top: BorderSide(color: palette.hairline)),
                   ),
                   child: Wrap(
                     alignment: WrapAlignment.spaceBetween,
@@ -1433,23 +1849,39 @@ class _ChatPageState extends State<ChatPage> {
                                         await widget.db.toggleHalveMeal(item.id);
                                         await widget.onRefresh();
                                       } finally {
-                                        if (mounted) setState(() => _busyDraftIds.remove(item.id));
+                                        if (mounted) {
+                                          setState(
+                                            () => _busyDraftIds.remove(item.id),
+                                          );
+                                        }
                                       }
                                     },
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(10),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                constraints: const BoxConstraints(minHeight: 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: item.isHalved ? kInk : kCanvas,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: item.isHalved ? kInk : kHairline),
+                                  color: item.isHalved
+                                      ? palette.mainButton
+                                      : palette.card,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: item.isHalved
+                                        ? palette.mainButton
+                                        : palette.hairline,
+                                  ),
                                 ),
                                 child: Text(
                                   item.isHalved ? '÷2 已折算' : '÷2 折半',
                                   style: TextStyle(
                                     fontSize: 12,
                                     fontWeight: FontWeight.w500,
-                                    color: item.isHalved ? kOnInk : kInk,
+                                    color: item.isHalved
+                                        ? palette.onMainButton
+                                        : palette.ink,
                                     fontFeatures: kTabularFigures,
                                   ),
                                 ),
@@ -1464,25 +1896,33 @@ class _ChatPageState extends State<ChatPage> {
                                   ),
                                 ),
                               ),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: BorderRadius.circular(10),
                               child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                constraints: const BoxConstraints(minHeight: 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
                                 decoration: BoxDecoration(
-                                  color: kCanvas,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: kHairline),
+                                  color: palette.card,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: palette.hairline),
                                 ),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    Icon(Icons.menu_book_outlined, size: 13, color: kCobaltAccent),
+                                    Icon(
+                                      Icons.menu_book_outlined,
+                                      size: 13,
+                                      color: palette.accent,
+                                    ),
                                     const SizedBox(width: 4),
                                     Text(
                                       '查热量表',
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w500,
-                                        color: kCobaltAccent,
+                                        color: palette.accent,
                                       ),
                                     ),
                                   ],
@@ -1498,25 +1938,38 @@ class _ChatPageState extends State<ChatPage> {
                             : () async {
                                 setState(() => _busyDraftIds.add(item.id));
                                 try {
-                                  await widget.db.updateEntry(item.id, status: EntryStatuses.confirmed);
+                                  await widget.db.updateEntry(
+                                    item.id,
+                                    status: EntryStatuses.confirmed,
+                                  );
                                   await widget.onRefresh();
                                 } finally {
-                                  if (mounted) setState(() => _busyDraftIds.remove(item.id));
+                                  if (mounted) {
+                                    setState(
+                                      () => _busyDraftIds.remove(item.id),
+                                    );
+                                  }
                                 }
                               },
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(10),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: kEmeraldAccent,
-                            borderRadius: BorderRadius.circular(8),
+                          constraints: const BoxConstraints(minHeight: 36),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
                           ),
-                          child: const Text(
+                          decoration: BoxDecoration(
+                            color: palette.positive,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
                             '确认记录',
                             style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
-                              color: Colors.white,
+                              color: palette.isDark
+                                  ? palette.canvas
+                                  : Colors.white,
                             ),
                           ),
                         ),

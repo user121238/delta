@@ -455,6 +455,16 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     }
   }
 
+  void _markOrRefreshSettings() {
+    final activeTab = _uiMode == UiModes.lite ? _liteTab : _fullTab;
+    if (activeTab == DeltaNavTab.me) {
+      _reloadSeq++;
+      _settingsDirty = false;
+    } else {
+      _settingsDirty = true;
+    }
+  }
+
   Future<void> _reloadAll() async {
     final db = _db;
     if (db == null) return;
@@ -497,12 +507,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _dailyPoemEnabled = results[10] as bool;
       _closedDietDays = results[11] as Set<String>;
       _reopenedDietDays = results[12] as Set<String>;
-      if (_fullTab == DeltaNavTab.me) {
-        _reloadSeq++;
-        _settingsDirty = false;
-      } else {
-        _settingsDirty = true;
-      }
+      _markOrRefreshSettings();
     });
   }
 
@@ -535,7 +540,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       _bodyTags = results[3] as Map<String, List<String>>;
       _closedDietDays = results[4] as Set<String>;
       _reopenedDietDays = results[5] as Set<String>;
-      _settingsDirty = true;
+      _markOrRefreshSettings();
     });
   }
 
@@ -566,7 +571,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
       }
       _closedDietDays = results[3] as Set<String>;
       _reopenedDietDays = results[4] as Set<String>;
-      _settingsDirty = true;
+      _markOrRefreshSettings();
     });
   }
 
@@ -648,37 +653,45 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     if (db == null || media == null) return;
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (ctx) => Scaffold(
-          backgroundColor: kCanvas,
-          appBar: AppBar(
-            backgroundColor: kCanvas,
-            surfaceTintColor: Colors.transparent,
-            elevation: 0,
-            title: Text(
-              '顺便聊聊 · ${_voiceStyle.label}',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+        builder: (ctx) {
+          final palette = DeltaPalette.of(ctx);
+          return Scaffold(
+            backgroundColor: palette.canvas,
+            appBar: AppBar(
+              backgroundColor: palette.canvas,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              title: Text(
+                '顺便聊聊 · ${_voiceStyle.label}',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: palette.ink,
+                ),
+              ),
+              iconTheme: IconThemeData(color: palette.ink),
             ),
-            iconTheme: IconThemeData(color: kInk),
-          ),
-          body: ChatPage(
-            db: db,
-            media: media,
-            entries: _entries,
-            messages: _messages,
-            todaySummary: _trends?.today,
-            profile: _profile,
-            bodyTags: _bodyTags,
-            dailyWeather: _dailyWeather,
-            closedDietDays: _closedDietDays,
-            reopenedDietDays: _reopenedDietDays,
-            voiceStyle: _voiceStyle,
-            onRefresh: _reloadChatDomain,
-            onJumpToEntry: (entry) {
-              Navigator.of(ctx).pop();
-              _jumpToEntry(entry);
-            },
-          ),
-        ),
+            body: ChatPage(
+              db: db,
+              media: media,
+              entries: _entries,
+              messages: _messages,
+              todaySummary: _trends?.today,
+              profile: _profile,
+              bodyTags: _bodyTags,
+              dailyWeather: _dailyWeather,
+              closedDietDays: _closedDietDays,
+              reopenedDietDays: _reopenedDietDays,
+              voiceStyle: _voiceStyle,
+              onOpenAppearance: _openAppearanceSheet,
+              onRefresh: _reloadChatDomain,
+              onJumpToEntry: (entry) {
+                Navigator.of(ctx).pop();
+                _jumpToEntry(entry);
+              },
+            ),
+          );
+        },
       ),
     );
   }
@@ -729,7 +742,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   }
 
   void _selectLiteTab(DeltaNavTab tab) {
-    setState(() => _liteTab = tab);
+    setState(() {
+      _liteTab = tab;
+      if (tab == DeltaNavTab.me && _settingsDirty) {
+        _settingsDirty = false;
+        _reloadSeq++;
+      }
+    });
   }
 
   Future<void> _openAppearanceSheet() async {
@@ -933,6 +952,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         closedDietDays: _closedDietDays,
                         reopenedDietDays: _reopenedDietDays,
                         voiceStyle: _voiceStyle,
+                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadChatDomain,
                         onJumpToEntry: _jumpToEntry,
                       ),
@@ -954,6 +974,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         onVoiceStyleChanged: _setVoiceStyle,
                         onChanged: () => _reloadAll(),
                         onLockNow: () => setState(() => _pinLocked = true),
+                        onJumpToEntry: _jumpToEntry,
                         refreshSignal: _reloadSeq,
                       ),
                     ],
@@ -1064,6 +1085,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         closedDietDays: _closedDietDays,
                         reopenedDietDays: _reopenedDietDays,
                         voiceStyle: _voiceStyle,
+                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadChatDomain,
                         onJumpToEntry: _jumpToEntry,
                       ),
@@ -1078,12 +1100,17 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         onThemeStyleChanged: widget.onThemeStyleChanged,
                         themeMode: widget.themeMode,
                         onThemeModeChanged: widget.onThemeModeChanged,
+                        fontScale: widget.fontScale,
+                        onFontScaleChanged: widget.onFontScaleChanged,
+                        weightUnit: widget.weightUnit,
+                        onWeightUnitChanged: widget.onWeightUnitChanged,
                         voiceStyle: _voiceStyle,
                         onVoiceStyleChanged: _setVoiceStyle,
                         onSwitchToFull: () => _setUiMode(UiModes.full),
                         onChanged: () => _reloadAll(),
                         onLockNow: () => setState(() => _pinLocked = true),
                         onJumpToEntry: _jumpToEntry,
+                        refreshSignal: _reloadSeq,
                       ),
                     ],
                   ),
