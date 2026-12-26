@@ -1056,6 +1056,22 @@ class AppDb {
     return _setSetting('theme_mode', clean);
   }
 
+  /// Visual theme style (`shanlan` | `chestnut`). Stored independently from
+  /// `theme_mode` (light/dark/system) and `ui_mode` (full/lite) with zero
+  /// database schema migration. Missing or unknown values fall back to `shanlan`.
+  Future<String> getThemeStyleSetting() async {
+    final raw = ((await _getSetting('theme_style')) ?? '').trim().toLowerCase();
+    return switch (raw) {
+      'chestnut' || 'lite_warm' => 'chestnut',
+      _ => 'shanlan',
+    };
+  }
+
+  Future<void> saveThemeStyleSetting(String style) {
+    final clean = style.trim().toLowerCase() == 'chestnut' ? 'chestnut' : 'shanlan';
+    return _setSetting('theme_style', clean);
+  }
+
   Future<double> getFontScaleSetting() async {
     final raw = ((await _getSetting('font_scale')) ?? '').trim();
     final parsed = double.tryParse(raw);

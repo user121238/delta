@@ -15,6 +15,7 @@ import 'settings/trash_page.dart';
 import 'settings/weather_page.dart';
 import 'saved_meals_page.dart';
 import 'widgets/shared_widgets.dart';
+import 'widgets/theme_style_picker.dart';
 import 'widgets/voice_picker_sheet.dart';
 
 class SettingsPage extends StatefulWidget {
@@ -24,6 +25,8 @@ class SettingsPage extends StatefulWidget {
   final VoidCallback? onLockNow;
   final double? latestWeightJin;
   final int refreshSignal;
+  final DeltaThemeStyle themeStyle;
+  final ValueChanged<DeltaThemeStyle>? onThemeStyleChanged;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   final double fontScale;
@@ -43,6 +46,8 @@ class SettingsPage extends StatefulWidget {
     this.onLockNow,
     this.latestWeightJin,
     this.refreshSignal = 0,
+    this.themeStyle = DeltaThemeStyle.shanlan,
+    this.onThemeStyleChanged,
     this.themeMode = ThemeMode.system,
     this.onThemeModeChanged,
     this.fontScale = 1.0,
@@ -67,6 +72,7 @@ class _SettingsPageState extends State<SettingsPage> {
   List<String> _bodyTagOptions = kBodyStateTags;
   int _calibratedFoodCount = 0;
   int _savedMealCount = 0;
+  DeltaThemeStyle _themeStyle = DeltaThemeStyle.shanlan;
   ThemeMode _themeMode = ThemeMode.system;
   double _fontScale = 1.0;
   String _weightUnit = 'jin';
@@ -79,6 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    _themeStyle = widget.themeStyle;
     _themeMode = widget.themeMode;
     _fontScale = widget.fontScale;
     _weightUnit = widget.weightUnit;
@@ -88,6 +95,9 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void didUpdateWidget(covariant SettingsPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.themeStyle != oldWidget.themeStyle) {
+      _themeStyle = widget.themeStyle;
+    }
     if (widget.themeMode != oldWidget.themeMode) {
       _themeMode = widget.themeMode;
     }
@@ -118,6 +128,7 @@ class _SettingsPageState extends State<SettingsPage> {
       widget.db.getFontScaleSetting(),
       widget.db.getWeightUnitSetting(),
       widget.db.countSavedMeals(),
+      widget.db.getThemeStyleSetting(),
     ]);
     if (!mounted) return;
     final pinHash = results[2] as String?;
@@ -143,6 +154,7 @@ class _SettingsPageState extends State<SettingsPage> {
       _fontScale = results[11] as double;
       _weightUnit = results[12] as String;
       _savedMealCount = results[13] as int;
+      _themeStyle = DeltaThemeStyle.parse(results[14] as String);
       _loading = false;
     });
   }
@@ -153,76 +165,37 @@ class _SettingsPageState extends State<SettingsPage> {
         ThemeMode.system => '跟随系统',
       };
 
-  Future<void> _openThemePicker() async {
-    final picked = await showDeltaBottomSheet<ThemeMode>(
-      context: context,
-      isScrollControlled: false,
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
-      builder: (ctx) {
-        final palette = DeltaPalette.of(ctx);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '外观主题',
-              style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: palette.ink),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '可选择固定浅色/深色，或随系统自动切换',
-              style: TextStyle(fontSize: 12, color: palette.sub),
-            ),
-            const SizedBox(height: 10),
-            for (final opt in const [
-              (ThemeMode.system, '跟随系统', Icons.brightness_auto_outlined),
-              (ThemeMode.light, '浅色模式', Icons.light_mode_outlined),
-              (ThemeMode.dark, '深色模式', Icons.dark_mode_outlined),
-            ])
-              InkWell(
-                onTap: () => Navigator.pop(ctx, opt.$1),
-                borderRadius: BorderRadius.circular(10),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
-                  child: Row(
-                    children: [
-                      Icon(opt.$3, size: 19, color: palette.ink),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          opt.$2,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: _themeMode == opt.$1 ? FontWeight.w600 : FontWeight.w400,
-                            color: palette.ink,
-                          ),
-                        ),
-                      ),
-                      if (_themeMode == opt.$1)
-                        Icon(Icons.check_rounded, size: 19, color: palette.cobaltAccent),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        );
+  Future<void> _openThemeStylePicker() async {
+    await showThemeStylePickerSheet(
+      context,
+      currentStyle: _themeStyle,
+      currentMode: _themeMode,
+      onStyleChanged: (style) async {
+        try {
+          await widget.db.saveThemeStyleSetting(style.code);
+          if (!mounted) return;
+          setState(() => _themeStyle = style);
+          widget.onThemeStyleChanged?.call(style);
+        } catch (e) {
+          if (mounted) showAppToast(context, '保存失败: $e', isError: true);
+        }
+      },
+      onModeChanged: (mode) async {
+        final settingStr = switch (mode) {
+          ThemeMode.light => 'light',
+          ThemeMode.dark => 'dark',
+          ThemeMode.system => 'system',
+        };
+        try {
+          await widget.db.saveThemeModeSetting(settingStr);
+          if (!mounted) return;
+          setState(() => _themeMode = mode);
+          widget.onThemeModeChanged?.call(mode);
+        } catch (e) {
+          if (mounted) showAppToast(context, '保存失败: $e', isError: true);
+        }
       },
     );
-    if (picked == null || !mounted || picked == _themeMode) return;
-    final settingStr = switch (picked) {
-      ThemeMode.light => 'light',
-      ThemeMode.dark => 'dark',
-      ThemeMode.system => 'system',
-    };
-    try {
-      await widget.db.saveThemeModeSetting(settingStr);
-      if (!mounted) return;
-      setState(() => _themeMode = picked);
-      widget.onThemeModeChanged?.call(picked);
-      showAppToast(context, '外观已切换为「${_themeModeLabel(picked)}」');
-    } catch (e) {
-      if (mounted) showAppToast(context, '保存失败: $e', isError: true);
-    }
   }
 
   static const List<(double, String)> _fontScalePresets = [
@@ -656,12 +629,12 @@ class _SettingsPageState extends State<SettingsPage> {
                       settingsGroupedContainer(
                         children: [
                           _categoryRow(
-                            icon: Icons.brightness_6_outlined,
-                            iconBg: kIndigoAccent,
-                            title: '外观主题',
-                            subtitle: '浅色、深色或跟随系统',
-                            trailingText: _themeModeLabel(_themeMode),
-                            onTap: _openThemePicker,
+                            icon: Icons.palette_outlined,
+                            iconBg: kAmberAccent,
+                            title: '外观与主题',
+                            subtitle: _themeStyle.tagline,
+                            trailingText: '${_themeStyle.label} · ${_themeModeLabel(_themeMode)}',
+                            onTap: _openThemeStylePicker,
                           ),
                           Divider(height: 1, indent: 56, color: kHairline),
                           _categoryRow(

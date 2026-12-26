@@ -16,6 +16,7 @@ import '../settings/trash_page.dart';
 import '../settings/weather_page.dart';
 import '../saved_meals_page.dart';
 import '../widgets/shared_widgets.dart';
+import '../widgets/theme_style_picker.dart';
 import '../widgets/voice_picker_sheet.dart';
 
 class LiteMePage extends StatefulWidget {
@@ -25,6 +26,10 @@ class LiteMePage extends StatefulWidget {
   final double? latestWeightJin;
   final List<String> bodyTagOptions;
   final WeatherSettings weatherSettings;
+  final DeltaThemeStyle themeStyle;
+  final ValueChanged<DeltaThemeStyle>? onThemeStyleChanged;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode>? onThemeModeChanged;
   final VoiceStyle voiceStyle;
   final ValueChanged<VoiceStyle> onVoiceStyleChanged;
   final VoidCallback onSwitchToFull;
@@ -40,6 +45,10 @@ class LiteMePage extends StatefulWidget {
     required this.latestWeightJin,
     required this.bodyTagOptions,
     required this.weatherSettings,
+    this.themeStyle = DeltaThemeStyle.shanlan,
+    this.onThemeStyleChanged,
+    this.themeMode = ThemeMode.system,
+    this.onThemeModeChanged,
     required this.voiceStyle,
     required this.onVoiceStyleChanged,
     required this.onSwitchToFull,
@@ -102,6 +111,43 @@ class _LiteMePageState extends State<LiteMePage> {
       widget.onVoiceStyleChanged(picked);
     }
   }
+
+  Future<void> _openAppearanceSheet() async {
+    await showThemeStylePickerSheet(
+      context,
+      currentStyle: widget.themeStyle,
+      currentMode: widget.themeMode,
+      onStyleChanged: (style) async {
+        try {
+          await widget.db.saveThemeStyleSetting(style.code);
+          if (!mounted) return;
+          widget.onThemeStyleChanged?.call(style);
+        } catch (e) {
+          if (mounted) showAppToast(context, '保存失败: $e', isError: true);
+        }
+      },
+      onModeChanged: (mode) async {
+        final raw = switch (mode) {
+          ThemeMode.light => 'light',
+          ThemeMode.dark => 'dark',
+          ThemeMode.system => 'system',
+        };
+        try {
+          await widget.db.saveThemeModeSetting(raw);
+          if (!mounted) return;
+          widget.onThemeModeChanged?.call(mode);
+        } catch (e) {
+          if (mounted) showAppToast(context, '保存失败: $e', isError: true);
+        }
+      },
+    );
+  }
+
+  String _themeModeText(ThemeMode mode) => switch (mode) {
+        ThemeMode.light => '浅色',
+        ThemeMode.dark => '深色',
+        ThemeMode.system => '跟随系统',
+      };
 
   Future<void> _openToolsSheet() async {
     final action = await showDeltaBottomSheet<String>(
@@ -353,6 +399,13 @@ class _LiteMePageState extends State<LiteMePage> {
         ),
 
         const SizedBox(height: 18),
+        _row(
+          palette,
+          title: '外观与主题',
+          subtitle: '${widget.themeStyle.label} · ${_themeModeText(widget.themeMode)}',
+          trailing: '切换',
+          onTap: _openAppearanceSheet,
+        ),
         _row(
           palette,
           title: '每日节奏与预算',

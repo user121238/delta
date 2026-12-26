@@ -20,6 +20,23 @@ Future<void> _settleDb(WidgetTester tester, {int ms = 90}) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _waitUntil(
+  WidgetTester tester,
+  bool Function() predicate, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final deadline = DateTime.now().add(timeout);
+  while (DateTime.now().isBefore(deadline)) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await tester.pump(const Duration(milliseconds: 40));
+    if (predicate()) {
+      await tester.pumpAndSettle();
+      return;
+    }
+  }
+  throw TestFailure('Timed out after $timeout waiting for settings or timeline state.');
+}
+
 void main() {
   sqfliteFfiInit();
 
@@ -273,13 +290,13 @@ void main() {
     expect(find.text('再记一次（复制到今天）'), findsOneWidget);
     expect(find.text('移入回收站'), findsOneWidget);
     await tester.tap(find.text('移入回收站'));
-    await _settleDb(tester, ms: 150);
+    await _waitUntil(tester, () => entries.length == 2 && find.text('撤销').evaluate().isNotEmpty);
     expect(entries.length, 2);
     expect(selectedDate, isNot(earlier));
     expect(find.text('撤销'), findsOneWidget);
 
     await tester.tap(find.text('撤销'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(tester, () => entries.length == 3);
     expect(entries.length, 3);
 
     // 2. Fling left on TabBarView stream -> switches category 'all' -> 'meal'.
@@ -442,19 +459,29 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '饮酒');
     await tester.tap(find.text('确定'));
-    await _settleDb(tester, ms: 90);
+    await _waitUntil(
+      tester,
+      () =>
+          find.byType(TextField).evaluate().isEmpty &&
+          find.text('饮酒').evaluate().isNotEmpty,
+    );
     expect(find.text('饮酒'), findsOneWidget);
 
     await tester.tap(find.text('饮酒'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '聚餐饮酒');
     await tester.tap(find.text('确定'));
-    await _settleDb(tester, ms: 90);
+    await _waitUntil(
+      tester,
+      () =>
+          find.byType(TextField).evaluate().isEmpty &&
+          find.text('聚餐饮酒').evaluate().isNotEmpty,
+    );
     expect(find.text('聚餐饮酒'), findsOneWidget);
     final savedOpts = await tester.runAsync(() => db.getBodyTagOptions());
     expect(savedOpts, contains('聚餐饮酒'));
     await tester.tap(find.byTooltip('返回'));
-    await _settleDb(tester, ms: 90);
+    await _waitUntil(tester, () => find.text('5 个').evaluate().isNotEmpty);
     expect(find.text('5 个'), findsOneWidget);
 
     await tester.ensureVisible(find.text('个人目标与偏好'));
@@ -472,7 +499,12 @@ void main() {
     await tester.drag(find.byType(CupertinoPicker), const Offset(0, -120));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(
+      tester,
+      () =>
+          find.byType(CupertinoPicker).evaluate().isEmpty &&
+          find.text('2,050 kcal').evaluate().isNotEmpty,
+    );
     expect(find.text('2,050 kcal'), findsOneWidget);
     expect(find.textContaining('已更新每日预算'), findsOneWidget);
 
@@ -482,7 +514,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '2088');
     await tester.tap(find.text('确定'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(
+      tester,
+      () =>
+          find.byType(TextField).evaluate().isEmpty &&
+          find.text('2,088 kcal').evaluate().isNotEmpty,
+    );
     expect(find.text('2,088 kcal'), findsOneWidget);
 
     await tester.tap(find.text('运动消耗折算额度'));
@@ -491,7 +528,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, '75');
     await tester.tap(find.text('确定'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(tester, () => find.byType(TextField).evaluate().isEmpty);
+    await _waitUntil(tester, () => find.textContaining('75').evaluate().isNotEmpty);
     final savedProfile = await tester.runAsync(() => db.getProfile());
     expect(savedProfile?.exerciseBonusRatio, 0.75);
     expect(savedProfile?.dailyCalorieBudget, 2088);
@@ -511,13 +549,18 @@ void main() {
     expect(find.text('保存'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '减脂偏好测试');
     await tester.tap(find.text('保存'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(
+      tester,
+      () =>
+          find.byType(TextField).evaluate().isEmpty &&
+          find.text('减脂偏好测试').evaluate().isNotEmpty,
+    );
     expect(find.text('减脂偏好测试'), findsOneWidget);
     final profileAfterPref = await tester.runAsync(() => db.getProfile());
     expect(profileAfterPref?.preferences, '减脂偏好测试');
 
     await tester.tap(find.byTooltip('返回'));
-    await _settleDb(tester, ms: 90);
+    await _waitUntil(tester, () => find.text('132.0斤 · 2088 kcal').evaluate().isNotEmpty);
     expect(find.text('132.0斤 · 2088 kcal'), findsOneWidget);
 
     await tester.scrollUntilVisible(
@@ -547,7 +590,12 @@ void main() {
     await tester.enterText(pageFields.at(2), 'Qwen/Qwen2.5-72B-Instruct');
     await tester.enterText(pageFields.at(3), 'sk-custom-silicon-123');
     await tester.tap(find.text('保存'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(
+      tester,
+      () =>
+          find.text('添加自定义供应商').evaluate().isEmpty &&
+          find.text('硅基流动').evaluate().isNotEmpty,
+    );
 
     expect(find.text('硅基流动'), findsOneWidget);
     expect(find.text('自定义'), findsOneWidget);
@@ -564,7 +612,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('删除供应商？'), findsOneWidget);
     await tester.tap(find.text('删除'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(tester, () => find.text('DeepSeek · Chat').evaluate().isEmpty);
     expect(find.text('DeepSeek · Chat'), findsNothing);
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pumpAndSettle();
@@ -582,13 +630,13 @@ void main() {
     expect(find.text('保存'), findsOneWidget);
     await tester.enterText(find.byType(TextField).at(2), '');
     await tester.tap(find.text('保存'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(tester, () => find.text('编辑当前端点配置').evaluate().isEmpty);
 
     final testConnBtn = find.text('测试连接');
     await tester.ensureVisible(testConnBtn);
     await tester.pumpAndSettle();
     await tester.tap(testConnBtn);
-    await _settleDb(tester, ms: 60);
+    await _waitUntil(tester, () => find.text('连接失败 · 请先填写 API Key').evaluate().length >= 2);
     expect(find.text('连接失败 · 请先填写 API Key'), findsNWidgets(2));
 
     await tester.tap(find.byTooltip('返回'));
@@ -597,7 +645,7 @@ void main() {
 
     // Push secondary Trash page.
     await tester.tap(find.text('回收站'));
-    await _settleDb(tester, ms: 100);
+    await _waitUntil(tester, () => find.text('回收站为空').evaluate().isNotEmpty);
     expect(find.text('回收站为空'), findsOneWidget);
     await tester.tap(find.byTooltip('返回'));
     await _settleDb(tester, ms: 90);
@@ -625,30 +673,34 @@ void main() {
     await tester.tap(find.byTooltip('返回'));
     await _settleDb(tester, ms: 90);
 
-    // Scroll back up to 显示与氛围 section for theme, weather, and daily poem checks.
+    // Scroll back up to 显示与氛围 section for merged appearance & theme picker, weather, and daily poem checks.
     await tester.scrollUntilVisible(
-      find.text('外观主题'),
+      find.text('外观与主题'),
       -200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('外观主题'));
+    await tester.ensureVisible(find.text('外观与主题'));
     await tester.pumpAndSettle();
     expect(find.text('天气印记'), findsOneWidget);
     expect(find.text('每日一诗'), findsOneWidget);
-    expect(find.text('跟随系统'), findsOneWidget);
-    await tester.tap(find.text('外观主题'));
+    expect(find.textContaining('跟随系统'), findsOneWidget);
+    await tester.tap(find.text('外观与主题'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('深色模式'));
-    await _settleDb(tester, ms: 90);
-    expect(find.text('深色'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('theme-mode-seg-dark')));
+    await _waitUntil(tester, () => find.textContaining(' · 深色').evaluate().isNotEmpty);
     expect(await tester.runAsync(() => db.getThemeModeSetting()), 'dark');
-
-    await tester.tap(find.text('外观主题'));
+    await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('浅色模式'));
-    await _settleDb(tester, ms: 90);
-    expect(find.text('浅色'), findsOneWidget);
+    expect(find.textContaining(' · 深色'), findsOneWidget);
+
+    await tester.tap(find.text('外观与主题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-mode-seg-light')));
+    await _waitUntil(tester, () => find.textContaining(' · 浅色').evaluate().isNotEmpty);
     expect(await tester.runAsync(() => db.getThemeModeSetting()), 'light');
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(' · 浅色'), findsOneWidget);
 
     // Toggle daily poem switch and verify local persistence.
     await tester.ensureVisible(find.text('每日一诗'));

@@ -1217,19 +1217,23 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                             fontFeatures: kTabularFigures,
                           ),
                         ),
-                        Text(
-                          !energy.hasConfirmedMeal
-                              ? '不计算剩余额度'
-                              : energy.hasUnknownMealEnergy
-                                  ? '热量待补充 · 不计算剩余'
-                                  : remaining == null
-                                      ? '预算待确认 · 不计算剩余'
-                                      : '有效预算 ${formatCommaInt(effectiveBudget!)} · '
-                                          '${remaining < 0 ? '超出 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.muted,
-                            fontFeatures: kTabularFigures,
+                        Flexible(
+                          child: Text(
+                            !energy.hasConfirmedMeal
+                                ? '不计算剩余额度'
+                                : energy.hasUnknownMealEnergy
+                                    ? '热量待补充 · 不计算剩余'
+                                    : remaining == null
+                                        ? '预算待确认 · 不计算剩余'
+                                        : '有效预算 ${formatCommaInt(effectiveBudget!)} · '
+                                            '${remaining < 0 ? '超出 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}',
+                            textAlign: TextAlign.right,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: palette.muted,
+                              fontFeatures: kTabularFigures,
+                            ),
                           ),
                         ),
                       ],

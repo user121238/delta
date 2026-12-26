@@ -191,12 +191,16 @@ class HeroBand extends StatelessWidget {
         '${remaining == null ? '\n不计算剩余额度' : '\n按已记内容估算'}'
         '${activeDateKey != today ? '\n按当前设置回算' : ''}';
 
+    final palette = DeltaPalette.of(context);
     return Container(
+      key: const ValueKey('delta-hero-data-card'),
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
       decoration: BoxDecoration(
-        color: kSurface,
-        borderRadius: BorderRadius.circular(26),
+        color: palette.card,
+        borderRadius: BorderRadius.circular(palette.cardRadius),
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,

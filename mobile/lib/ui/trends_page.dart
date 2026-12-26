@@ -592,9 +592,13 @@ class _TrendsPageState extends State<TrendsPage> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              '近 14 日热量节奏',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                            Flexible(
+                              child: Text(
+                                '近 14 日热量节奏',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: kInk),
+                              ),
                             ),
                             const SizedBox(width: 5),
                             deltaTapTooltip(
@@ -623,14 +627,17 @@ class _TrendsPageState extends State<TrendsPage> {
                     ),
                   ),
                   if (activeDaySummary != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        activeDaySummary,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: kSub,
-                          fontFeatures: kTabularFigures,
+                    Flexible(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 2, left: 8),
+                        child: Text(
+                          activeDaySummary,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: kSub,
+                            fontFeatures: kTabularFigures,
+                          ),
                         ),
                       ),
                     ),

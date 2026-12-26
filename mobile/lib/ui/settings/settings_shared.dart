@@ -29,17 +29,24 @@ Widget settingsGroupHeader(String title) {
 }
 
 Widget settingsGroupedContainer({required List<Widget> children}) {
-  return Container(
-    margin: const EdgeInsets.symmetric(horizontal: 16),
-    decoration: BoxDecoration(
-      color: kCanvas,
-      borderRadius: BorderRadius.circular(14),
-    ),
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: children,
-    ),
+  return Builder(
+    builder: (context) {
+      final palette = DeltaPalette.of(context);
+      return Container(
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: palette.card,
+          borderRadius: BorderRadius.circular(palette.cardRadius),
+          border: palette.cardBorder,
+          boxShadow: palette.cardShadow,
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: children,
+        ),
+      );
+    },
   );
 }
 

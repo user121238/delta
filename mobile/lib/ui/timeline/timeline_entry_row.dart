@@ -25,15 +25,16 @@ class TimelineEntryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final isDraft = entry.status == EntryStatuses.draft;
     final isPending = entry.status == EntryStatuses.pendingAi;
     final timeStr = entry.occurredAt.length >= 16 ? entry.occurredAt.substring(11, 16) : '--:--';
 
     final dotColor = switch (entry.kind) {
-      EntryKinds.meal => kAmberAccent,
-      EntryKinds.workout => kCobaltAccent,
-      EntryKinds.weight => kIndigoAccent,
-      _ => kInk,
+      EntryKinds.meal => palette.amberAccent,
+      EntryKinds.workout => palette.cobaltAccent,
+      EntryKinds.weight => palette.indigoAccent,
+      _ => palette.ink,
     };
 
     final (metricStr, metricColor) = formatEntryMetric(entry);
@@ -45,10 +46,11 @@ class TimelineEntryRow extends StatelessWidget {
     final hasBothLines = detailLine.isNotEmpty && trimmedComment.isNotEmpty;
 
     return Container(
+      key: ValueKey('delta-entry-row-${entry.id}'),
       decoration: isHighlighted
           ? BoxDecoration(
-              color: kBackdrop,
-              borderRadius: BorderRadius.circular(16),
+              color: palette.tint,
+              borderRadius: BorderRadius.circular(palette.controlRadius),
             )
           : null,
       child: InkWell(
@@ -57,7 +59,7 @@ class TimelineEntryRow extends StatelessWidget {
           HapticFeedback.mediumImpact();
           onLongPress();
         },
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(palette.controlRadius * 0.6),
         child: IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -74,7 +76,7 @@ class TimelineEntryRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: kMuted,
+                        color: palette.muted,
                         fontFeatures: kTabularFigures,
                       ),
                     ),
@@ -96,7 +98,7 @@ class TimelineEntryRow extends StatelessWidget {
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: isHighlighted ? kBackdrop : kCanvas,
+                            color: isHighlighted ? palette.tint : palette.canvas,
                             spreadRadius: 3,
                           ),
                         ],
@@ -107,7 +109,7 @@ class TimelineEntryRow extends StatelessWidget {
                         child: Container(
                           width: 1,
                           margin: const EdgeInsets.only(top: 4),
-                          color: kHairline,
+                          color: palette.hairline,
                         ),
                       ),
                   ],
@@ -122,7 +124,7 @@ class TimelineEntryRow extends StatelessWidget {
                   decoration: BoxDecoration(
                     border: isLast
                         ? null
-                        : Border(bottom: BorderSide(color: kHairline, width: 0.9)),
+                        : Border(bottom: BorderSide(color: palette.hairline, width: 0.9)),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,7 +142,7 @@ class TimelineEntryRow extends StatelessWidget {
                               style: TextStyle(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
-                                color: kInk,
+                                color: palette.ink,
                               ),
                             ),
                           ),
@@ -177,12 +179,12 @@ class TimelineEntryRow extends StatelessWidget {
                                       runSpacing: 4,
                                       children: [
                                         if (isDraft)
-                                          _inlineTag('AI 草稿 · 点此确认', kDraftBg, kDraftFg),
+                                          _inlineTag('AI 草稿 · 点此确认', palette.draftBg, palette.draftFg),
                                         if (isPending)
-                                          _inlineTag('待整理', kDraftBg, kDraftFg),
-                                        if (entry.isHalved) _inlineTag('÷2 折算', kSurface, kSub),
+                                          _inlineTag('待整理', palette.draftBg, palette.draftFg),
+                                        if (entry.isHalved) _inlineTag('÷2 折算', palette.fill, palette.sub),
                                         if (entry.isHighSodium)
-                                          _inlineTag('高钠', kHighSodiumBg, kDanger),
+                                          _inlineTag('高钠', palette.highSodiumBg, palette.danger),
                                       ],
                                     ),
                                     if (detailLine.isNotEmpty || trimmedComment.isNotEmpty)

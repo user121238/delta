@@ -7,17 +7,19 @@ import 'delta_theme.dart';
 Future<T?> showDeltaBottomSheet<T>({
   required BuildContext context,
   bool isScrollControlled = true,
-  double topRadius = 20,
+  double? topRadius,
   EdgeInsets padding = const EdgeInsets.fromLTRB(20, 14, 20, 20),
   required WidgetBuilder builder,
 }) {
   final palette = DeltaPalette.of(context);
+  final effectiveRadius = topRadius ?? palette.cardRadius;
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: isScrollControlled,
-    backgroundColor: palette.canvas,
+    backgroundColor: palette.card,
+    elevation: 0,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius)),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(effectiveRadius)),
     ),
     builder: (ctx) {
       final sheetPalette = DeltaPalette.of(ctx);
