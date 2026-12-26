@@ -238,6 +238,8 @@ void main() {
     expect(snapTxt, contains('晚睡'));
 
     // 0d. Tapping a timeline node pushes read-only EntryDetailPage; Edit toggles cancel/save + meal items.
+    await tester.ensureVisible(find.text('早餐鸡蛋').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('早餐鸡蛋').last);
     await tester.pumpAndSettle();
     expect(find.text('饮食详情'), findsOneWidget);
@@ -270,6 +272,8 @@ void main() {
     expect(find.text('饮食详情'), findsNothing);
 
     // 0e. Flinging left on Hero today is blocked (no future swipe).
+    await tester.ensureVisible(find.textContaining('剩余热量额度'));
+    await tester.pumpAndSettle();
     await tester.fling(find.textContaining('剩余热量额度'), const Offset(-450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, today);
@@ -305,6 +309,8 @@ void main() {
     expect(filterKind, 'meal');
 
     // 3. Modal bottom-sheet month calendar opens from card date & switches cleanly to previous month.
+    await tester.ensureVisible(find.text(formatDayHeading(selectedDate)));
+    await tester.pumpAndSettle();
     await tester.tap(find.text(formatDayHeading(selectedDate)));
     await tester.pumpAndSettle();
     expect(find.byType(MonthCalendarOverlay), findsOneWidget);

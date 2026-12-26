@@ -21,6 +21,7 @@ import 'ui/timeline_page.dart';
 import 'ui/trends_page.dart';
 import 'ui/widgets/delta_nav_bar.dart';
 import 'ui/widgets/shared_widgets.dart';
+import 'ui/widgets/theme_style_picker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -686,6 +687,34 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     setState(() => _liteTab = tab);
   }
 
+  Future<void> _openAppearanceSheet() async {
+    final db = _db;
+    if (db == null) return;
+    await showThemeStylePickerSheet(
+      context,
+      currentStyle: widget.themeStyle,
+      currentMode: widget.themeMode,
+      onStyleChanged: (style) async {
+        try {
+          await db.saveThemeStyleSetting(style.code);
+          if (!mounted) return;
+          widget.onThemeStyleChanged?.call(style);
+        } catch (e) {
+          if (mounted) _showToast('保存失败: $e');
+        }
+      },
+      onModeChanged: (mode) async {
+        try {
+          await db.saveThemeModeSetting(themeModeToSetting(mode));
+          if (!mounted) return;
+          widget.onThemeModeChanged?.call(mode);
+        } catch (e) {
+          if (mounted) _showToast('保存失败: $e');
+        }
+      },
+    );
+  }
+
   Future<void> _openGlobalSearch() async {
     final db = _db;
     final media = _media;
@@ -814,6 +843,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         openComposerSignal: _openComposerSeq,
                         pendingAiCount: pendingAiCount,
                         onOpenSearch: _openGlobalSearch,
+                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadTimelineDomain,
                         onToast: _showToast,
                       ),
@@ -957,6 +987,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         voiceStyle: _voiceStyle,
                         onVoiceStyleChanged: _setVoiceStyle,
                         onOpenAsk: _openLiteAskPage,
+                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadTimelineDomain,
                         onToast: _showToast,
                       ),

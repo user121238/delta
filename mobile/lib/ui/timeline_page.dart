@@ -14,6 +14,7 @@ import 'timeline/record_composer_sheet.dart';
 import 'timeline/timeline_entry_row.dart';
 import 'timeline/timeline_models.dart';
 import 'timeline/weather_sheet.dart';
+import 'widgets/delta_scene_backdrop.dart';
 import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
 
@@ -41,6 +42,7 @@ class TimelinePage extends StatefulWidget {
   final int openComposerSignal;
   final int pendingAiCount;
   final VoidCallback? onOpenSearch;
+  final VoidCallback? onOpenAppearance;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
   final String Function()? todayProvider;
@@ -71,6 +73,7 @@ class TimelinePage extends StatefulWidget {
     required this.openComposerSignal,
     this.pendingAiCount = 0,
     this.onOpenSearch,
+    this.onOpenAppearance,
     required this.onRefresh,
     required this.onToast,
     this.todayProvider,
@@ -473,6 +476,57 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     return kindFiltered.where((e) => e.occurredDate == widget.selectedDate).toList();
   }
 
+  ({double? protein, double? carbs, double? fat, bool anyUnknown}) _macroTotalsForDate(
+    String dateKey,
+  ) {
+    final meals = widget.entries
+        .where((e) =>
+            e.occurredDate == dateKey &&
+            e.status == EntryStatuses.confirmed &&
+            e.kind == EntryKinds.meal)
+        .toList();
+    if (meals.isEmpty) {
+      return (protein: null, carbs: null, fat: null, anyUnknown: false);
+    }
+    var pSum = 0.0;
+    var cSum = 0.0;
+    var fSum = 0.0;
+    var pKnown = false;
+    var cKnown = false;
+    var fKnown = false;
+    var anyUnknown = false;
+    for (final m in meals) {
+      final p = m.knownProteinG;
+      final c = m.knownCarbsG;
+      final f = m.knownFatG;
+      if (p == null) {
+        anyUnknown = true;
+      } else {
+        pKnown = true;
+        pSum += p;
+      }
+      if (c == null) {
+        anyUnknown = true;
+      } else {
+        cKnown = true;
+        cSum += c;
+      }
+      if (f == null) {
+        anyUnknown = true;
+      } else {
+        fKnown = true;
+        fSum += f;
+      }
+    }
+    double round1(double v) => double.parse(v.toStringAsFixed(1));
+    return (
+      protein: pKnown ? round1(pSum) : null,
+      carbs: cKnown ? round1(cSum) : null,
+      fat: fKnown ? round1(fSum) : null,
+      anyUnknown: anyUnknown,
+    );
+  }
+
   Future<void> _handleToggleBodyTag(String dateKey, String tag) async {
     HapticFeedback.selectionClick();
     final prev = _localBodyTags[dateKey] != null
@@ -615,6 +669,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final today = _todayIso;
     final pendingAiEntries =
         widget.entries.where((e) => e.status == EntryStatuses.pendingAi).toList();
@@ -625,304 +680,289 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
         .map((e) => e.id)
         .toList();
     final hasAnyWeight = _weightSnapshotForDate(widget.selectedDate).$1 != null;
+    final activeRollup = _rollups[widget.selectedDate] ?? const DayRollup();
+    final activeEnergy = activeRollup.resolveEnergy(widget.profile);
+    final macros = _macroTotalsForDate(widget.selectedDate);
+    final hasWorkout = activeRollup.workoutEntry != null;
+    final anyPageHasWorkout =
+        _navigableDates.any((d) => _rollups[d]?.workoutEntry != null);
+    final anyPageHasWeight =
+        _navigableDates.any((d) => _weightSnapshotForDate(d).$1 != null);
+    final macroCard = DeltaMacroCard(
+      energy: activeEnergy,
+      proteinG: macros.protein,
+      carbsG: macros.carbs,
+      fatG: macros.fat,
+      profile: widget.profile,
+      hasAnyUnknownMacros: macros.anyUnknown,
+    );
 
-    return Column(
-      children: [
-        Container(
-          color: kCanvas,
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Delta · 轻迹',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.4,
-                    color: kInk,
-                  ),
-                ),
-              ),
-              if (widget.selectedDate != today) ...[
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: () => widget.onSelectDate(today),
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: kSurface,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      '回到今天',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: kInk,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 820;
+        final maxContentW = isWide ? 1060.0 : constraints.maxWidth;
+        final heroH = HeroBand.preferredHeight(
+          context,
+          hasWeight: hasAnyWeight || anyPageHasWeight,
+          showDietAction: true,
+          hasWorkout: hasWorkout || anyPageHasWorkout,
+          maxWidth: maxContentW,
+        );
+
+        List<Widget> headerSlivers(BuildContext hdrCtx, bool innerBoxIsScrolled) => <Widget>[
+              SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      height: heroH,
+                      child: PageView.builder(
+                        controller: _dayPageCtrl,
+                        itemCount: _navigableDates.length,
+                        onPageChanged: (dayIdx) {
+                          if (_syncingDayPage) return;
+                          final nextKey = _dateFromDayPageIndex(dayIdx);
+                          if (nextKey.compareTo(today) <= 0 && nextKey != widget.selectedDate) {
+                            widget.onSelectDate(nextKey);
+                          }
+                        },
+                        itemBuilder: (ctx, dayIdx) {
+                          final dateKey = _dateFromDayPageIndex(dayIdx);
+                          final r = _rollups[dateKey] ?? const DayRollup();
+                          final wSnap = _weightSnapshotForDate(dateKey);
+                          final dayWeather = widget.weatherEnabled || widget.dailyWeather[dateKey] != null
+                              ? widget.dailyWeather[dateKey]
+                              : null;
+                          final daySolarTerm = getSolarTermForIsoDate(dateKey);
+                          return HeroBand(
+                            activeDateKey: dateKey,
+                            today: today,
+                            rollup: r,
+                            profile: widget.profile,
+                            displayWeight: wSnap.$1,
+                            displayDelta: wSnap.$2,
+                            dayTags: _localBodyTags[dateKey] ?? const <String>[],
+                            tagOptions: widget.bodyTagOptions,
+                            onToggleTag: (tag) => _handleToggleBodyTag(dateKey, tag),
+                            weather: dayWeather,
+                            onTapWeather: dayWeather != null
+                                ? () => _handleTapWeather(dateKey)
+                                : null,
+                            solarTerm: daySolarTerm,
+                            onTapDate: _openMonthCalendarSheet,
+                            onBackToToday: () => widget.onSelectDate(today),
+                            onOpenSearch: widget.onOpenSearch,
+                            onOpenAppearance: widget.onOpenAppearance,
+                            pendingAiCount: widget.pendingAiCount,
+                            flushTop: !isWide,
+                            onCloseDietDay: () async {
+                              final ok = await widget.db.closeDietDay(dateKey);
+                              await widget.onRefresh();
+                              if (ok) {
+                                widget.onToast('已收尾当日饮食记录');
+                              } else {
+                                widget.onToast('仍有待整理或缺热量项，暂不能收尾');
+                              }
+                            },
+                            onReopenDietDay: () async {
+                              await widget.db.reopenDietDay(dateKey);
+                              await widget.onRefresh();
+                              widget.onToast('已重新打开当日记录');
+                            },
+                          );
+                        },
                       ),
                     ),
-                  ),
-                ),
-              ] else if (widget.pendingAiCount > 0) ...[
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: kAmberSoftBg,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
+                    if (!isWide)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                        child: macroCard,
+                      ),
+                    if (_progressText != null)
                       Container(
-                        width: 6,
-                        height: 6,
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(
-                          color: kAmberAccent,
-                          shape: BoxShape.circle,
+                          color: palette.card,
+                          borderRadius: BorderRadius.circular(16),
+                          border: palette.cardBorder,
                         ),
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${widget.pendingAiCount} 待整理',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: kAmberAccent,
-                          fontFeatures: kTabularFigures,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2, color: palette.ink),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _progressText!,
+                                style: TextStyle(fontSize: 12, color: palette.sub),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: _cancelPendingRetry,
+                              style: TextButton.styleFrom(
+                                minimumSize: Size.zero,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text('取消', style: TextStyle(fontSize: 12, color: palette.muted)),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (widget.onOpenSearch != null) ...[
-                const SizedBox(width: 8),
-                InkWell(
-                  onTap: widget.onOpenSearch,
-                  borderRadius: BorderRadius.circular(999),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: kSurface,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(Icons.search_rounded, size: 20, color: kInk),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-        Expanded(
-          child: NestedScrollView(
-          headerSliverBuilder: (hdrCtx, innerBoxIsScrolled) => [
-            SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: HeroBand.preferredHeight(
-                      context,
-                      hasWeight: hasAnyWeight,
-                      showDietAction: true,
-                    ),
-                    child: PageView.builder(
-                      controller: _dayPageCtrl,
-                      itemCount: _navigableDates.length,
-                      onPageChanged: (dayIdx) {
-                        if (_syncingDayPage) return;
-                        final nextKey = _dateFromDayPageIndex(dayIdx);
-                        if (nextKey.compareTo(today) <= 0 && nextKey != widget.selectedDate) {
-                          widget.onSelectDate(nextKey);
-                        }
-                      },
-                      itemBuilder: (ctx, dayIdx) {
-                        final dateKey = _dateFromDayPageIndex(dayIdx);
-                        final r = _rollups[dateKey] ?? const DayRollup();
-                        final wSnap = _weightSnapshotForDate(dateKey);
-                        final dayWeather = widget.weatherEnabled || widget.dailyWeather[dateKey] != null
-                            ? widget.dailyWeather[dateKey]
-                            : null;
-                        final daySolarTerm = getSolarTermForIsoDate(dateKey);
-                        return HeroBand(
-                          activeDateKey: dateKey,
-                          today: today,
-                          rollup: r,
-                          profile: widget.profile,
-                          displayWeight: wSnap.$1,
-                          displayDelta: wSnap.$2,
-                          dayTags: _localBodyTags[dateKey] ?? const <String>[],
-                          tagOptions: widget.bodyTagOptions,
-                          onToggleTag: (tag) => _handleToggleBodyTag(dateKey, tag),
-                          weather: dayWeather,
-                          onTapWeather: dayWeather != null
-                              ? () => _handleTapWeather(dateKey)
-                              : null,
-                          solarTerm: daySolarTerm,
-                          onTapDate: _openMonthCalendarSheet,
-                          onCloseDietDay: () async {
-                            final ok = await widget.db.closeDietDay(dateKey);
-                            await widget.onRefresh();
-                            if (ok) {
-                              widget.onToast('已收尾当日饮食记录');
-                            } else {
-                              widget.onToast('仍有待整理或缺热量项，暂不能收尾');
-                            }
-                          },
-                          onReopenDietDay: () async {
-                            await widget.db.reopenDietDay(dateKey);
-                            await widget.onRefresh();
-                            widget.onToast('已重新打开当日记录');
-                          },
-                        );
-                      },
-                    ),
-                  ),
-                  if (_progressText != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: kSurface,
-                        border: Border(bottom: BorderSide(color: kHairline)),
-                      ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2, color: kInk),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(_progressText!,
-                                style: TextStyle(fontSize: 12, color: kSub)),
-                          ),
-                          TextButton(
-                            onPressed: _cancelPendingRetry,
-                            style: TextButton.styleFrom(
-                              minimumSize: Size.zero,
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      )
+                    else if (pendingAiEntries.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: palette.amberSoftBg,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: palette.draftBorder),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(Icons.pending_actions_rounded, size: 15, color: palette.amberAccent),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${pendingAiEntries.length} 条记录待整理',
+                                style: TextStyle(fontSize: 12, color: palette.draftFg),
+                              ),
                             ),
-                            child: Text('取消', style: TextStyle(fontSize: 12, color: kMuted)),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (pendingAiEntries.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: kAmberSoftBg,
-                        border: Border(bottom: BorderSide(color: kDraftBorder)),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(Icons.pending_actions_rounded, size: 15, color: kAmberAccent),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${pendingAiEntries.length} 条记录待整理',
-                              style: TextStyle(fontSize: 12, color: kDraftFg),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: _busy ? null : () => _retryPendingAi(pendingAiEntries),
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(0, 32),
-                              padding: const EdgeInsets.symmetric(horizontal: 10),
-                            ),
-                            child: Text('重新整理',
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: kInk)),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (visibleDraftIds.isNotEmpty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      decoration: BoxDecoration(
-                        color: kSurface,
-                        border: Border(bottom: BorderSide(color: kHairline)),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(color: kAmberAccent, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '${visibleDraftIds.length} 条记录待确认',
-                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: kInk),
-                            ),
-                          ),
-                          InkWell(
-                            onTap: _busy
-                                ? null
-                                : () async {
-                                    setState(() => _busy = true);
-                                    try {
-                                      final cnt = await widget.db.confirmDrafts(ids: visibleDraftIds);
-                                      await widget.onRefresh();
-                                      if (cnt > 0) widget.onToast('已确认 $cnt 条记录');
-                                    } finally {
-                                      if (mounted) setState(() => _busy = false);
-                                    }
-                                  },
-                            borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: kInk,
-                                borderRadius: BorderRadius.circular(999),
+                            TextButton(
+                              onPressed: _busy ? null : () => _retryPendingAi(pendingAiEntries),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 32),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
                               ),
                               child: Text(
-                                '全部确认 (${visibleDraftIds.length})',
+                                '重新整理',
                                 style: TextStyle(
-                                  fontSize: 11.5,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
-                                  color: kOnInk,
+                                  color: palette.ink,
                                 ),
                               ),
                             ),
+                          ],
+                        ),
+                      ),
+                    if (visibleDraftIds.isNotEmpty)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: palette.card,
+                          borderRadius: BorderRadius.circular(16),
+                          border: palette.cardBorder,
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(color: palette.amberAccent, shape: BoxShape.circle),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${visibleDraftIds.length} 条记录待确认',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: palette.ink),
+                              ),
+                            ),
+                            InkWell(
+                              onTap: _busy
+                                  ? null
+                                  : () async {
+                                      setState(() => _busy = true);
+                                      try {
+                                        final cnt = await widget.db.confirmDrafts(ids: visibleDraftIds);
+                                        await widget.onRefresh();
+                                        if (cnt > 0) widget.onToast('已确认 $cnt 条记录');
+                                      } finally {
+                                        if (mounted) setState(() => _busy = false);
+                                      }
+                                    },
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                decoration: BoxDecoration(
+                                  color: palette.ink,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '全部确认 (${visibleDraftIds.length})',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.onInk,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              SliverOverlapAbsorber(
+                handle: NestedScrollView.sliverOverlapAbsorberHandleFor(hdrCtx),
+                sliver: SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _StickyFilterHeaderDelegate(
+                    controller: _filterTabCtrl,
+                    labels: _kindLabels,
+                    count: curKindEntries.length,
+                    palette: palette,
+                    onTapTab: (idx) => widget.onFilterKindChanged(_kindOrder[idx]),
+                  ),
+                ),
+              ),
+            ];
+
+        final tabBody = TabBarView(
+          controller: _filterTabCtrl,
+          children: [
+            for (final kind in _kindOrder) _buildCategoryTabScrollView(kind),
+          ],
+        );
+
+        final content = ColoredBox(
+          color: palette.canvas,
+          child: isWide
+              ? Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1060),
+                    child: NestedScrollView(
+                      headerSliverBuilder: headerSlivers,
+                      body: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(flex: 6, child: tabBody),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            flex: 4,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(0, 14, 16, 48),
+                              child: macroCard,
+                            ),
                           ),
                         ],
                       ),
                     ),
-                ],
-              ),
-            ),
-            SliverOverlapAbsorber(
-              handle: NestedScrollView.sliverOverlapAbsorberHandleFor(hdrCtx),
-              sliver: SliverPersistentHeader(
-                pinned: true,
-                delegate: _StickyFilterHeaderDelegate(
-                  controller: _filterTabCtrl,
-                  labels: _kindLabels,
-                  count: curKindEntries.length,
-                  isDark: isDeltaDarkMode,
-                  onTapTab: (idx) => widget.onFilterKindChanged(_kindOrder[idx]),
+                  ),
+                )
+              : NestedScrollView(
+                  headerSliverBuilder: headerSlivers,
+                  body: tabBody,
                 ),
-              ),
-            ),
-          ],
-          body: TabBarView(
-            controller: _filterTabCtrl,
-            children: [
-              for (final kind in _kindOrder) _buildCategoryTabScrollView(kind),
-            ],
-          ),
-        ),
-        ),
-      ],
+        );
+        return content;
+      },
     );
   }
 
@@ -945,7 +985,12 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
             handle: NestedScrollView.sliverOverlapAbsorberHandleFor(tabCtx),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              12,
+              16,
+              124 + MediaQuery.paddingOf(tabCtx).bottom,
+            ),
             sliver: SliverToBoxAdapter(
               child: Column(
                 children: [
@@ -1107,7 +1152,10 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
   }
 
   Widget _buildDayStream(List<EntryItem> list, String tabKind) {
-    return Column(
+    final palette = DeltaPalette.of(context);
+    final isChestnut = palette.style == DeltaThemeStyle.chestnut;
+    final isToday = widget.selectedDate == _todayIso;
+    final rows = Column(
       children: [
         for (var i = 0; i < list.length; i++)
           TimelineEntryRow(
@@ -1145,6 +1193,95 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
           ),
       ],
     );
+
+    if (isChestnut) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+            child: Row(
+              children: [
+                Text(
+                  isToday ? '今天的小事' : '当日记录',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.ink,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: palette.tint,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${list.length}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.accent,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          rows,
+        ],
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(palette.cardRadius),
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+            child: Row(
+              children: [
+                Text(
+                  isToday ? '今日记录' : '当日记录',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.ink,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: palette.fill,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${list.length}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: palette.sub,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          rows,
+        ],
+      ),
+    );
   }
 }
 
@@ -1152,14 +1289,14 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   final TabController controller;
   final List<String> labels;
   final int count;
-  final bool isDark;
+  final DeltaPalette palette;
   final ValueChanged<int> onTapTab;
 
   _StickyFilterHeaderDelegate({
     required this.controller,
     required this.labels,
     required this.count,
-    required this.isDark,
+    required this.palette,
     required this.onTapTab,
   });
 
@@ -1175,8 +1312,8 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
       height: 50,
       padding: const EdgeInsets.fromLTRB(16, 8, 20, 8),
       decoration: BoxDecoration(
-        color: kCanvas,
-        border: Border(bottom: BorderSide(color: kHairline.withValues(alpha: 0.7))),
+        color: palette.canvas,
+        border: Border(bottom: BorderSide(color: palette.hairline.withValues(alpha: 0.7))),
       ),
       child: Row(
         children: [
@@ -1194,13 +1331,12 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
                           controller.animateTo(i);
                           onTapTab(i);
                         },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
+                        child: Container(
                           height: 32,
                           padding: const EdgeInsets.symmetric(horizontal: 14),
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
-                            color: controller.index == i ? kInk : kBackdrop,
+                            color: controller.index == i ? palette.mainButton : palette.fill,
                             borderRadius: BorderRadius.circular(999),
                           ),
                           child: Text(
@@ -1211,7 +1347,7 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
                               fontWeight: controller.index == i
                                   ? FontWeight.w600
                                   : FontWeight.w500,
-                              color: controller.index == i ? kOnInk : kSub,
+                              color: controller.index == i ? palette.onMainButton : palette.sub,
                             ),
                           ),
                         ),
@@ -1227,7 +1363,7 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
             '$count 条',
             style: TextStyle(
               fontSize: 12,
-              color: kMuted,
+              color: palette.muted,
               fontFeatures: kTabularFigures,
             ),
           ),
@@ -1240,5 +1376,9 @@ class _StickyFilterHeaderDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(covariant _StickyFilterHeaderDelegate oldDelegate) =>
       oldDelegate.count != count ||
       oldDelegate.controller != controller ||
-      oldDelegate.isDark != isDark;
+      oldDelegate.palette.style != palette.style ||
+      oldDelegate.palette.isDark != palette.isDark ||
+      oldDelegate.palette.canvas != palette.canvas ||
+      oldDelegate.palette.mainButton != palette.mainButton ||
+      oldDelegate.palette.fill != palette.fill;
 }

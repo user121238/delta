@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../data/media_store.dart';
@@ -26,6 +27,8 @@ class TimelineEntryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = DeltaPalette.of(context);
+    final isChestnut = palette.style == DeltaThemeStyle.chestnut;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     final isDraft = entry.status == EntryStatuses.draft;
     final isPending = entry.status == EntryStatuses.pendingAi;
     final timeStr = entry.occurredAt.length >= 16 ? entry.occurredAt.substring(11, 16) : '--:--';
@@ -34,23 +37,272 @@ class TimelineEntryRow extends StatelessWidget {
       EntryKinds.meal => palette.amberAccent,
       EntryKinds.workout => palette.cobaltAccent,
       EntryKinds.weight => palette.indigoAccent,
-      _ => palette.ink,
+      _ => palette.muted,
     };
 
-    final (metricStr, metricColor) = formatEntryMetric(entry);
+    final (metricStr, rawMetricColor) = formatEntryMetric(entry);
+    final metricColor = (entry.kind == EntryKinds.meal && isChestnut && entry.knownKcal != null)
+        ? palette.accent
+        : rawMetricColor;
     final displaySummary = _displayEntrySummary(entry);
     final detailLine = formatEntryDetailLine(entry);
     final trimmedComment = entry.aiComment.replaceAll('\n', ' ').trim();
-    final hasRightVisual = entry.mediaUrls.isNotEmpty || entry.kind == EntryKinds.workout;
     final hasStatusTags = isDraft || isPending || entry.isHalved || entry.isHighSodium;
+
+    if (isChestnut) {
+      return _buildChestnutCard(
+        context,
+        palette,
+        timeStr: timeStr,
+        displaySummary: displaySummary,
+        detailLine: detailLine,
+        trimmedComment: trimmedComment,
+        metricStr: metricStr,
+        metricColor: metricColor,
+        isDraft: isDraft,
+        isPending: isPending,
+        hasStatusTags: hasStatusTags,
+      );
+    }
+
+    return _buildShanlanRow(
+      context,
+      palette,
+      textScale: textScale,
+      timeStr: timeStr,
+      dotColor: dotColor,
+      displaySummary: displaySummary,
+      detailLine: detailLine,
+      trimmedComment: trimmedComment,
+      metricStr: metricStr,
+      metricColor: metricColor,
+      isDraft: isDraft,
+      isPending: isPending,
+      hasStatusTags: hasStatusTags,
+    );
+  }
+
+  /// 轻迹 · 陪伴 — Individual floating rounded card per record, no timeline spine/dots.
+  Widget _buildChestnutCard(
+    BuildContext context,
+    DeltaPalette palette, {
+    required String timeStr,
+    required String displaySummary,
+    required String detailLine,
+    required String trimmedComment,
+    required String metricStr,
+    required Color metricColor,
+    required bool isDraft,
+    required bool isPending,
+    required bool hasStatusTags,
+  }) {
+    final subtitle = detailLine.isNotEmpty
+        ? '$timeStr · $detailLine'
+        : trimmedComment.isNotEmpty
+            ? '$timeStr · $trimmedComment'
+            : timeStr;
+
+    return Container(
+      key: ValueKey('delta-entry-row-${entry.id}'),
+      margin: EdgeInsets.only(bottom: isLast ? 0 : 10),
+      decoration: BoxDecoration(
+        color: isHighlighted ? palette.tint : palette.card,
+        borderRadius: BorderRadius.circular(palette.controlRadius),
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
+      ),
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: () {
+          HapticFeedback.mediumImpact();
+          onLongPress();
+        },
+        borderRadius: BorderRadius.circular(palette.controlRadius),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Transform.rotate(
+                angle: -0.05,
+                child: _buildCategoryOrMediaTile(palette, size: 46, radius: 15),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      displaySummary,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: palette.sub,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                    if (hasStatusTags) ...[
+                      const SizedBox(height: 5),
+                      _statusTagsWrap(palette, isDraft, isPending),
+                    ],
+                  ],
+                ),
+              ),
+              if (metricStr.isNotEmpty) ...[
+                const SizedBox(width: 10),
+                Text(
+                  metricStr,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w700,
+                    color: metricColor,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 山岚 · 浮光 — Unified grouped surface with left timestamp, vertical rail & colored dot.
+  Widget _buildShanlanRow(
+    BuildContext context,
+    DeltaPalette palette, {
+    required double textScale,
+    required String timeStr,
+    required Color dotColor,
+    required String displaySummary,
+    required String detailLine,
+    required String trimmedComment,
+    required String metricStr,
+    required Color metricColor,
+    required bool isDraft,
+    required bool isPending,
+    required bool hasStatusTags,
+  }) {
+    final stackTimeAbove = textScale >= 1.35 || MediaQuery.sizeOf(context).width < 340;
+    final timeColWidth = math.max(48.0, 44.0 * textScale.clamp(1.0, 1.34));
     final hasBothLines = detailLine.isNotEmpty && trimmedComment.isNotEmpty;
+
+    final bodyContent = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (stackTimeAbove) ...[
+          Text(
+            timeStr,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w500,
+              color: palette.muted,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+          const SizedBox(height: 2),
+        ],
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            _buildCategoryOrMediaTile(palette, size: 42, radius: 13),
+            const SizedBox(width: 11),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          displaySummary,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: palette.ink,
+                          ),
+                        ),
+                      ),
+                      if (metricStr.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          metricStr,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: metricColor,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (hasStatusTags) ...[
+                    const SizedBox(height: 4),
+                    _statusTagsWrap(palette, isDraft, isPending),
+                  ],
+                  if (detailLine.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      detailLine,
+                      maxLines: hasBothLines ? 1 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: kProseFontFamily,
+                        fontFamilyFallback: kProseFontFallback,
+                        fontSize: 12.5,
+                        height: 1.4,
+                        color: palette.sub,
+                      ),
+                    ),
+                  ],
+                  if (trimmedComment.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      trimmedComment,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: kProseFontFamily,
+                        fontFamilyFallback: kProseFontFallback,
+                        fontSize: 12,
+                        height: 1.35,
+                        color: palette.muted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
 
     return Container(
       key: ValueKey('delta-entry-row-${entry.id}'),
       decoration: isHighlighted
           ? BoxDecoration(
               color: palette.tint,
-              borderRadius: BorderRadius.circular(palette.controlRadius),
+              borderRadius: BorderRadius.circular(palette.controlRadius * 0.6),
             )
           : null,
       child: InkWell(
@@ -64,32 +316,32 @@ class TimelineEntryRow extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Left Time Column
-              SizedBox(
-                width: 46,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Align(
-                    alignment: Alignment.topRight,
-                    child: Text(
-                      timeStr,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: palette.muted,
-                        fontFeatures: kTabularFigures,
+              if (!stackTimeAbove)
+                SizedBox(
+                  width: timeColWidth,
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 15),
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: Text(
+                        timeStr,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: palette.muted,
+                          fontFeatures: kTabularFigures,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-
-              // Center Rail (Dot + Vertical Hairline)
               SizedBox(
-                width: 24,
+                width: 22,
                 child: Column(
                   children: [
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 20),
                     Container(
                       width: 8,
                       height: 8,
@@ -98,7 +350,7 @@ class TimelineEntryRow extends StatelessWidget {
                         shape: BoxShape.circle,
                         boxShadow: [
                           BoxShadow(
-                            color: isHighlighted ? palette.tint : palette.canvas,
+                            color: isHighlighted ? palette.tint : palette.card,
                             spreadRadius: 3,
                           ),
                         ],
@@ -115,118 +367,15 @@ class TimelineEntryRow extends StatelessWidget {
                   ],
                 ),
               ),
-
-              // Right Content Row
               Expanded(
                 child: Container(
-                  padding: EdgeInsets.only(bottom: isLast ? 4 : 16),
-                  margin: EdgeInsets.only(bottom: isLast ? 0 : 14),
+                  padding: EdgeInsets.fromLTRB(0, 12, 12, isLast ? 12 : 12),
                   decoration: BoxDecoration(
                     border: isLast
                         ? null
                         : Border(bottom: BorderSide(color: palette.hairline, width: 0.9)),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Row 1 (full width): Title left + Metric right — guarantees flush vertical alignment
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.baseline,
-                        textBaseline: TextBaseline.alphabetic,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              displaySummary,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: palette.ink,
-                              ),
-                            ),
-                          ),
-                          if (metricStr.isNotEmpty) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              metricStr,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: metricColor,
-                                fontFeatures: kTabularFigures,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (hasStatusTags ||
-                          detailLine.isNotEmpty ||
-                          trimmedComment.isNotEmpty ||
-                          hasRightVisual) ...[
-                        const SizedBox(height: 5),
-                        // Row 2: Compact body (<= 2 lines) + optional real media/route thumb
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (hasStatusTags) ...[
-                                    Wrap(
-                                      spacing: 6,
-                                      runSpacing: 4,
-                                      children: [
-                                        if (isDraft)
-                                          _inlineTag('AI 草稿 · 点此确认', palette.draftBg, palette.draftFg),
-                                        if (isPending)
-                                          _inlineTag('待整理', palette.draftBg, palette.draftFg),
-                                        if (entry.isHalved) _inlineTag('÷2 折算', palette.fill, palette.sub),
-                                        if (entry.isHighSodium)
-                                          _inlineTag('高钠', palette.highSodiumBg, palette.danger),
-                                      ],
-                                    ),
-                                    if (detailLine.isNotEmpty || trimmedComment.isNotEmpty)
-                                      const SizedBox(height: 5),
-                                  ],
-                                  if (detailLine.isNotEmpty)
-                                    Text(
-                                      detailLine,
-                                      maxLines: hasBothLines ? 1 : 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: kProseFontFamily,
-                                        fontFamilyFallback: kProseFontFallback,
-                                        fontSize: 13.5,
-                                        height: 1.45,
-                                        color: kSub,
-                                      ),
-                                    ),
-                                  if (trimmedComment.isNotEmpty) ...[
-                                    if (detailLine.isNotEmpty) const SizedBox(height: 3),
-                                    Text(
-                                      trimmedComment,
-                                      maxLines: hasBothLines ? 1 : 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontFamily: kProseFontFamily,
-                                        fontFamilyFallback: kProseFontFallback,
-                                        fontSize: 12.5,
-                                        height: 1.45,
-                                        color: kMuted,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            if (hasRightVisual) _buildRightThumb(),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
+                  child: bodyContent,
                 ),
               ),
             ],
@@ -236,84 +385,124 @@ class TimelineEntryRow extends StatelessWidget {
     );
   }
 
-  Widget _buildRightThumb() {
+  Widget _statusTagsWrap(DeltaPalette palette, bool isDraft, bool isPending) {
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        if (isDraft) _inlineTag('AI 草稿 · 点此确认', palette.draftBg, palette.draftFg),
+        if (isPending) _inlineTag('待整理', palette.draftBg, palette.draftFg),
+        if (entry.isHalved) _inlineTag('÷2 折算', palette.fill, palette.sub),
+        if (entry.isHighSodium) _inlineTag('高钠', palette.highSodiumBg, palette.danger),
+      ],
+    );
+  }
+
+  Widget _buildCategoryOrMediaTile(
+    DeltaPalette palette, {
+    required double size,
+    required double radius,
+  }) {
     if (entry.mediaUrls.isNotEmpty) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 12),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            LocalMediaThumb(
-              media: media,
-              relativeUrl: entry.mediaUrls.first,
-              galleryUrls: entry.mediaUrls,
-              size: 52,
-              borderRadius: 12,
-            ),
-            if (entry.mediaUrls.length > 1)
-              Positioned(
-                right: -4,
-                bottom: -4,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                  decoration: BoxDecoration(
-                    color: kInk,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: kCanvas, width: 1.5),
-                  ),
-                  child: Text(
-                    '+${entry.mediaUrls.length - 1}',
-                    style: TextStyle(
-                      fontSize: 9,
-                      fontWeight: FontWeight.w600,
-                      color: kOnInk,
-                      fontFeatures: kTabularFigures,
-                    ),
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          LocalMediaThumb(
+            media: media,
+            relativeUrl: entry.mediaUrls.first,
+            galleryUrls: entry.mediaUrls,
+            size: size,
+            borderRadius: radius,
+          ),
+          if (entry.mediaUrls.length > 1)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                decoration: BoxDecoration(
+                  color: palette.ink.withValues(alpha: 0.78),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '${entry.mediaUrls.length}',
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.onInk,
+                    fontFeatures: kTabularFigures,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       );
     }
 
-    if (entry.kind == EntryKinds.workout) {
-      return Container(
-        margin: const EdgeInsets.only(left: 12),
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(
-          color: kSurface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: kHairline),
+    final (icon, bg, fg) = switch (entry.kind) {
+      EntryKinds.meal => (
+          Icons.restaurant_rounded,
+          palette.isDark ? palette.amberSoftBg : palette.tint,
+          palette.amberAccent,
         ),
-        child: Center(
-          child: WorkoutRouteThumb(seed: entry.id, width: 38, height: 26),
+      EntryKinds.workout => (
+          Icons.directions_bike_rounded,
+          palette.isDark ? const Color(0xFF163838) : const Color(0xFFE3F5F1),
+          palette.positive,
         ),
-      );
-    }
+      EntryKinds.weight => (
+          Icons.monitor_weight_outlined,
+          palette.isDark ? const Color(0xFF2B2A4A) : const Color(0xFFECEBFF),
+          palette.indigoAccent,
+        ),
+      _ => (
+          Icons.edit_note_rounded,
+          palette.fill,
+          palette.sub,
+        ),
+    };
 
-    return const SizedBox.shrink();
-  }
-
-  String _displayEntrySummary(EntryItem item) {
-    final raw = item.summary.trim();
-    if (item.kind != EntryKinds.weight || item.jin == null) return raw;
-    final cleaned = raw
-        .replaceAll(RegExp(r'\s*\d+(?:\.\d+)?\s*(?:斤|kg|KG)\s*$'), '')
-        .replaceAll(RegExp(r'\s*[·•\-]\s*$'), '')
-        .trim();
-    if (cleaned.isEmpty) return '空腹晨重';
-    if (cleaned == '晨重') return '空腹晨重';
-    return cleaned;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      child: Icon(icon, size: size * 0.48, color: fg),
+    );
   }
 
   Widget _inlineTag(String label, Color bg, Color fg) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
-      child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: fg)),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: fg),
+      ),
     );
+  }
+
+  String _displayEntrySummary(EntryItem item) {
+    final raw = item.summary.trim();
+    if (item.kind != EntryKinds.weight || item.jin == null) {
+      if (raw.isNotEmpty) return raw;
+      final r = item.rawText.replaceAll('\n', ' ').trim();
+      if (r.isNotEmpty) return r.length > 18 ? '${r.substring(0, 18)}…' : r;
+      return switch (item.kind) {
+        EntryKinds.meal => '饮食记录',
+        EntryKinds.workout => '运动记录',
+        EntryKinds.weight => '体重记录',
+        _ => '随记',
+      };
+    }
+    final cleaned = raw
+        .replaceAll(RegExp(r'\s*\d+(?:\.\d+)?\s*(?:斤|kg|KG)\s*$'), '')
+        .replaceAll(RegExp(r'\s*[·•\-]\s*$'), '')
+        .trim();
+    if (cleaned.isEmpty || cleaned == '晨重') return '空腹晨重';
+    return cleaned;
   }
 }
 
@@ -325,12 +514,13 @@ Future<void> showNodeQuickMenu({
   required Future<void> Function() onToggleHalve,
   required VoidCallback onDelete,
 }) {
+  final palette = DeltaPalette.of(context);
   final timeStr = entry.occurredAt.length >= 16 ? entry.occurredAt.substring(11, 16) : '--:--';
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: kCanvas,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    backgroundColor: palette.card,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(palette.cardRadius)),
     ),
     builder: (ctx) => SafeArea(
       child: Padding(
@@ -344,7 +534,7 @@ Future<void> showNodeQuickMenu({
                 width: 36,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: kHairline,
+                  color: palette.hairline,
                   borderRadius: BorderRadius.circular(999),
                 ),
               ),
@@ -361,7 +551,7 @@ Future<void> showNodeQuickMenu({
                     style: TextStyle(
                       fontSize: 15.5,
                       fontWeight: FontWeight.w600,
-                      color: kInk,
+                      color: palette.ink,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -369,25 +559,25 @@ Future<void> showNodeQuickMenu({
                     '${entry.occurredDate} · $timeStr',
                     style: TextStyle(
                       fontSize: 12,
-                      color: kMuted,
+                      color: palette.muted,
                       fontFeatures: kTabularFigures,
                     ),
                   ),
                 ],
               ),
             ),
-            Divider(height: 1, color: kHairline),
+            Divider(height: 1, color: palette.hairline),
             ListTile(
-              leading: Icon(Icons.edit_outlined, size: 20, color: kInk),
-              title: Text('编辑', style: TextStyle(fontSize: 15, color: kInk)),
+              leading: Icon(Icons.edit_outlined, size: 20, color: palette.ink),
+              title: Text('编辑', style: TextStyle(fontSize: 15, color: palette.ink)),
               onTap: () {
                 Navigator.pop(ctx);
                 onEdit();
               },
             ),
             ListTile(
-              leading: Icon(Icons.copy_outlined, size: 20, color: kInk),
-              title: Text('再记一次（复制到今天）', style: TextStyle(fontSize: 15, color: kInk)),
+              leading: Icon(Icons.copy_outlined, size: 20, color: palette.ink),
+              title: Text('再记一次（复制到今天）', style: TextStyle(fontSize: 15, color: palette.ink)),
               onTap: () async {
                 Navigator.pop(ctx);
                 await onDuplicateToToday();
@@ -395,10 +585,10 @@ Future<void> showNodeQuickMenu({
             ),
             if (entry.kind == EntryKinds.meal)
               ListTile(
-                leading: Icon(Icons.exposure_neg_2_rounded, size: 20, color: kInk),
+                leading: Icon(Icons.exposure_neg_2_rounded, size: 20, color: palette.ink),
                 title: Text(
                   entry.isHalved ? '恢复整份（取消 ÷2）' : '÷2 双人份折半',
-                  style: TextStyle(fontSize: 15, color: kInk),
+                  style: TextStyle(fontSize: 15, color: palette.ink),
                 ),
                 onTap: () async {
                   Navigator.pop(ctx);
@@ -406,8 +596,8 @@ Future<void> showNodeQuickMenu({
                 },
               ),
             ListTile(
-              leading: Icon(Icons.delete_outline_rounded, size: 20, color: kDanger),
-              title: Text('移入回收站', style: TextStyle(fontSize: 15, color: kDanger)),
+              leading: Icon(Icons.delete_outline_rounded, size: 20, color: palette.danger),
+              title: Text('移入回收站', style: TextStyle(fontSize: 15, color: palette.danger)),
               onTap: () {
                 Navigator.pop(ctx);
                 onDelete();

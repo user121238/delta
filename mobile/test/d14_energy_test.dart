@@ -589,7 +589,7 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (ctx) => SizedBox(
-              height: HeroBand.preferredHeight(ctx),
+              height: HeroBand.preferredHeight(ctx, hasWorkout: true),
               child: HeroBand(
                 activeDateKey: _date,
                 today: _date,
@@ -774,7 +774,8 @@ void main() {
       });
       final entries = (await tester.runAsync(() => db.getEntries()))!;
       await pumpLiteToday(tester, db, MediaStore(tempDir), entries);
-      expect(find.text('0'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-lite-intake-$_date')), findsOneWidget);
+      expect(find.text('0'), findsNWidgets(2));
       expect(find.text('待补充'), findsNothing);
 
       await tester.tap(find.text('明确零热量').first);
@@ -816,7 +817,7 @@ void main() {
       final entries = (await tester.runAsync(() => db.getEntries()))!;
       await pumpLiteToday(tester, db, MediaStore(tempDir), entries);
       expect(find.text('待补充'), findsWidgets);
-      expect(find.text('300'), findsOneWidget);
+      expect(find.text('300'), findsWidgets);
 
       await tester.tap(find.text('原始载荷餐食').first);
       await tester.pumpAndSettle();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../data/app_db.dart';
@@ -12,10 +13,12 @@ import '../../models/voice_persona.dart';
 import '../../services/ai_client.dart';
 import '../entry_detail_page.dart';
 import '../saved_meals_page.dart';
+import '../timeline/hero_band.dart';
 import '../timeline/month_calendar_overlay.dart';
 import '../timeline/record_composer_sheet.dart';
 import '../timeline/timeline_models.dart';
 import '../timeline/weather_sheet.dart';
+import '../widgets/delta_scene_backdrop.dart';
 import '../widgets/network_consent.dart';
 import '../widgets/offline_food_sheet.dart';
 import '../widgets/shared_widgets.dart';
@@ -39,6 +42,7 @@ class LiteTodayPage extends StatefulWidget {
   final VoiceStyle voiceStyle;
   final ValueChanged<VoiceStyle> onVoiceStyleChanged;
   final VoidCallback onOpenAsk;
+  final VoidCallback? onOpenAppearance;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
   final FoodCatalogData? foodCatalog;
@@ -65,6 +69,7 @@ class LiteTodayPage extends StatefulWidget {
     required this.voiceStyle,
     required this.onVoiceStyleChanged,
     required this.onOpenAsk,
+    this.onOpenAppearance,
     required this.onRefresh,
     required this.onToast,
     this.foodCatalog,
@@ -163,13 +168,6 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     return '$mm月$dd日';
   }
 
-  String _weekdayLabel(String iso) {
-    final dt = DateTime.tryParse(iso);
-    if (dt == null) return '';
-    const names = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    return names[dt.weekday - 1];
-  }
-
   Future<void> _openCalendar() async {
     final rollups = computeDailyRollups(
       widget.entries,
@@ -230,104 +228,117 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     DailyEnergySummary energy,
   ) async {
     final date = widget.selectedDate;
+    final isToday = date == _todayIso;
     final localTags = List<String>.from(widget.bodyTags[date] ?? const <String>[]);
     await showDeltaBottomSheet<void>(
       context: context,
-      isScrollControlled: false,
+      isScrollControlled: true,
       padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
       builder: (ctx) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) {
           final palette = DeltaPalette.of(sheetCtx);
           final options = <String>{...widget.bodyTagOptions, ...localTags}.toList();
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '今天的能量与状态',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: palette.ink,
-                ),
+          final maxH = MediaQuery.sizeOf(sheetCtx).height * 0.80;
+          return ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxH),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(sheetCtx).bottom > 0 ? 8 : 0,
               ),
-              const SizedBox(height: 4),
-              Text(
-                '平时不必盯着看，想核对数字或打卡状态时点开就好',
-                style: TextStyle(fontSize: 12, color: palette.sub),
-              ),
-              const SizedBox(height: 14),
-              _kv(
-                palette,
-                '基础每日预算',
-                energy.baseBudgetKcal == null
-                    ? '待确认'
-                    : '${formatCommaInt(energy.baseBudgetKcal!)} kcal',
-              ),
-              _kv(
-                palette,
-                '运动加成 (${(widget.profile.exerciseBonusRatio * 100).round()}%)',
-                energy.exerciseBonusKcal == null
-                    ? '待确认'
-                    : '+${formatCommaInt(energy.exerciseBonusKcal!)} kcal',
-              ),
-              _kv(
-                palette,
-                '有效预算 / 已记小计',
-                '${energy.effectiveBudgetKcal == null ? '待确认' : '${formatCommaInt(energy.effectiveBudgetKcal!)} kcal'} / '
-                    '${energy.hasConfirmedMeal ? '${formatCommaInt(energy.intakeKcal)} kcal' : '未记录'}',
-              ),
-              _kv(
-                palette,
-                '剩余额度',
-                !energy.hasConfirmedMeal
-                    ? '未记录饮食'
-                    : energy.hasUnknownMealEnergy
-                        ? '热量待补充，不计算剩余'
-                        : energy.remainingKcal == null
-                            ? '预算待确认，不计算剩余'
-                            : energy.remainingKcal! < 0
-                                ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
-                                : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal',
-              ),
-              if (energy.hasConfirmedMeal)
-                Text(
-                  '按已记内容估算${date != localTodayIso() ? ' · 按当前设置回算' : ''}',
-                  style: TextStyle(fontSize: 11.5, color: palette.muted),
-                ),
-              _kv(
-                palette,
-                '蛋白 / 碳水 / 脂肪',
-                _formatDayMacrosText(rollup, energy),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '今日身体状态',
-                style: TextStyle(fontSize: 12, color: palette.sub),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final tag in options)
-                    ChoiceChip(
-                      label: Text(tag),
-                      selected: localTags.contains(tag),
-                      onSelected: (_) async {
-                        setSheetState(() {
-                          if (localTags.contains(tag)) {
-                            localTags.remove(tag);
-                          } else {
-                            localTags.add(tag);
-                          }
-                        });
-                        await widget.onToggleBodyTag?.call(date, tag);
-                      },
+                  Text(
+                    isToday ? '今天的能量与状态' : '${_shortDate(date)} 的能量与状态',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: palette.ink,
                     ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '平时不必盯着看，想核对数字或打卡状态时点开就好',
+                    style: TextStyle(fontSize: 12, color: palette.sub),
+                  ),
+                  const SizedBox(height: 14),
+                  _kv(
+                    palette,
+                    '基础每日预算',
+                    energy.baseBudgetKcal == null
+                        ? '待确认'
+                        : '${formatCommaInt(energy.baseBudgetKcal!)} kcal',
+                  ),
+                  _kv(
+                    palette,
+                    '运动加成 (${(widget.profile.exerciseBonusRatio * 100).round()}%)',
+                    energy.exerciseBonusKcal == null
+                        ? '待确认'
+                        : '+${formatCommaInt(energy.exerciseBonusKcal!)} kcal',
+                  ),
+                  _kv(
+                    palette,
+                    '有效预算 / 已记小计',
+                    '${energy.effectiveBudgetKcal == null ? '待确认' : '${formatCommaInt(energy.effectiveBudgetKcal!)} kcal'} / '
+                        '${energy.hasConfirmedMeal ? '${formatCommaInt(energy.intakeKcal)} kcal' : '未记录'}',
+                  ),
+                  _kv(
+                    palette,
+                    '剩余额度',
+                    !energy.hasConfirmedMeal
+                        ? '未记录饮食'
+                        : energy.hasUnknownMealEnergy
+                            ? '热量待补充，不计算剩余'
+                            : energy.remainingKcal == null
+                                ? '预算待确认，不计算剩余'
+                                : energy.remainingKcal! < 0
+                                    ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
+                                    : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal',
+                  ),
+                  if (energy.hasConfirmedMeal)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        '按已记内容估算${!isToday ? ' · 按当前设置回算' : ''}',
+                        style: TextStyle(fontSize: 11.5, color: palette.muted),
+                      ),
+                    ),
+                  _kv(
+                    palette,
+                    '蛋白 / 碳水 / 脂肪',
+                    _formatDayMacrosText(rollup, energy),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    isToday ? '今日身体状态' : '当日身体状态',
+                    style: TextStyle(fontSize: 12, color: palette.sub),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final tag in options)
+                        ChoiceChip(
+                          label: Text(tag),
+                          selected: localTags.contains(tag),
+                          onSelected: (_) async {
+                            setSheetState(() {
+                              if (localTags.contains(tag)) {
+                                localTags.remove(tag);
+                              } else {
+                                localTags.add(tag);
+                              }
+                            });
+                            await widget.onToggleBodyTag?.call(date, tag);
+                          },
+                        ),
+                    ],
+                  ),
                 ],
               ),
-            ],
+            ),
           );
         },
       ),
@@ -343,14 +354,15 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
     );
     await showDeltaBottomSheet<void>(
       context: context,
-      isScrollControlled: false,
+      isScrollControlled: true,
       padding: const EdgeInsets.fromLTRB(22, 14, 22, 24),
       builder: (ctx) {
         final palette = DeltaPalette.of(ctx);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        return SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Text(
               entry.summary.trim().isNotEmpty ? entry.summary : entry.rawText,
               style: TextStyle(
@@ -541,6 +553,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
               ],
             ),
           ],
+          ),
         );
       },
     );
@@ -973,20 +986,43 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: palette.hairline)),
       ),
-      child: Row(
-        children: [
-          Text(label, style: TextStyle(fontSize: 13.5, color: palette.sub)),
-          const Spacer(),
-          Text(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+          final stacked = constraints.maxWidth < 340 || textScale >= 1.25;
+          final labelWidget = Text(
+            label,
+            style: TextStyle(fontSize: 13.5, color: palette.sub),
+          );
+          final valueWidget = Text(
             value,
+            textAlign: stacked ? TextAlign.left : TextAlign.right,
             style: TextStyle(
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
               color: palette.ink,
               fontFeatures: kTabularFigures,
             ),
-          ),
-        ],
+          );
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                labelWidget,
+                const SizedBox(height: 3),
+                valueWidget,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(flex: 5, child: labelWidget),
+              const SizedBox(width: 12),
+              Expanded(flex: 6, child: valueWidget),
+            ],
+          );
+        },
       ),
     );
   }
@@ -1001,6 +1037,8 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   @override
   Widget build(BuildContext context) {
     final palette = DeltaPalette.of(context);
+    final sceneTokens = DeltaSceneTokens.of(palette);
+    final isChestnut = palette.style == DeltaThemeStyle.chestnut;
     final persona = VoicePersona(widget.voiceStyle);
     final date = widget.selectedDate;
     final today = _todayIso;
@@ -1041,13 +1079,6 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         ? _cachedPoem!
         : pickDailyPoem(date, weatherCondition: weather?.condition);
 
-    final parts = persona.heroHeadlineParts(
-      isToday: isToday,
-      dateShortLabel: _shortDate(date),
-      energy: energy,
-      workout: rollup.workoutEntry,
-      weather: weather,
-    );
     final subline = persona.heroSubline(
       energy: energy,
       hasHighSodium: hasHighSodium,
@@ -1055,526 +1086,839 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       weightDeltaJin: rollup.weightDelta,
     );
 
-    return Stack(
-      children: [
-        ListView(
-          padding: const EdgeInsets.fromLTRB(22, 10, 22, 106),
+    final hasMeal = energy.hasConfirmedMeal;
+    final isOver = remaining != null && remaining < 0;
+    final bonus = energy.exerciseBonusKcal;
+    final budgetTooltipMsg = effectiveBudget == null
+        ? '有效预算待确认 · 运动 ${formatCommaInt(energy.workoutKcal)} kcal\n不计算剩余额度'
+        : '有效预算 ${formatCommaInt(effectiveBudget)} kcal'
+            '${energy.baseBudgetKcal != null && bonus != null && bonus > 0 ? '（基础 ${formatCommaInt(energy.baseBudgetKcal!)} + 运动加成 ${formatCommaInt(bonus)}）' : ''}'
+            '\n${!hasMeal ? '尚无饮食记录' : energy.hasUnknownMealEnergy ? '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · 热量待补充' : '摄入 ${formatCommaInt(energy.intakeKcal)} kcal'}'
+            ' · 运动 ${formatCommaInt(energy.workoutKcal)} kcal';
+
+    final showLiteKcalUnit =
+        hasMeal && !(energy.hasUnknownMealEnergy && energy.intakeKcal == 0);
+    final liteMetricValue = !hasMeal
+        ? (energy.hasPendingMeal ? '饮食待确认' : '尚无饮食记录')
+        : energy.hasUnknownMealEnergy && energy.intakeKcal == 0
+            ? '待补充'
+            : energy.hasUnknownMealEnergy || remaining == null
+                ? formatCommaInt(energy.intakeKcal)
+                : isOver
+                    ? '超出 ${formatCommaInt(remaining.abs())}'
+                    : formatCommaInt(remaining);
+    final liteMetricLabel = !hasMeal
+        ? (isToday ? '轻轻记一笔' : _shortDate(date))
+        : energy.hasUnknownMealEnergy || remaining == null
+            ? '已记小计'
+            : isOver
+                ? '超出有效预算'
+                : !isToday
+                    ? '当日剩余'
+                    : (isChestnut ? '今天还剩' : '剩余热量');
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 820;
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.6);
+        final narrow = constraints.maxWidth < 350;
+        final showInlineDate = isToday && constraints.maxWidth >= 375 && textScale < 1.25;
+        final greeting = !isToday || !showInlineDate
+            ? _shortDate(date)
+            : (DateTime.now().hour < 11
+                ? '早安'
+                : DateTime.now().hour < 18
+                    ? '下午好'
+                    : '晚安');
+        final compactWeatherText = (weather != null && constraints.maxWidth < 400 && weather.tempCurrent != null)
+            ? '${weather.tempCurrent}°'
+            : (weather?.displayText ?? solarTerm?.name ?? '');
+        final sceneHeight =
+            (narrow ? 256.0 : 258.0) +
+                (isChestnut ? 18.0 : 0.0) +
+                math.max(0.0, textScale - 1.0) * 140.0;
+
+        final heroContent = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Quiet top header
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                InkWell(
-                  onTap: _openCalendar,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-                    child: Row(
-                      children: [
-                        Text(
-                          _shortDate(date),
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                            color: palette.ink,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          _weekdayLabel(date),
-                          style: TextStyle(fontSize: 13, color: palette.muted),
-                        ),
-                        Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          size: 18,
-                          color: palette.muted,
-                        ),
-                      ],
-                    ),
-                  ),
+                Icon(
+                  isOver ? Icons.warning_amber_rounded : Icons.local_fire_department_rounded,
+                  size: 15,
+                  color: isOver ? palette.danger : sceneTokens.flameColor,
                 ),
-                if (!isToday) ...[
-                  const SizedBox(width: 6),
-                  TextButton(
-                    onPressed: () => widget.onSelectDate(today),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    liteMetricLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: sceneTokens.heroInk,
                     ),
-                    child: Text(
-                      '回今天',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: palette.amberAccent,
-                      ),
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                InkWell(
-                  onTap: _openWeather,
-                  borderRadius: BorderRadius.circular(16),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-                    child: Text(
-                      weather != null ? weather.displayText : '天气',
-                      style: TextStyle(fontSize: 12.5, color: palette.sub),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: widget.onOpenAsk,
-                  tooltip: '顺便聊聊',
-                  icon: Icon(
-                    Icons.auto_awesome_outlined,
-                    size: 19,
-                    color: palette.ink,
                   ),
                 ),
               ],
             ),
-
-            const SizedBox(height: 22),
-
-            // Human narrative headline
-            Text.rich(
-              TextSpan(
+            const SizedBox(height: 2),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
                 children: [
-                  for (final seg in parts)
-                    TextSpan(
-                      text: seg.text,
+                  Text(
+                    liteMetricValue,
+                    style: TextStyle(
+                      fontSize: !hasMeal ? 22 : (isChestnut ? 36 : 40),
+                      height: 1.06,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.8,
+                      color: isOver ? palette.danger : sceneTokens.heroDigitColor,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                  if (showLiteKcalUnit) ...[
+                    const SizedBox(width: 4),
+                    Text(
+                      'kcal',
                       style: TextStyle(
-                        color: seg.isOver
-                            ? palette.danger
-                            : seg.isAccent
-                                ? palette.amberAccent
-                                : palette.ink,
-                        fontWeight: (seg.isAccent || seg.isOver)
-                            ? FontWeight.w700
-                            : FontWeight.w600,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: sceneTokens.heroSub,
                       ),
                     ),
+                  ],
                 ],
               ),
-              style: const TextStyle(
-                fontSize: 25,
-                height: 1.42,
-                letterSpacing: -0.4,
-                fontFeatures: kTabularFigures,
-              ),
             ),
+          ],
+        );
 
-            const SizedBox(height: 12),
-            Text(
-              subline,
-              style: TextStyle(
-                fontSize: 14,
-                height: 1.65,
-                color: palette.sub,
+        final scenicHero = Container(
+          height: sceneHeight,
+          margin: isWide ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : EdgeInsets.zero,
+          decoration: BoxDecoration(
+            color: palette.card,
+            borderRadius: isWide
+                ? BorderRadius.circular(palette.cardRadius)
+                : BorderRadius.vertical(bottom: Radius.circular(palette.cardRadius)),
+            border: isWide ? palette.cardBorder : null,
+            boxShadow: palette.cardShadow,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: DeltaSceneBackdrop(
+                  style: palette.style,
+                  isDark: palette.isDark,
+                  compact: narrow,
+                ),
               ),
-            ),
-
-            // Single 4px breath bar
-            const SizedBox(height: 22),
-            InkWell(
-              onTap: () => _openBudgetSheet(rollup, energy),
-              borderRadius: BorderRadius.circular(10),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+              Padding(
+                padding: EdgeInsets.fromLTRB(narrow ? 14 : 18, 10, narrow ? 14 : 18, 14),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(99),
-                      child: Container(
-                        height: 4,
-                        width: double.infinity,
-                        color: palette.surface,
-                        alignment: Alignment.centerLeft,
-                        child: FractionallySizedBox(
-                          widthFactor: ratio,
-                          child: Container(
-                          color: remaining != null && remaining < 0
-                                ? palette.danger
-                                : palette.amberAccent,
+                    Row(
+                      children: [
+                        Flexible(
+                          child: InkWell(
+                            onTap: _openCalendar,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      greeting,
+                                      style: TextStyle(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: sceneTokens.heroInk,
+                                      ),
+                                    ),
+                                    if (showInlineDate) ...[
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _shortDate(date),
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: sceneTokens.heroSub,
+                                          fontFeatures: kTabularFigures,
+                                        ),
+                                      ),
+                                    ],
+                                    Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      size: 18,
+                                      color: sceneTokens.heroSub,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ),
+                        if (!isToday) ...[
+                          const SizedBox(width: 6),
+                          InkWell(
+                            onTap: () => widget.onSelectDate(today),
+                            borderRadius: BorderRadius.circular(999),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: sceneTokens.headerChipBg,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: sceneTokens.headerChipBorder,
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: Text(
+                                '回今天',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: sceneTokens.heroInk,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: 6),
+                        if (weather != null || solarTerm != null) ...[
+                          Flexible(
+                            fit: FlexFit.loose,
+                            child: InkWell(
+                              onTap: _openWeather,
+                              borderRadius: BorderRadius.circular(999),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: sceneTokens.headerChipBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: sceneTokens.headerChipBorder,
+                                    width: 0.8,
+                                  ),
+                                ),
+                                child: Text(
+                                  compactWeatherText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: sceneTokens.heroInk,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        if (widget.onOpenAppearance != null) ...[
+                          Tooltip(
+                            message: '外观与主题',
+                            child: Material(
+                              type: MaterialType.transparency,
+                              child: InkWell(
+                                onTap: widget.onOpenAppearance,
+                                customBorder: const CircleBorder(),
+                                child: SizedBox(
+                                  width: 44,
+                                  height: 44,
+                                  child: Center(
+                                    child: Container(
+                                      width: 34,
+                                      height: 34,
+                                      decoration: BoxDecoration(
+                                        color: sceneTokens.headerChipBg,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: sceneTokens.headerChipBorder,
+                                          width: 0.8,
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        Icons.palette_outlined,
+                                        size: 16.5,
+                                        color: sceneTokens.heroInk,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        Tooltip(
+                          message: '顺便聊聊',
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: InkWell(
+                              onTap: widget.onOpenAsk,
+                              customBorder: const CircleBorder(),
+                              child: SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Center(
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: sceneTokens.headerChipBg,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: sceneTokens.headerChipBorder,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      Icons.auto_awesome_outlined,
+                                      size: 16.5,
+                                      color: sceneTokens.heroInk,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    FractionallySizedBox(
+                      widthFactor: isChestnut
+                          ? (narrow ? 0.56 : 0.54)
+                          : (narrow ? 0.62 : 0.58),
+                      alignment: Alignment.centerLeft,
+                      child: isChestnut
+                          ? Transform.rotate(
+                              angle: -0.025,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                decoration: BoxDecoration(
+                                  color: sceneTokens.numberBubbleBg,
+                                  borderRadius: const BorderRadius.only(
+                                    topLeft: Radius.circular(22),
+                                    topRight: Radius.circular(22),
+                                    bottomLeft: Radius.circular(22),
+                                    bottomRight: Radius.circular(8),
+                                  ),
+                                  border: Border.all(color: sceneTokens.numberBubbleBorder),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: sceneTokens.numberBubbleShadow,
+                                      offset: const Offset(0, 4),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                                child: heroContent,
+                              ),
+                            )
+                          : heroContent,
+                    ),
+                    const SizedBox(height: 12),
+                    DeltaBudgetStrip(
+                      dateKey: date,
+                      energy: energy,
+                      sceneTokens: sceneTokens,
+                      keyPrefix: 'lite',
+                      tooltipMessage: budgetTooltipMsg,
+                      onTap: () => _openBudgetSheet(rollup, energy),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+
+        final bodyList = ListView(
+          padding: EdgeInsets.fromLTRB(
+            0,
+            0,
+            0,
+            148 + MediaQuery.paddingOf(context).bottom,
+          ),
+          children: [
+            scenicHero,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    subline,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.55,
+                      color: palette.sub,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  // Compact breath progress bar (tap to open budget sheet)
+                  InkWell(
+                    onTap: () => _openBudgetSheet(rollup, energy),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(99),
+                            child: Container(
+                              height: 4,
+                              width: double.infinity,
+                              color: palette.surface,
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: ratio,
+                                child: Container(
+                                  color: isOver ? palette.danger : palette.accent,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                !energy.hasConfirmedMeal
+                                    ? '尚未记录饮食'
+                                    : energy.hasUnknownMealEnergy
+                                        ? '热量待补充'
+                                        : '按已记内容估算${!isToday ? ' · 按当前设置回算' : ''}',
+                                style: TextStyle(fontSize: 11.5, color: palette.muted),
+                              ),
+                              Text(
+                                !energy.hasConfirmedMeal
+                                    ? '不计算剩余额度'
+                                    : energy.hasUnknownMealEnergy
+                                        ? '不计算剩余'
+                                        : remaining == null
+                                            ? '预算待确认 · 不计算剩余'
+                                            : '有效预算 ${formatCommaInt(effectiveBudget!)} · '
+                                                '${isOver ? '超出 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: remaining != null ? FontWeight.w600 : FontWeight.w400,
+                                  color: isOver ? palette.danger : palette.sub,
+                                  fontFeatures: kTabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          energy.hasConfirmedMeal
-                              ? energy.hasUnknownMealEnergy
-                                  ? '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal'
-                                  : '已吃 ${formatCommaInt(energy.intakeKcal)} kcal'
-                              : '尚未记录饮食',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: palette.muted,
-                            fontFeatures: kTabularFigures,
+                  ),
+
+                  const SizedBox(height: 14),
+                  if (_quickParsingText != null) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                      decoration: BoxDecoration(
+                        color: palette.surface,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 12,
+                            height: 12,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.8,
+                              color: palette.amberAccent,
+                            ),
                           ),
-                        ),
-                        Flexible(
-                          child: Text(
-                            !energy.hasConfirmedMeal
-                                ? '不计算剩余额度'
-                                : energy.hasUnknownMealEnergy
-                                    ? '热量待补充 · 不计算剩余'
-                                    : remaining == null
-                                        ? '预算待确认 · 不计算剩余'
-                                        : '有效预算 ${formatCommaInt(effectiveBudget!)} · '
-                                            '${remaining < 0 ? '超出 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}',
-                            textAlign: TextAlign.right,
-                            overflow: TextOverflow.ellipsis,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _quickParsingText!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, color: palette.sub),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _cancelQuickParsing,
+                            style: TextButton.styleFrom(
+                              minimumSize: Size.zero,
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text('取消', style: TextStyle(fontSize: 12, color: palette.muted)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 2,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            isToday
+                                ? (isChestnut ? '今天的小事' : '今日痕迹')
+                                : '当日记录',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              color: palette.ink,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            energy.dietStatus.label,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: energy.isClosed ? palette.emeraldAccent : palette.sub,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (energy.canCloseDiet)
+                            TextButton(
+                              key: ValueKey('lite-close-diet-$date'),
+                              onPressed: () async {
+                                final ok = await widget.db.closeDietDay(date);
+                                await widget.onRefresh();
+                                if (ok) widget.onToast('已收尾当日饮食记录');
+                              },
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 44),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                              ),
+                              child: Text(
+                                isToday ? '今天就这些了' : '确认当日记录完整',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.accent,
+                                ),
+                              ),
+                            )
+                          else if (energy.isClosed)
+                            TextButton(
+                              key: ValueKey('lite-reopen-diet-$date'),
+                              onPressed: () async {
+                                await widget.db.reopenDietDay(date);
+                                await widget.onRefresh();
+                                widget.onToast('已重新打开当日记录');
+                              },
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(44, 44),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                tapTargetSize: MaterialTapTargetSize.padded,
+                              ),
+                              child: Text('重新打开', style: TextStyle(fontSize: 11.5, color: palette.sub)),
+                            ),
+                          const SizedBox(width: 4),
+                          Text(
+                            '${dayEntries.length} 条',
                             style: TextStyle(
                               fontSize: 12,
                               color: palette.muted,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                    if (energy.hasConfirmedMeal) ...[
-                      const SizedBox(height: 4),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '按已记内容估算${!isToday ? ' · 按当前设置回算' : ''}',
-                          style: TextStyle(fontSize: 11, color: palette.muted),
-                        ),
+                        ],
                       ),
                     ],
-                  ],
-                ),
-              ),
-            ),
+                  ),
+                  if (energy.isReopened &&
+                      energy.dietStatus != DailyDietStatus.completed)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(
+                        '记录已变更，请重新确认',
+                        style: TextStyle(fontSize: 11.5, color: palette.amberAccent),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
 
-            const SizedBox(height: 22),
-            if (_quickParsingText != null) ...[
-              Container(
-                margin: const EdgeInsets.only(bottom: 16),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.8,
-                        color: palette.amberAccent,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _quickParsingText!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: palette.sub,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: _cancelQuickParsing,
-                      style: TextButton.styleFrom(
-                        minimumSize: Size.zero,
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(
-                        '取消',
-                        style: TextStyle(fontSize: 12, color: palette.muted),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '今日痕迹',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.muted,
-                        letterSpacing: 0.4,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      energy.dietStatus.label,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: energy.isClosed ? palette.emeraldAccent : palette.sub,
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (energy.canCloseDiet)
-                      TextButton(
-                        key: ValueKey('lite-close-diet-$date'),
-                        onPressed: () async {
-                          final ok = await widget.db.closeDietDay(date);
-                          await widget.onRefresh();
-                          if (ok) widget.onToast('已收尾当日饮食记录');
-                        },
-                        style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
+                  if (dayEntries.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 34),
+                      child: Center(
                         child: Text(
-                          '今天就这些了',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: palette.ink,
-                          ),
+                          isToday
+                              ? '今天还空着，点下面随便说一句就行'
+                              : '这天还空着，点下面就能补记',
+                          style: TextStyle(fontSize: 13.5, color: palette.muted),
                         ),
+                      ),
+                    )
+                  else if (isChestnut)
+                    for (var i = 0; i < dayEntries.length; i++)
+                      _buildEntryRow(
+                        palette,
+                        persona,
+                        dayEntries[i],
+                        isLast: i == dayEntries.length - 1,
+                        asCard: true,
+                        maxWidth: constraints.maxWidth,
                       )
-                    else if (energy.isClosed)
-                      TextButton(
-                        key: ValueKey('lite-reopen-diet-$date'),
-                        onPressed: () async {
-                          await widget.db.reopenDietDay(date);
-                          await widget.onRefresh();
-                          widget.onToast('已重新打开当日记录');
-                        },
-                        style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          '重新打开',
-                          style: TextStyle(fontSize: 11.5, color: palette.sub),
-                        ),
-                      ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '${dayEntries.length} 条',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: palette.muted,
-                        fontFeatures: kTabularFigures,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            if (energy.isReopened &&
-                energy.dietStatus != DailyDietStatus.completed)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '记录已变更，请重新确认',
-                  style: TextStyle(fontSize: 11.5, color: palette.amberAccent),
-                ),
-              ),
-            const SizedBox(height: 4),
-
-            if (dayEntries.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 34),
-                child: Center(
-                  child: Text(
-                    '今天还空着，点下面随便说一句就行',
-                    style: TextStyle(fontSize: 13.5, color: palette.muted),
-                  ),
-                ),
-              )
-            else
-              for (final entry in dayEntries)
-                _buildEntryRow(palette, persona, entry),
-
-            if (widget.dailyPoemEnabled) ...[
-              const SizedBox(height: 36),
-              InkWell(
-                onTap: poem.hasFullText
-                    ? () => setState(() => _poemExpanded = !_poemExpanded)
-                    : null,
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-                  child: Column(
-                    children: [
-                      Text(
-                        '“${poem.text}”',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          height: 1.8,
-                          color: palette.sub,
-                          letterSpacing: 0.4,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        solarTerm != null
-                            ? '${poem.author} · ${solarTerm.name}'
-                            : poem.author,
-                        style: TextStyle(fontSize: 11.5, color: palette.muted),
-                      ),
-                      if (_poemExpanded && poem.hasFullText) ...[
-                        const SizedBox(height: 12),
-                        Divider(height: 1, color: palette.hairline),
-                        const SizedBox(height: 12),
-                        if (poem.title != null)
-                          Text(
-                            '《${poem.title}》',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              color: palette.ink,
-                            ),
-                          ),
-                        const SizedBox(height: 4),
-                        for (final line in poem.fullLines)
-                          Text(
-                            line,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 13,
-                              height: 1.9,
-                              color: line.contains(poem.text)
-                                  ? palette.amberAccent
-                                  : palette.sub,
-                            ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ],
-        ),
-
-        // Bottom floating capture dock
-        Positioned(
-          left: 20,
-          right: 20,
-          bottom: 14,
-          child: Row(
-            children: [
-              Expanded(
-                child: Material(
-                  color: palette.canvas,
-                  elevation: 3,
-                  shadowColor: Colors.black.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(99),
-                  child: InkWell(
-                    onTap: () => _openQuickCaptureSheet(remainingKcal: remaining),
-                    borderRadius: BorderRadius.circular(99),
-                    child: Container(
-                      height: 48,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                  else
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(99),
-                        border: Border.all(color: palette.hairline),
+                        color: palette.card,
+                        borderRadius: BorderRadius.circular(palette.cardRadius),
+                        border: palette.cardBorder,
+                        boxShadow: palette.cardShadow,
                       ),
-                      child: Row(
+                      child: Column(
                         children: [
-                          Icon(Icons.add_rounded, size: 19, color: palette.sub),
-                          const SizedBox(width: 8),
-                          Text(
-                            '说一句话，记下此刻…',
-                            style: TextStyle(fontSize: 14, color: palette.sub),
-                          ),
+                          for (var i = 0; i < dayEntries.length; i++)
+                            _buildEntryRow(
+                              palette,
+                              persona,
+                              dayEntries[i],
+                              isLast: i == dayEntries.length - 1,
+                              asCard: false,
+                              maxWidth: constraints.maxWidth,
+                            ),
                         ],
                       ),
                     ),
-                  ),
-                ),
+
+                  if (widget.dailyPoemEnabled) ...[
+                    const SizedBox(height: 28),
+                    InkWell(
+                      onTap: poem.hasFullText
+                          ? () => setState(() => _poemExpanded = !_poemExpanded)
+                          : null,
+                      borderRadius: BorderRadius.circular(12),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                        child: Column(
+                          children: [
+                            Text(
+                              '“${poem.text}”',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 14,
+                                height: 1.8,
+                                color: palette.sub,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              solarTerm != null
+                                  ? '${poem.author} · ${solarTerm.name}'
+                                  : poem.author,
+                              style: TextStyle(fontSize: 11.5, color: palette.muted),
+                            ),
+                            if (_poemExpanded && poem.hasFullText) ...[
+                              const SizedBox(height: 12),
+                              Divider(height: 1, color: palette.hairline),
+                              const SizedBox(height: 12),
+                              if (poem.title != null)
+                                Text(
+                                  '《${poem.title}》',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: palette.ink,
+                                  ),
+                                ),
+                              const SizedBox(height: 4),
+                              for (final line in poem.fullLines)
+                                Text(
+                                  line,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    height: 1.9,
+                                    color: line.contains(poem.text)
+                                        ? palette.amberAccent
+                                        : palette.sub,
+                                  ),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              const SizedBox(width: 8),
-              Material(
-                color: palette.canvas,
-                elevation: 2,
-                shadowColor: Colors.black.withValues(alpha: 0.12),
-                shape: const CircleBorder(),
-                child: InkWell(
-                  onTap: () async {
-                    final created = await showSavedMealPickerSheet(
-                      context: context,
-                      db: widget.db,
-                      targetDate: widget.selectedDate,
-                      onRefresh: widget.onRefresh,
-                    );
-                    if (created != null && mounted) {
-                      widget.onToast('已记入常用餐「${created.summary}」');
-                    }
-                  },
-                  customBorder: const CircleBorder(),
-                  child: Tooltip(
-                    message: '常用餐',
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: palette.hairline),
-                      ),
-                      child: Icon(
-                        Icons.restaurant_menu_rounded,
-                        size: 20,
-                        color: palette.ink,
-                      ),
+            ),
+          ],
+        );
+
+        final constrainedBody = isWide
+            ? Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 960),
+                  child: bodyList,
+                ),
+              )
+            : bodyList;
+
+        return Stack(
+          children: [
+            constrainedBody,
+            // Bottom floating capture dock (centered & bounded on wide viewports)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 14,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 18),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Material(
+                            color: palette.card,
+                            elevation: 3,
+                            shadowColor: Colors.black.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(99),
+                            child: InkWell(
+                              onTap: () => _openQuickCaptureSheet(remainingKcal: remaining),
+                              borderRadius: BorderRadius.circular(99),
+                              child: Container(
+                                height: 48,
+                                padding: const EdgeInsets.symmetric(horizontal: 18),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(color: palette.hairline),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(Icons.add_rounded, size: 19, color: palette.sub),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        '说一句话，记下此刻…',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(fontSize: 14, color: palette.sub),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Material(
+                          color: palette.card,
+                          elevation: 2,
+                          shadowColor: Colors.black.withValues(alpha: 0.12),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            onTap: () async {
+                              final created = await showSavedMealPickerSheet(
+                                context: context,
+                                db: widget.db,
+                                targetDate: widget.selectedDate,
+                                onRefresh: widget.onRefresh,
+                              );
+                              if (created != null && mounted) {
+                                widget.onToast('已记入常用餐「${created.summary}」');
+                              }
+                            },
+                            customBorder: const CircleBorder(),
+                            child: Tooltip(
+                              message: '常用餐',
+                              child: Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: palette.hairline),
+                                ),
+                                child: Icon(
+                                  Icons.restaurant_menu_rounded,
+                                  size: 20,
+                                  color: palette.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Material(
+                          color: palette.mainButton,
+                          elevation: 3,
+                          shadowColor: palette.mainButton.withValues(alpha: 0.35),
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            onTap: _openFullComposer,
+                            customBorder: const CircleBorder(),
+                            child: SizedBox(
+                              width: 48,
+                              height: 48,
+                              child: Icon(
+                                Icons.camera_alt_outlined,
+                                size: 20,
+                                color: palette.onMainButton,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 8),
-              Material(
-                color: palette.amberAccent,
-                elevation: 3,
-                shadowColor: palette.amberAccent.withValues(alpha: 0.35),
-                shape: const CircleBorder(),
-                child: InkWell(
-                  onTap: _openFullComposer,
-                  customBorder: const CircleBorder(),
-                  child: const SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: Icon(
-                      Icons.camera_alt_outlined,
-                      size: 20,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 
   Widget _buildEntryRow(
     DeltaPalette palette,
     VoicePersona persona,
-    EntryItem entry,
-  ) {
+    EntryItem entry, {
+    bool isLast = false,
+    bool asCard = false,
+    double maxWidth = 390,
+  }) {
     final hhmm =
         entry.occurredAt.length >= 16 ? entry.occurredAt.substring(11, 16) : '--:--';
     final title = entry.summary.trim().isNotEmpty ? entry.summary.trim() : entry.rawText;
@@ -1582,6 +1926,9 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       entry,
       exerciseBonusRatio: widget.profile.exerciseBonusRatio,
     );
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final timeColWidth = math.max(46.0, 44.0 * textScale.clamp(1.0, 1.55));
+    final stackTimeAbove = maxWidth < 340 && textScale >= 1.3;
 
     Widget right;
     if (entry.status == EntryStatuses.draft) {
@@ -1630,8 +1977,10 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         knownKcal == null ? '待补充' : formatCommaInt(knownKcal),
         style: TextStyle(
           fontSize: knownKcal == null ? 12.5 : 14,
-          fontWeight: FontWeight.w600,
-          color: knownKcal == null ? palette.muted : palette.ink,
+          fontWeight: FontWeight.w700,
+          color: knownKcal == null
+              ? palette.muted
+              : (asCard ? palette.accent : palette.ink),
           fontFeatures: kTabularFigures,
         ),
       );
@@ -1640,8 +1989,8 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         '-${formatCommaInt(entry.activeKcal)}',
         style: TextStyle(
           fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: palette.emeraldAccent,
+          fontWeight: FontWeight.w700,
+          color: palette.positive,
           fontFeatures: kTabularFigures,
         ),
       );
@@ -1667,30 +2016,99 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       right = const SizedBox.shrink();
     }
 
+    if (asCard) {
+      final subtitle = remark.isNotEmpty ? '$hhmm · $remark' : hhmm;
+      return Container(
+        margin: EdgeInsets.only(bottom: isLast ? 0 : 10),
+        decoration: BoxDecoration(
+          color: palette.card,
+          borderRadius: BorderRadius.circular(palette.controlRadius),
+          border: palette.cardBorder,
+          boxShadow: palette.cardShadow,
+        ),
+        child: InkWell(
+          onTap: () => _openEntryDetailSheet(entry),
+          borderRadius: BorderRadius.circular(palette.controlRadius),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: _dotColorForKind(palette, entry.kind),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.4,
+                          color: palette.sub,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                right,
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return InkWell(
       onTap: () => _openEntryDetailSheet(entry),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: palette.hairline)),
+          border: isLast ? null : Border(bottom: BorderSide(color: palette.hairline)),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 42,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  hhmm,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: palette.muted,
-                    fontFeatures: kTabularFigures,
+            if (!stackTimeAbove) ...[
+              SizedBox(
+                width: timeColWidth,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    hhmm,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: palette.muted,
+                      fontFeatures: kTabularFigures,
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
             Padding(
               padding: const EdgeInsets.only(top: 7, right: 10),
               child: Container(
@@ -1706,9 +2124,22 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (stackTimeAbove) ...[
+                    Text(
+                      hhmm,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: palette.muted,
+                        fontFeatures: kTabularFigures,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
                   Text(
                     title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 15,
