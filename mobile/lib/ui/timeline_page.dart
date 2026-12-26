@@ -46,6 +46,8 @@ class TimelinePage extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
   final String Function()? todayProvider;
+  final DateTime Function()? nowProvider;
+  final bool isActiveTab;
   final http.Client Function()? httpClientFactory;
 
   const TimelinePage({
@@ -77,6 +79,8 @@ class TimelinePage extends StatefulWidget {
     required this.onRefresh,
     required this.onToast,
     this.todayProvider,
+    this.nowProvider,
+    this.isActiveTab = true,
     this.httpClientFactory,
   });
 
@@ -84,7 +88,8 @@ class TimelinePage extends StatefulWidget {
   State<TimelinePage> createState() => _TimelinePageState();
 }
 
-class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderStateMixin {
+class _TimelinePageState extends State<TimelinePage>
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   static const List<String> _kindOrder = ['all', 'meal', 'workout', 'weight', 'note'];
   static const List<String> _kindLabels = ['全部', '饮食', '运动', '体重', '随记'];
 
@@ -192,6 +197,15 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
     )..addListener(_onFilterTabTick);
     _scheduleScrollToHighlight();
     _ensureOnlineDailyPoem();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      // Re-evaluate injectable clock for scene light/pose without DB queries or polling.
+      setState(() {});
+    }
   }
 
   Future<void> _ensureOnlineDailyPoem() async {
@@ -328,6 +342,7 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _retryToken++;
     _retryClient?.close();
     _retryClient = null;
@@ -772,6 +787,8 @@ class _TimelinePageState extends State<TimelinePage> with SingleTickerProviderSt
                             onOpenAppearance: widget.onOpenAppearance,
                             pendingAiCount: widget.pendingAiCount,
                             flushTop: !isWide,
+                            isActiveTab: widget.isActiveTab,
+                            nowProvider: widget.nowProvider,
                             onCloseDietDay: () async {
                               final ok = await widget.db.closeDietDay(dateKey);
                               await widget.onRefresh();

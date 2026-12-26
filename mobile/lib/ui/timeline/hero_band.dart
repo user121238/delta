@@ -146,7 +146,7 @@ class DeltaBudgetStrip extends StatelessWidget {
             Expanded(
               child: _cell(
                 icon: Icons.track_changes_rounded,
-                iconColor: palette.isDark ? sceneTokens.heroInk : budgetIconColor,
+                iconColor: sceneTokens.isDark ? sceneTokens.heroInk : budgetIconColor,
                 label: '有效预算',
                 value: budgetText,
                 muted: effectiveBudget == null,
@@ -157,7 +157,7 @@ class DeltaBudgetStrip extends StatelessWidget {
               child: _cell(
                 valueKey: hasMeal ? ValueKey('home-$keyPrefix-intake-$dateKey') : null,
                 icon: Icons.restaurant_outlined,
-                iconColor: palette.isDark ? sceneTokens.heroInk : intakeIconColor,
+                iconColor: sceneTokens.isDark ? sceneTokens.heroInk : intakeIconColor,
                 label: hasUnknown && hasMeal ? '已记小计' : '已摄入',
                 value: intakeValue,
                 muted: !hasMeal,
@@ -170,7 +170,7 @@ class DeltaBudgetStrip extends StatelessWidget {
                     ? ValueKey('home-$keyPrefix-workout-$dateKey')
                     : null,
                 icon: Icons.local_fire_department_outlined,
-                iconColor: palette.isDark ? sceneTokens.heroInk : burnIconColor,
+                iconColor: sceneTokens.isDark ? sceneTokens.heroInk : burnIconColor,
                 label: '运动消耗',
                 value: workoutValue,
                 muted: energy.workoutKcal == 0,
@@ -279,6 +279,8 @@ class HeroBand extends StatelessWidget {
   final VoidCallback? onCloseDietDay;
   final VoidCallback? onReopenDietDay;
   final bool flushTop;
+  final bool isActiveTab;
+  final DateTime Function()? nowProvider;
 
   const HeroBand({
     super.key,
@@ -303,6 +305,8 @@ class HeroBand extends StatelessWidget {
     this.onCloseDietDay,
     this.onReopenDietDay,
     this.flushTop = false,
+    this.isActiveTab = true,
+    this.nowProvider,
   });
 
   static double _sceneHeightFor(BuildContext context, {double? maxWidth}) {
@@ -341,7 +345,17 @@ class HeroBand extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = DeltaPalette.of(context);
-    final sceneTokens = DeltaSceneTokens.of(palette);
+    final sceneSpec = resolveDeltaSceneSpec(
+      selectedDate: activeDateKey,
+      now: (nowProvider ?? DateTime.now)(),
+      isDark: palette.isDark,
+      weather: weather,
+      hasConfirmedWorkout: rollup.workoutEntry != null,
+    );
+    final sceneTokens = DeltaSceneTokens.of(
+      palette,
+      isNightScene: sceneSpec.light == DeltaSceneLight.night,
+    );
     final isChestnut = palette.style == DeltaThemeStyle.chestnut;
     final resolved = energy ?? rollup.resolveEnergy(profile);
     final hasMeal = resolved.hasConfirmedMeal;
@@ -598,6 +612,9 @@ class HeroBand extends StatelessWidget {
                   style: palette.style,
                   isDark: palette.isDark,
                   compact: narrow,
+                  sceneSpec: sceneSpec,
+                  animate: true,
+                  isVisible: isActiveTab,
                 ),
               ),
               Padding(

@@ -47,6 +47,8 @@ class LiteTodayPage extends StatefulWidget {
   final void Function(String message) onToast;
   final FoodCatalogData? foodCatalog;
   final String Function()? todayProvider;
+  final DateTime Function()? nowProvider;
+  final bool isActiveTab;
   final http.Client Function()? httpClientFactory;
 
   const LiteTodayPage({
@@ -74,6 +76,8 @@ class LiteTodayPage extends StatefulWidget {
     required this.onToast,
     this.foodCatalog,
     this.todayProvider,
+    this.nowProvider,
+    this.isActiveTab = true,
     this.httpClientFactory,
   });
 
@@ -81,7 +85,8 @@ class LiteTodayPage extends StatefulWidget {
   State<LiteTodayPage> createState() => _LiteTodayPageState();
 }
 
-class _LiteTodayPageState extends State<LiteTodayPage> {
+class _LiteTodayPageState extends State<LiteTodayPage>
+    with WidgetsBindingObserver {
   bool _poemExpanded = false;
   String? _quickParsingText;
   int _quickParseToken = 0;
@@ -95,6 +100,15 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   void initState() {
     super.initState();
     _loadPoemIfNeeded();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      // Re-evaluate injectable clock for scene light/pose without DB queries or polling.
+      setState(() {});
+    }
   }
 
   @override
@@ -108,6 +122,7 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _quickParseToken++;
     _quickClient?.close();
     _quickClient = null;
@@ -1070,7 +1085,6 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
   @override
   Widget build(BuildContext context) {
     final palette = DeltaPalette.of(context);
-    final sceneTokens = DeltaSceneTokens.of(palette);
     final isChestnut = palette.style == DeltaThemeStyle.chestnut;
     final persona = VoicePersona(widget.voiceStyle);
     final date = widget.selectedDate;
@@ -1084,6 +1098,18 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
       reopenedDietDays: widget.reopenedDietDays,
     );
     final rollup = rollups[date] ?? const DayRollup();
+    final weather = widget.dailyWeather[date];
+    final sceneSpec = resolveDeltaSceneSpec(
+      selectedDate: date,
+      now: (widget.nowProvider ?? DateTime.now)(),
+      isDark: palette.isDark,
+      weather: weather,
+      hasConfirmedWorkout: rollup.workoutEntry != null,
+    );
+    final sceneTokens = DeltaSceneTokens.of(
+      palette,
+      isNightScene: sceneSpec.light == DeltaSceneLight.night,
+    );
     final energy = rollup.resolveEnergy(widget.profile);
     final dayEntries = widget.entries
         .where((e) => e.occurredDate == date)
@@ -1106,7 +1132,6 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
             effectiveBudget > 0
         ? (energy.intakeKcal / effectiveBudget).clamp(0.0, 1.0)
         : 0.0;
-    final weather = widget.dailyWeather[date];
     final solarTerm = getSolarTermForIsoDate(date);
     final poem = (solarTerm == null && _cachedPoemDate == date && _cachedPoem != null)
         ? _cachedPoem!
@@ -1252,6 +1277,9 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
                   style: palette.style,
                   isDark: palette.isDark,
                   compact: narrow,
+                  sceneSpec: sceneSpec,
+                  animate: true,
+                  isVisible: widget.isActiveTab,
                 ),
               ),
               Padding(
@@ -1829,6 +1857,29 @@ class _LiteTodayPageState extends State<LiteTodayPage> {
         return Stack(
           children: [
             constrainedBody,
+            // Soft bottom scrim so scrolled body text never peeks beneath floating dock gap
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 86,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.36, 1.0],
+                      colors: [
+                        palette.canvas.withValues(alpha: 0.0),
+                        palette.canvas.withValues(alpha: 0.90),
+                        palette.canvas,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
             // Bottom floating capture dock (centered & bounded on wide viewports)
             Positioned(
               left: 0,
