@@ -95,21 +95,49 @@ void main() {
       ),
     );
 
+    // Assert top cards first (U3 order: banner -> weight trend -> 7d summary -> 今日能量账本).
+    expect(find.text('已达标'), findsOneWidget);
+    expect(find.text('晚睡'), findsOneWidget);
+    expect(find.text('酸痛'), findsOneWidget);
+    expect(find.textContaining('预计 01-20 达标'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('7 日均重'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('周均变化 ↓0.85 斤'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('75.3 km'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('75.3 km'), findsOneWidget);
+    expect(find.text('141'), findsOneWidget);
+    expect(find.text('↓0.9 斤'), findsOneWidget);
+    expect(find.text('7日均重差'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('今日能量账本'),
+      260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text('1,032'), findsOneWidget);
     expect(find.text('405'), findsOneWidget);
     expect(find.text('蛋白质'), findsOneWidget);
     expect(find.text('碳水化合物'), findsOneWidget);
-    expect(find.text('75.3 km'), findsOneWidget);
-    expect(find.text('141'), findsOneWidget);
-    expect(find.text('↓0.9 斤'), findsOneWidget);
-    expect(find.text('已达标'), findsOneWidget);
-    expect(find.text('晚睡'), findsOneWidget);
-    expect(find.text('酸痛'), findsOneWidget);
-    expect(find.text('7日均重差'), findsOneWidget);
     expect(find.textContaining('今日预算 2,102 kcal'), findsOneWidget);
-    expect(find.textContaining('周均变化 ↓0.85 斤'), findsOneWidget);
-    expect(find.textContaining('预计 01-20 达标'), findsNothing);
 
+    await tester.scrollUntilVisible(
+      find.text('90天'),
+      -260,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('90天'));
     await tester.pumpAndSettle();
     expect(selectedWindow, 90);

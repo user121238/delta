@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../models/delta_models.dart';
 import '../../models/voice_persona.dart';
+import '../widgets/delta_trends_widgets.dart';
 import '../widgets/shared_widgets.dart';
 import '../widgets/voice_picker_sheet.dart';
 
@@ -12,6 +13,11 @@ class LiteTrendsPage extends StatefulWidget {
   final VoiceStyle voiceStyle;
   final ValueChanged<VoiceStyle> onVoiceStyleChanged;
   final VoidCallback onOpenAsk;
+  final int windowDays;
+  final ValueChanged<int>? onWindowDaysChanged;
+  final bool isLoadingWindow;
+  final VoidCallback? onOpenAppearance;
+  final VoidCallback? onOpenReview;
 
   const LiteTrendsPage({
     super.key,
@@ -21,6 +27,11 @@ class LiteTrendsPage extends StatefulWidget {
     required this.voiceStyle,
     required this.onVoiceStyleChanged,
     required this.onOpenAsk,
+    this.windowDays = 30,
+    this.onWindowDaysChanged,
+    this.isLoadingWindow = false,
+    this.onOpenAppearance,
+    this.onOpenReview,
   });
 
   @override
@@ -28,13 +39,32 @@ class LiteTrendsPage extends StatefulWidget {
 }
 
 class _LiteTrendsPageState extends State<LiteTrendsPage> {
-  int? _focusIdx;
+  String? _selectedWeightDate;
+  bool _weightDatePinned = false;
+  bool _showDetails = false;
 
-  String _shortMd(String iso) {
-    if (iso.length < 10) return iso;
-    final mm = int.tryParse(iso.substring(5, 7)) ?? 0;
-    final dd = int.tryParse(iso.substring(8, 10)) ?? 0;
-    return '$mm月$dd日';
+  @override
+  void initState() {
+    super.initState();
+    _syncWeightDate();
+  }
+
+  @override
+  void didUpdateWidget(covariant LiteTrendsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncWeightDate();
+  }
+
+  void _syncWeightDate() {
+    final pts = widget.trends.weightPoints;
+    _selectedWeightDate = resolveSelectedWeightDate(
+      points: pts,
+      selectedDate: _selectedWeightDate,
+      userPinned: _weightDatePinned,
+    );
+    if (pts.isEmpty) {
+      _weightDatePinned = false;
+    }
   }
 
   Future<void> _pickVoice() async {
@@ -45,6 +75,19 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
     if (picked != null && picked != widget.voiceStyle) {
       widget.onVoiceStyleChanged(picked);
     }
+  }
+
+  String _dateRangeSubtitle() {
+    final pts = widget.trends.weightPoints;
+    if (pts.length >= 2) {
+      return '${formatShortMd(pts.first.date)} — ${formatShortMd(pts.last.date)}';
+    }
+    if (pts.length == 1) {
+      return '${formatShortMd(pts.single.date)} · ${widget.windowDays >= 3650 ? '最多3650天' : '近 ${widget.windowDays} 天'}';
+    }
+    return widget.windowDays >= 3650
+        ? '最多近 3650 天'
+        : '近 ${widget.windowDays} 天';
   }
 
   @override
@@ -109,346 +152,481 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
         );
       }
     }
-    final activeIdx = pts.isEmpty
-        ? null
-        : (_focusIdx ?? pts.length - 1).clamp(0, pts.length - 1);
-    final activePoint = activeIdx == null ? null : pts[activeIdx];
     final headlineParts = persona.trendHeadlineParts(lossJin: lossJin);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(22, 16, 22, 36),
-      children: [
-        Row(
-          children: [
-            Text(
-              '过去 30 天',
-              style: TextStyle(fontSize: 12.5, color: palette.muted),
-            ),
-            const Spacer(),
-            InkWell(
-              onTap: _pickVoice,
-              borderRadius: BorderRadius.circular(99),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: palette.surface,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: palette.amberAccent,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      widget.voiceStyle.label,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: palette.sub,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Text.rich(
-          TextSpan(
-            children: [
-              for (final seg in headlineParts)
-                TextSpan(
-                  text: seg.text,
+    final header = Padding(
+      padding: const EdgeInsets.fromLTRB(4, 2, 0, 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '趋势',
                   style: TextStyle(
-                    color: seg.isBold ? palette.emeraldAccent : palette.ink,
-                    fontWeight: seg.isBold ? FontWeight.w700 : FontWeight.w600,
+                    fontSize: 25,
+                    height: 1.15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                    color: palette.ink,
                   ),
                 ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  _dateRangeSubtitle(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: palette.sub,
+                    fontFeatures: kTabularFigures,
+                  ),
+                ),
+              ],
+            ),
           ),
-          style: const TextStyle(
-            fontSize: 25,
-            height: 1.38,
-            letterSpacing: -0.4,
-            fontFeatures: kTabularFigures,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          lossJin == null
-              ? '近 7 天称重 ${weekly.currentWeightDays} 天 · 前 7 天 ${weekly.previousWeightDays} 天。观察满 14 天且两周各有至少 3 天记录后，再比较均重。'
-              : persona.trendSubline(),
-          style: TextStyle(fontSize: 13.5, height: 1.6, color: palette.sub),
-        ),
-        const SizedBox(height: 18),
-
-        if (pts.length >= 2) ...[
-          GestureDetector(
-            onTapDown: (details) => _scrub(details.localPosition.dx, context, pts.length),
-            onHorizontalDragUpdate: (details) =>
-                _scrub(details.localPosition.dx, context, pts.length),
-            child: SizedBox(
-              height: 162,
-              width: double.infinity,
-              child: CustomPaint(
-                painter: _CalmWeightPainter(
-                  points: pts,
-                  targetJin: widget.profile.targetWeightJin,
-                  focusIdx: activeIdx ?? pts.length - 1,
-                  lineColor: palette.emeraldAccent,
-                  dotColor: palette.muted,
-                  guideColor: palette.hairline,
-                  labelColor: palette.muted,
+          Semantics(
+            button: true,
+            label: '切换语气，当前${widget.voiceStyle.label}',
+            child: InkWell(
+              onTap: _pickVoice,
+              borderRadius: BorderRadius.circular(999),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: palette.card,
+                      borderRadius: BorderRadius.circular(999),
+                      border: palette.cardBorder,
+                      boxShadow: palette.cardShadow,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: palette.amberAccent,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          widget.voiceStyle.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: palette.sub,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-          if (activePoint != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    '${_shortMd(activePoint.date)} · ${activePoint.sampleDays}/7 天'
-                    '${activePoint.movingAvg7Jin == null ? '' : ' · 均线 ${formatWeight(activePoint.movingAvg7Jin!)}'}',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: palette.sub,
-                      fontFeatures: kTabularFigures,
+          if (widget.onOpenAppearance != null)
+            Tooltip(
+              message: '外观与主题',
+              child: Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  onTap: widget.onOpenAppearance,
+                  customBorder: const CircleBorder(),
+                  child: SizedBox(
+                    width: 44,
+                    height: 44,
+                    child: Center(
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: palette.card,
+                          shape: BoxShape.circle,
+                          border: palette.cardBorder,
+                          boxShadow: palette.cardShadow,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          Icons.palette_outlined,
+                          size: 18,
+                          color: palette.ink,
+                        ),
+                      ),
                     ),
                   ),
-                  Text(
-                    activePoint.bodyTags.isNotEmpty
-                        ? activePoint.bodyTags.join(' / ')
-                        : '晨重 ${formatWeight(activePoint.weightJin)}',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: palette.muted,
-                      fontFeatures: kTabularFigures,
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
-        ] else
-          Container(
-            height: 110,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Text(
-              pts.length == 1
-                  ? '已记晨重 ${formatWeight(pts.single.weightJin)} · 1/7 天'
-                  : '还没有体重记录',
-              style: TextStyle(fontSize: 13, color: palette.muted),
-            ),
-          ),
+        ],
+      ),
+    );
 
-        const SizedBox(height: 28),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              '这一周的呼吸感',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: palette.sub,
-              ),
-            ),
-            if (last7Days.isNotEmpty)
-              Text(
-                dietDays == 0 ? '尚无饮食记录' : '有饮食记录 $dietDays 天 · 已记小计',
-                style: TextStyle(fontSize: 12, color: palette.muted),
-              ),
-          ],
-        ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 68,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+    final banner = const DeltaTrendsBanner();
+
+    final weightCard = DeltaWeightTrendCard(
+      points: pts,
+      todayDate: widget.trends.today.date,
+      selectedDate: _selectedWeightDate,
+      onSelectDate: (d) => setState(() {
+        _selectedWeightDate = d;
+        _weightDatePinned = true;
+      }),
+      profile: widget.profile,
+      windowDays: widget.windowDays,
+      onWindowDaysChanged: widget.onWindowDaysChanged,
+      isLoadingWindow: widget.isLoadingWindow,
+      showTargetAndDeltaPills: false,
+      compactMode: true,
+    );
+
+    final summaryPair = DeltaWeightSummaryPair(
+      rollingMean7Jin: widget.trends.today.movingAvg7Jin,
+      weekly: weekly,
+      todayDate: widget.trends.today.date,
+    );
+
+    final breathingCard = Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(palette.cardRadius),
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 2,
             children: [
-              for (final day in last7Days)
-                Expanded(
-                  child: Builder(
-                    builder: (context) {
-                      final energy = dayEnergies[day.date]!;
-                      final intakeHeight = energy.hasConfirmedMeal
-                          ? max(3.0, energy.intakeKcal / chartMax * 46)
-                              .clamp(3.0, 46.0)
-                          : 0.0;
-                      final workoutHeight = energy.workoutKcal > 0
-                          ? max(3.0, energy.workoutKcal / chartMax * 46)
-                              .clamp(3.0, 46.0)
-                          : 0.0;
-                      return Column(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          SizedBox(
-                            height: 46,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                if (energy.hasConfirmedMeal)
-                                  Container(
-                                    key: ValueKey('lite-intake-${day.date}'),
-                                    width: 12,
-                                    height: intakeHeight,
-                                    decoration: BoxDecoration(
-                                      color: energy.hasUnknownMealEnergy
-                                          ? Colors.transparent
-                                          : energy.isOverBudget
-                                              ? palette.amberAccent
-                                                  .withValues(alpha: 0.78)
-                                              : palette.cobaltAccent
-                                                  .withValues(alpha: 0.72),
-                                      border: energy.hasUnknownMealEnergy
-                                          ? Border.all(
-                                              color: palette.amberAccent,
-                                              width: 1.5,
-                                            )
-                                          : null,
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                                if (energy.hasConfirmedMeal &&
-                                    workoutHeight > 0)
-                                  const SizedBox(width: 3),
-                                if (workoutHeight > 0)
-                                  Container(
-                                    key: ValueKey('lite-workout-${day.date}'),
-                                    width: 6,
-                                    height: workoutHeight,
-                                    decoration: BoxDecoration(
-                                      color: palette.emeraldAccent
-                                          .withValues(alpha: 0.76),
-                                      borderRadius: BorderRadius.circular(99),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            _shortDayChar(day.date),
-                            style: TextStyle(fontSize: 11, color: palette.muted),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
+              Text(
+                '这一周的呼吸感',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: palette.ink,
                 ),
+              ),
+              Text(
+                '近 7 日 · ${dietDays == 0 ? '尚无饮食记录' : '已记 $dietDays 天'}',
+                style: TextStyle(fontSize: 11.5, color: palette.muted),
+              ),
             ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          latestSummary,
-          style: TextStyle(
-            fontSize: 12.5,
-            height: 1.5,
-            color: palette.sub,
-            fontFeatures: kTabularFigures,
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 46.0 + 6.0 + 18.0 * MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 1.55),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final day in last7Days)
+                  Expanded(
+                    child: Builder(
+                      builder: (context) {
+                        final energy = dayEnergies[day.date]!;
+                        final intakeHeight = energy.hasConfirmedMeal
+                            ? max(3.0, energy.intakeKcal / chartMax * 46)
+                                .clamp(3.0, 46.0)
+                            : 0.0;
+                        final workoutHeight = energy.workoutKcal > 0
+                            ? max(3.0, energy.workoutKcal / chartMax * 46)
+                                .clamp(3.0, 46.0)
+                            : 0.0;
+                        return Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            SizedBox(
+                              height: 46,
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  if (energy.hasConfirmedMeal)
+                                    Container(
+                                      key: ValueKey('lite-intake-${day.date}'),
+                                      width: 12,
+                                      height: intakeHeight,
+                                      decoration: BoxDecoration(
+                                        color: energy.hasUnknownMealEnergy
+                                            ? Colors.transparent
+                                            : energy.isOverBudget
+                                                ? palette.amberAccent
+                                                    .withValues(alpha: 0.82)
+                                                : palette.cobaltAccent
+                                                    .withValues(alpha: 0.78),
+                                        border: energy.hasUnknownMealEnergy
+                                            ? Border.all(
+                                                color: palette.amberAccent,
+                                                width: 1.5,
+                                              )
+                                            : null,
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                    ),
+                                  if (energy.hasConfirmedMeal &&
+                                      workoutHeight > 0)
+                                    const SizedBox(width: 3),
+                                  if (workoutHeight > 0)
+                                    Container(
+                                      key: ValueKey('lite-workout-${day.date}'),
+                                      width: 6,
+                                      height: workoutHeight,
+                                      decoration: BoxDecoration(
+                                        color: palette.emeraldAccent
+                                            .withValues(alpha: 0.80),
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              _shortDayChar(day.date),
+                              style: TextStyle(fontSize: 11, color: palette.muted),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        if (last7Days.isNotEmpty) ...[
-          const SizedBox(height: 4),
+          const SizedBox(height: 10),
           Text(
-            dietSummaryParts.join(' · '),
-            key: const ValueKey('lite-weekly-diet-summary'),
+            latestSummary,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12.5,
+              height: 1.5,
               color: palette.sub,
               fontFeatures: kTabularFigures,
             ),
           ),
-        ],
-        const SizedBox(height: 2),
-        Text(
-          '按当前设置回算 · 仅统计已确认记录',
-          style: TextStyle(fontSize: 11, color: palette.muted),
-        ),
-
-        const SizedBox(height: 28),
-        Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(20),
+          if (last7Days.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              dietSummaryParts.join(' · '),
+              key: const ValueKey('lite-weekly-diet-summary'),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: palette.sub,
+                fontFeatures: kTabularFigures,
+              ),
+            ),
+          ],
+          const SizedBox(height: 2),
+          Text(
+            '固定近 7 个自然日 · 按当前设置回算 · 仅统计已确认记录',
+            style: TextStyle(fontSize: 11, color: palette.muted),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        ],
+      ),
+    );
+
+    final letterCard = Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: palette.card,
+        borderRadius: BorderRadius.circular(palette.cardRadius),
+        border: palette.cardBorder,
+        boxShadow: palette.cardShadow,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text.rich(
+            TextSpan(
+              children: [
+                for (final seg in headlineParts)
+                  TextSpan(
+                    text: seg.text,
+                    style: TextStyle(
+                      color: seg.isBold ? palette.positive : palette.ink,
+                      fontWeight: seg.isBold ? FontWeight.w700 : FontWeight.w600,
+                    ),
+                  ),
+              ],
+            ),
+            style: const TextStyle(
+              fontSize: 21,
+              height: 1.35,
+              letterSpacing: -0.3,
+              fontFeatures: kTabularFigures,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '写给这周的你 · ${widget.voiceStyle.label}版',
+            style: TextStyle(
+              fontSize: 11.5,
+              color: palette.muted,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            key: const ValueKey('weekly-letter'),
+            persona.weeklyLetter(
+              workoutKm7: km7,
+              workoutCount7: workouts7.length,
+              highSodiumDays7: highNaDays7,
+              dietRecordedDays7: dietDays,
+              hasUnknownMealEnergy7: hasUnknownMealEnergy7,
+              overBudgetDays7: overBudgetDays7,
+            ),
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.72,
+              color: palette.ink,
+            ),
+          ),
+          if (_showDetails) ...[
+            const SizedBox(height: 10),
+            Text(
+              lossJin == null
+                  ? '近 7 天称重 ${weekly.currentWeightDays} 天 · 前 7 天 ${weekly.previousWeightDays} 天。观察满 14 天且两周各有至少 3 天记录后，再比较均重。'
+                  : persona.trendSubline(),
+              style: TextStyle(fontSize: 12.5, height: 1.55, color: palette.sub),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text(
-                '写给这周的你 · ${widget.voiceStyle.label}版',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: palette.muted,
-                  letterSpacing: 0.5,
+              TextButton(
+                onPressed: widget.onOpenAsk,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                child: Text(
+                  '顺便回一句 ›',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: palette.accent,
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                key: const ValueKey('weekly-letter'),
-                persona.weeklyLetter(
-                  workoutKm7: km7,
-                  workoutCount7: workouts7.length,
-                  highSodiumDays7: highNaDays7,
-                  dietRecordedDays7: dietDays,
-                  hasUnknownMealEnergy7: hasUnknownMealEnergy7,
-                  overBudgetDays7: overBudgetDays7,
-                ),
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.75,
-                  color: palette.ink,
-                ),
-              ),
-              const SizedBox(height: 14),
-              InkWell(
-                onTap: widget.onOpenAsk,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
+              if (widget.onOpenReview != null)
+                TextButton(
+                  onPressed: widget.onOpenReview,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
                   child: Text(
-                    '顺便回一句 ›',
+                    '看看复盘 ›',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: palette.amberAccent,
+                      color: palette.sub,
                     ),
                   ),
+                ),
+              TextButton(
+                onPressed: () => setState(() => _showDetails = !_showDetails),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                ),
+                child: Text(
+                  _showDetails ? '收起说明' : '计算说明',
+                  style: TextStyle(fontSize: 12, color: palette.muted),
                 ),
               ),
             ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
-  }
 
-  void _scrub(double localX, BuildContext context, int count) {
-    if (count <= 1) return;
-    final box = context.findRenderObject() as RenderBox?;
-    final width = (box?.size.width ?? 340) - 44;
-    final usable = max(1.0, width - 20);
-    final ratio = ((localX - 10) / usable).clamp(0.0, 1.0);
-    final idx = (ratio * (count - 1)).round().clamp(0, count - 1);
-    if (idx != _focusIdx) setState(() => _focusIdx = idx);
+    return ColoredBox(
+      color: palette.canvas,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 820;
+          final bottomPad = 124 + MediaQuery.paddingOf(context).bottom;
+          if (isWide) {
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1080),
+                child: ListView(
+                  padding: EdgeInsets.fromLTRB(20, 14, 20, bottomPad),
+                  children: [
+                    header,
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 6,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              banner,
+                              const SizedBox(height: 14),
+                              weightCard,
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          flex: 4,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              summaryPair,
+                              const SizedBox(height: 14),
+                              breathingCard,
+                              const SizedBox(height: 14),
+                              letterCard,
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          return ListView(
+            padding: EdgeInsets.fromLTRB(16, 12, 16, bottomPad),
+            children: [
+              header,
+              const SizedBox(height: 12),
+              banner,
+              const SizedBox(height: 14),
+              weightCard,
+              const SizedBox(height: 14),
+              summaryPair,
+              const SizedBox(height: 14),
+              breathingCard,
+              const SizedBox(height: 14),
+              letterCard,
+            ],
+          );
+        },
+      ),
+    );
   }
 
   String _shortDayChar(String iso) {
@@ -460,114 +638,28 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
 
   String _latestEnergySummary(DailyEnergySummary? energy) {
     if (energy == null) return '尚无饮食记录 · 不计算剩余额度';
-    final date = _shortMd(energy.date);
+    final date = formatShortMd(energy.date);
+    final isToday = energy.date == widget.trends.today.date;
+    final tag = isToday ? '今日 $date' : '最近记录 $date';
     final workout = energy.workoutKcal > 0
         ? ' · 运动消耗 ${formatCommaInt(energy.workoutKcal)} kcal'
         : '';
     if (!energy.hasConfirmedMeal) {
-      return '最近记录 $date：尚未记录饮食$workout · 不计算剩余额度';
+      return '$tag：尚未记录饮食$workout · 不计算剩余额度';
     }
     if (energy.hasUnknownMealEnergy) {
-      return '最近记录 $date：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
+      return '$tag：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
           '热量待补充（不计算剩余）$workout';
     }
     if (energy.remainingKcal == null) {
-      return '最近记录 $date：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
+      return '$tag：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
           '预算待确认（不计算剩余）$workout';
     }
     final balance = energy.remainingKcal! < 0
         ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
         : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal';
-    return '最近记录 $date：已记 ${formatCommaInt(energy.intakeKcal)} kcal · '
+    return '$tag：已记 ${formatCommaInt(energy.intakeKcal)} kcal · '
         '有效预算 ${formatCommaInt(energy.effectiveBudgetKcal!)} kcal · '
         '$balance$workout（按已记内容估算）';
   }
-}
-
-class _CalmWeightPainter extends CustomPainter {
-  final List<WeightPoint> points;
-  final double targetJin;
-  final int focusIdx;
-  final Color lineColor;
-  final Color dotColor;
-  final Color guideColor;
-  final Color labelColor;
-
-  _CalmWeightPainter({
-    required this.points,
-    required this.targetJin,
-    required this.focusIdx,
-    required this.lineColor,
-    required this.dotColor,
-    required this.guideColor,
-    required this.labelColor,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (points.length < 2) return;
-    const padX = 10.0;
-    const padY = 18.0;
-    final values = <double>[
-      targetJin,
-      for (final p in points) p.weightJin,
-      for (final p in points) p.movingAvg7Jin ?? p.weightJin,
-    ];
-    final minV = values.reduce(min) - 0.8;
-    final maxV = values.reduce(max) + 0.8;
-    final span = max(1.0, maxV - minV);
-
-    double xOf(int i) => padX + (i / (points.length - 1)) * (size.width - padX * 2);
-    double yOf(double v) => padY + (1 - (v - minV) / span) * (size.height - padY * 2);
-
-    // Dashed target line
-    final targetY = yOf(targetJin);
-    final dashPaint = Paint()
-      ..color = guideColor
-      ..strokeWidth = 1.2;
-    for (double x = padX; x < size.width - padX; x += 8) {
-      canvas.drawLine(Offset(x, targetY), Offset(min(x + 4, size.width - padX), targetY), dashPaint);
-    }
-    final tp = TextPainter(
-      text: TextSpan(
-        text: '目标 ${formatWeight(targetJin)}',
-        style: TextStyle(fontSize: 10.5, color: labelColor, fontFeatures: kTabularFigures),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(size.width - padX - tp.width, targetY - tp.height - 4));
-
-    // Never substitute a raw reading for an unavailable average.
-    final averagePaint = Paint()
-      ..color = lineColor
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round;
-    Offset? previous;
-    for (var i = 0; i < points.length; i++) {
-      final ma = points[i].movingAvg7Jin;
-      final dot = ma == null ? null : Offset(xOf(i), yOf(ma));
-      if (dot != null) {
-        if (previous != null) canvas.drawLine(previous, dot, averagePaint);
-        canvas.drawCircle(dot, 2, averagePaint);
-      }
-      previous = dot;
-    }
-
-    // Subtle raw weight dots
-    for (var i = 0; i < points.length; i++) {
-      final active = i == focusIdx;
-      canvas.drawCircle(
-        Offset(xOf(i), yOf(points[i].weightJin)),
-        active ? 4.8 : 2.3,
-        Paint()..color = active ? lineColor : dotColor.withValues(alpha: 0.35),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CalmWeightPainter oldDelegate) =>
-      oldDelegate.points != points ||
-      oldDelegate.focusIdx != focusIdx ||
-      oldDelegate.targetJin != targetJin ||
-      oldDelegate.lineColor != lineColor;
 }

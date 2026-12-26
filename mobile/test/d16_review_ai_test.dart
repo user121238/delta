@@ -1026,6 +1026,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('今日能量账本'),
+        260,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('今日能量账本'), findsOneWidget);
     });
   });

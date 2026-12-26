@@ -19,6 +19,7 @@ import 'ui/settings_page.dart';
 import 'ui/timeline/record_composer_sheet.dart';
 import 'ui/timeline_page.dart';
 import 'ui/trends_page.dart';
+import 'ui/widgets/delta_trends_widgets.dart';
 import 'ui/widgets/delta_nav_bar.dart';
 import 'ui/widgets/shared_widgets.dart';
 import 'ui/widgets/theme_style_picker.dart';
@@ -331,7 +332,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   bool _composerOpen = false;
   String _uiMode = UiModes.full;
   VoiceStyle _voiceStyle = VoiceStyle.buddy;
-  int _trendWindowDays = 30;
+  final TrendWindowCoordinator _trendCoord = TrendWindowCoordinator(initialWindowDays: 30);
+  int get _trendWindowDays => _trendCoord.displayedWindowDays;
+  bool get _trendLoading => _trendCoord.isLoading;
   List<EntryItem> _entries = const [];
   List<ChatMessageItem> _messages = const [];
   TrendsSnapshot? _trends;
@@ -457,10 +460,11 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     if (db == null) return;
     final today = localTodayIso();
     _lastKnownToday = today;
+    final trendReq = _trendCoord.beginRefresh();
     final results = await Future.wait([
       db.getEntries(limit: 5000),
       db.getMessages(limit: 2000),
-      db.getTrends(today, days: _trendWindowDays),
+      db.getTrends(today, days: trendReq.days),
       db.getProfile(),
       db.getLocalPinHash(),
       db.getAllBodyTags(),
@@ -476,7 +480,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     setState(() {
       _entries = results[0] as List<EntryItem>;
       _messages = results[1] as List<ChatMessageItem>;
-      _trends = results[2] as TrendsSnapshot;
+      if (_trendCoord.completeSuccess(
+        reqId: trendReq.reqId,
+        days: trendReq.days,
+        fresh: results[2] as TrendsSnapshot,
+      )) {
+        _trends = _trendCoord.snapshot;
+      }
       _profile = results[3] as UserProfile;
       _pinHash = results[4] as String?;
       _bodyTags = results[5] as Map<String, List<String>>;
@@ -502,9 +512,10 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     if (db == null) return;
     final today = localTodayIso();
     _lastKnownToday = today;
+    final trendReq = _trendCoord.beginRefresh();
     final results = await Future.wait([
       db.getEntries(limit: 5000),
-      db.getTrends(today, days: _trendWindowDays),
+      db.getTrends(today, days: trendReq.days),
       db.getAllDailyWeather(),
       db.getAllBodyTags(),
       db.getClosedDietDays(),
@@ -513,7 +524,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     if (!mounted) return;
     setState(() {
       _entries = results[0] as List<EntryItem>;
-      _trends = results[1] as TrendsSnapshot;
+      if (_trendCoord.completeSuccess(
+        reqId: trendReq.reqId,
+        days: trendReq.days,
+        fresh: results[1] as TrendsSnapshot,
+      )) {
+        _trends = _trendCoord.snapshot;
+      }
       _dailyWeather = results[2] as Map<String, DailyWeather>;
       _bodyTags = results[3] as Map<String, List<String>>;
       _closedDietDays = results[4] as Set<String>;
@@ -528,10 +545,11 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     if (db == null) return;
     final today = localTodayIso();
     _lastKnownToday = today;
+    final trendReq = _trendCoord.beginRefresh();
     final results = await Future.wait([
       db.getMessages(limit: 2000),
       db.getEntries(limit: 5000),
-      db.getTrends(today, days: _trendWindowDays),
+      db.getTrends(today, days: trendReq.days),
       db.getClosedDietDays(),
       db.getReopenedDietDays(),
     ]);
@@ -539,7 +557,13 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     setState(() {
       _messages = results[0] as List<ChatMessageItem>;
       _entries = results[1] as List<EntryItem>;
-      _trends = results[2] as TrendsSnapshot;
+      if (_trendCoord.completeSuccess(
+        reqId: trendReq.reqId,
+        days: trendReq.days,
+        fresh: results[2] as TrendsSnapshot,
+      )) {
+        _trends = _trendCoord.snapshot;
+      }
       _closedDietDays = results[3] as Set<String>;
       _reopenedDietDays = results[4] as Set<String>;
       _settingsDirty = true;
@@ -547,13 +571,27 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
   }
 
   Future<void> _onChangeTrendWindow(int days) async {
-    if (_trendWindowDays == days) return;
-    setState(() => _trendWindowDays = days);
     final db = _db;
     if (db == null) return;
-    final fresh = await db.getTrends(localTodayIso(), days: days);
-    if (mounted) {
-      setState(() => _trends = fresh);
+    final req = _trendCoord.beginWindowChange(days);
+    if (req == null) return;
+    setState(() {});
+    try {
+      final fresh = await db.getTrends(localTodayIso(), days: req.days);
+      if (!mounted) return;
+      if (_trendCoord.completeSuccess(
+        reqId: req.reqId,
+        days: req.days,
+        fresh: fresh,
+      )) {
+        setState(() => _trends = _trendCoord.snapshot);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      if (_trendCoord.completeFailure(reqId: req.reqId)) {
+        setState(() {});
+        _showToast('切换趋势区间失败：$e');
+      }
     }
   }
 
@@ -562,14 +600,21 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     if (db == null) return;
     await db.toggleBodyTag(date, tag);
     final today = localTodayIso();
+    final trendReq = _trendCoord.beginRefresh();
     final results = await Future.wait([
       db.getAllBodyTags(),
-      db.getTrends(today, days: _trendWindowDays),
+      db.getTrends(today, days: trendReq.days),
     ]);
     if (!mounted) return;
     setState(() {
       _bodyTags = results[0] as Map<String, List<String>>;
-      _trends = results[1] as TrendsSnapshot;
+      if (_trendCoord.completeSuccess(
+        reqId: trendReq.reqId,
+        days: trendReq.days,
+        fresh: results[1] as TrendsSnapshot,
+      )) {
+        _trends = _trendCoord.snapshot;
+      }
     });
   }
 
@@ -872,6 +917,9 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         profile: _profile,
                         windowDays: _trendWindowDays,
                         onWindowDaysChanged: _onChangeTrendWindow,
+                        isLoadingWindow: _trendLoading,
+                        onOpenAppearance: _openAppearanceSheet,
+                        onOpenReview: () => _selectFullTab(DeltaNavTab.review),
                       ),
                       ChatPage(
                         db: _db!,
@@ -998,6 +1046,11 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         voiceStyle: _voiceStyle,
                         onVoiceStyleChanged: _setVoiceStyle,
                         onOpenAsk: _openLiteAskPage,
+                        windowDays: _trendWindowDays,
+                        onWindowDaysChanged: _onChangeTrendWindow,
+                        isLoadingWindow: _trendLoading,
+                        onOpenAppearance: _openAppearanceSheet,
+                        onOpenReview: () => _selectLiteTab(DeltaNavTab.review),
                       ),
                       ChatPage(
                         db: _db!,

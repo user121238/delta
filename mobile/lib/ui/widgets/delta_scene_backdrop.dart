@@ -123,12 +123,14 @@ class DeltaSceneBackdrop extends StatelessWidget {
   final DeltaThemeStyle style;
   final bool isDark;
   final bool compact;
+  final bool banner;
 
   const DeltaSceneBackdrop({
     super.key,
     required this.style,
     required this.isDark,
     this.compact = false,
+    this.banner = false,
   });
 
   @override
@@ -139,8 +141,8 @@ class DeltaSceneBackdrop extends StatelessWidget {
           child: CustomPaint(
             key: ValueKey('delta-scene-${style.code}-${isDark ? 'dark' : 'light'}'),
             painter: style == DeltaThemeStyle.chestnut
-                ? _MeadowXiaoLiPainter(isDark: isDark, compact: compact)
-                : _MountainLakePainter(isDark: isDark, compact: compact),
+                ? _MeadowXiaoLiPainter(isDark: isDark, compact: compact, banner: banner)
+                : _MountainLakePainter(isDark: isDark, compact: compact, banner: banner),
             child: const SizedBox.expand(),
           ),
         ),
@@ -155,8 +157,13 @@ class DeltaSceneBackdrop extends StatelessWidget {
 class _MountainLakePainter extends CustomPainter {
   final bool isDark;
   final bool compact;
+  final bool banner;
 
-  _MountainLakePainter({required this.isDark, required this.compact});
+  _MountainLakePainter({
+    required this.isDark,
+    required this.compact,
+    this.banner = false,
+  });
 
   static const _dayColors = [
     Color(0xFF9CCFFB), // 0 sky top
@@ -223,9 +230,11 @@ class _MountainLakePainter extends CustomPainter {
     }
 
     // 3. Circular sun / crescent moon (always pixel-circular!)
-    final sunX = w * (wide ? 0.72 : 0.79);
-    final sunY = (isDark ? 98.0 : 112.0) * sy;
-    final sunR = wide ? 34.0 : (compact ? 22.0 : 27.0);
+    final sunX = w * (wide ? 0.72 : (banner ? 0.86 : 0.79));
+    final sunY = (isDark ? 98.0 : (banner ? 82.0 : 112.0)) * sy;
+    final sunR = banner
+        ? (compact ? 14.0 : 16.5)
+        : (wide ? 34.0 : (compact ? 22.0 : 27.0));
     if (isDark) {
       _drawMoon(canvas, Offset(sunX, sunY), sunR * 0.92, const Color(0xFFFFF3CA));
     } else {
@@ -629,7 +638,9 @@ class _MountainLakePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MountainLakePainter oldDelegate) =>
-      oldDelegate.isDark != isDark || oldDelegate.compact != compact;
+      oldDelegate.isDark != isDark ||
+      oldDelegate.compact != compact ||
+      oldDelegate.banner != banner;
 }
 
 // ============================================================================
@@ -638,8 +649,13 @@ class _MountainLakePainter extends CustomPainter {
 class _MeadowXiaoLiPainter extends CustomPainter {
   final bool isDark;
   final bool compact;
+  final bool banner;
 
-  _MeadowXiaoLiPainter({required this.isDark, required this.compact});
+  _MeadowXiaoLiPainter({
+    required this.isDark,
+    required this.compact,
+    this.banner = false,
+  });
 
   static const _dayColors = [
     Color(0xFFFFE09D), // sky top
@@ -695,9 +711,11 @@ class _MeadowXiaoLiPainter extends CustomPainter {
     }
 
     // 3. Circular golden sun / crescent moon
-    final sunX = w * 0.897;
-    final sunY = (compact ? 74.0 : 88.0) * sy;
-    final sunR = wide ? 26.0 : (compact ? 19.0 : 23.0);
+    final sunX = w * (banner ? 0.88 : 0.897);
+    final sunY = (banner ? 66.0 : (compact ? 74.0 : 88.0)) * sy;
+    final sunR = banner
+        ? (compact ? 13.5 : 15.5)
+        : (wide ? 26.0 : (compact ? 19.0 : 23.0));
     if (isDark) {
       _drawMoon(canvas, Offset(sunX, sunY), sunR * 0.92, const Color(0xFFFFF3CA));
     } else {
@@ -795,16 +813,22 @@ class _MeadowXiaoLiPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // 7. Xiao Li (小栗) — positioned neatly on right so bubble & fork never collide
-    final maxScaleByHeight = (h * 0.40) / 148.0;
+    // 7. Xiao Li (小栗) — positioned neatly on right so bubble/copy & fork never collide
+    final maxScaleByHeight = banner ? (h * 0.72) / 148.0 : (h * 0.40) / 148.0;
     final maxScaleByWidth = (w * 0.33) / 172.0;
-    final rawScale = wide ? 1.18 : (narrow ? 0.62 : 0.82);
-    final scale = math.min(rawScale, math.min(maxScaleByHeight, maxScaleByWidth)).clamp(0.50, 1.24);
+    final rawScale = banner
+        ? (compact ? 0.48 : 0.58)
+        : (wide ? 1.18 : (narrow ? 0.62 : 0.82));
+    final scale = math
+        .min(rawScale, math.min(maxScaleByHeight, maxScaleByWidth))
+        .clamp(banner ? 0.38 : 0.50, 1.24);
 
-    final bodyX = (w * (wide ? 0.785 : (narrow ? 0.83 : 0.815)))
-        .clamp(w * 0.68, w - 68 * scale);
-    final bodyY = ((wide ? 196.0 : 172.0) * sy)
-        .clamp(92 * scale + 18, h - 78 * scale - 18);
+    final bodyX = (w * (banner ? 0.80 : (wide ? 0.785 : (narrow ? 0.83 : 0.815))))
+        .clamp(w * 0.66, w - 62 * scale);
+    final bodyY = banner
+        ? (h * 0.58).clamp(54 * scale + 10, h - 62 * scale - 6)
+        : ((wide ? 196.0 : 172.0) * sy)
+            .clamp(92 * scale + 18, h - 78 * scale - 18);
 
     // Contact shadow on meadow
     canvas.drawOval(
