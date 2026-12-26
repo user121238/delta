@@ -9,13 +9,15 @@ import '../data/solar_terms.dart';
 import '../models/delta_models.dart';
 import '../models/voice_persona.dart';
 import '../services/ai_client.dart';
+import '../services/local_review_service.dart';
 import 'entry_detail_page.dart';
 import 'settings/food_catalog_page.dart';
+import 'widgets/local_review_panel.dart';
 import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
 
 const String kWeeklyReviewPrompt =
-    '请基于我近 7 天的摄入热量、蛋白质达标情况、运动消耗、体重 7 日均线变化和身体状态标签，给我做一次精炼务实的本周减脂复盘，并给出下周 2~3 条具体可执行的微调建议。';
+    '请基于上一个完整自然周（周一至周日）的本地统计摘要做客观解释，不要编造未提供的信息，不把相关写成因果，最多给出 1 条可选行动。';
 
 class ChatPage extends StatefulWidget {
   final AppDb db;
@@ -26,6 +28,8 @@ class ChatPage extends StatefulWidget {
   final UserProfile? profile;
   final Map<String, List<String>> bodyTags;
   final Map<String, DailyWeather> dailyWeather;
+  final Set<String> closedDietDays;
+  final Set<String> reopenedDietDays;
   final VoiceStyle voiceStyle;
   final Future<void> Function() onRefresh;
   final void Function(EntryItem entry)? onJumpToEntry;
@@ -41,6 +45,8 @@ class ChatPage extends StatefulWidget {
     this.profile,
     this.bodyTags = const {},
     this.dailyWeather = const {},
+    this.closedDietDays = const {},
+    this.reopenedDietDays = const {},
     this.voiceStyle = VoiceStyle.buddy,
     required this.onRefresh,
     this.onJumpToEntry,
@@ -60,6 +66,7 @@ class _ChatPageState extends State<ChatPage> {
   final Map<String, bool> _collapsedDays = {};
   final List<File> _images = [];
   final Set<int> _busyDraftIds = {};
+  int _openWeeklyExplainSignal = 0;
   bool _busy = false;
   String? _progressText;
   String? _error;
@@ -129,10 +136,9 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _triggerWeeklyReview() async {
     if (_busy) return;
-    await _send(
-      overrideText: kWeeklyReviewPrompt,
-      overrideImages: const [],
-    );
+    // Route top-right "周复盘" through the exact same scoped preview/consent
+    // flow as LocalReviewPanel so narrow approvals can never silently widen.
+    setState(() => _openWeeklyExplainSignal++);
   }
 
   String _formatUserBubbleText(ChatMessageItem msg) {
@@ -374,37 +380,56 @@ class _ChatPageState extends State<ChatPage> {
       }
 
       final savedMedia = await widget.media.saveImageFiles(imagesToSend);
-
-      final restored = <EntryItem>[];
-      for (final rid in parsed.restoreIds.toSet()) {
-        final item = await widget.db.restoreEntry(rid);
-        if (item != null) restored.add(item);
-      }
-      for (final did in parsed.deleteIds.toSet()) {
-        await widget.db.deleteEntry(did);
-      }
-
-      final entriesToApply = (restored.isNotEmpty && savedMedia.isEmpty)
-          ? parsed.entries
-              .where((e) => restored.every((r) => r.kind != e.kind || r.occurredDate != e.occurredDate))
-              .toList()
-          : parsed.entries;
-
       final historyMedia = history.expand((h) => h.mediaUrls).toSet().toList();
-      final created = await AiClient.applyParsedEntries(
-        db: widget.db,
-        items: entriesToApply,
-        rawText: text,
-        mediaUrls: savedMedia,
-        allowedHistoryMedia: historyMedia,
-      );
+      final affectedIds = <int>[];
+      var assistantReply = parsed.reply;
 
-      final allAffected = [...restored, ...created];
-      await widget.db.insertMessage(role: 'user', content: text, mediaUrls: savedMedia);
+      if (parsed.hasMutatingActions) {
+        final proposal = await AiClient.buildChangeProposal(
+          db: widget.db,
+          parsed: parsed,
+          rawText: text,
+          mediaUrls: savedMedia,
+          allowedHistoryMedia: historyMedia,
+        );
+        if (proposal.items.isNotEmpty) {
+          if (!mounted) return;
+          final approved = await showAiChangeConfirmDialog(
+            context,
+            proposal: proposal,
+          );
+          if (approved) {
+            try {
+              final applied = await widget.db.applyAiChangeProposal(proposal);
+              affectedIds.addAll(applied.affectedEntryIds);
+            } on AiChangeStaleException catch (e) {
+              assistantReply = '$assistantReply\n\n> ⚠️ 未执行变更：${e.message}';
+            }
+          } else {
+            assistantReply = '$assistantReply\n\n> 已取消上述变更，本地数据未修改。';
+          }
+        }
+      } else {
+        final created = await AiClient.applyParsedEntries(
+          db: widget.db,
+          items: parsed.entries,
+          rawText: text,
+          mediaUrls: savedMedia,
+          allowedHistoryMedia: historyMedia,
+        );
+        affectedIds.addAll(created.map((e) => e.id));
+      }
+
+      await widget.db.insertMessage(
+        role: 'user',
+        content: text,
+        mediaUrls: savedMedia,
+        linkedEntryIds: affectedIds,
+      );
       await widget.db.insertMessage(
         role: 'assistant',
-        content: parsed.reply,
-        linkedEntryIds: allAffected.map((e) => e.id).toList(),
+        content: assistantReply,
+        linkedEntryIds: affectedIds,
       );
 
       if (!isOverride) {
@@ -681,6 +706,22 @@ class _ChatPageState extends State<ChatPage> {
               controller: _scrollCtrl,
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
               children: [
+                LocalReviewPanel(
+                  db: widget.db,
+                  media: widget.media,
+                  entries: widget.entries,
+                  messages: widget.messages,
+                  profile: widget.profile ?? const UserProfile.unconfigured(),
+                  bodyTags: widget.bodyTags,
+                  dailyWeather: widget.dailyWeather,
+                  closedDietDays: widget.closedDietDays,
+                  reopenedDietDays: widget.reopenedDietDays,
+                  voiceStyle: widget.voiceStyle,
+                  openWeeklyExplainSignal: _openWeeklyExplainSignal,
+                  onRefresh: widget.onRefresh,
+                  onJumpToEntry: widget.onJumpToEntry,
+                  httpClientFactory: widget.httpClientFactory,
+                ),
                 if (widget.messages.isEmpty) _buildStarterPrompts(),
                 if (visibleDays.isEmpty && widget.messages.isNotEmpty)
                   Padding(

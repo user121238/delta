@@ -586,6 +586,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
             profile: _profile,
             bodyTags: _bodyTags,
             dailyWeather: _dailyWeather,
+            closedDietDays: _closedDietDays,
+            reopenedDietDays: _reopenedDietDays,
             voiceStyle: _voiceStyle,
             onRefresh: _reloadChatDomain,
             onJumpToEntry: (entry) {
@@ -774,6 +776,8 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                     profile: _profile,
                     bodyTags: _bodyTags,
                     dailyWeather: _dailyWeather,
+                    closedDietDays: _closedDietDays,
+                    reopenedDietDays: _reopenedDietDays,
                     voiceStyle: _voiceStyle,
                     onRefresh: _reloadChatDomain,
                     onJumpToEntry: _jumpToEntry,

@@ -53,6 +53,11 @@ abstract final class NetworkConsentScopes {
   static String aiText(String baseUrl) => '${aiHost(baseUrl)}:text';
   static String aiImages(String baseUrl) => '${aiHost(baseUrl)}:images';
   static String aiVisionOcr(String baseUrl) => '${aiHost(baseUrl)}:vision_ocr';
+  static String aiExplain(String baseUrl, String scopeKeySuffix) =>
+      '${aiHost(baseUrl)}:explain:${scopeKeySuffix.isEmpty ? 'none' : scopeKeySuffix}';
+
+  static bool isScopedExplainScope(String scope) =>
+      scope.startsWith('ai:') && scope.contains(':explain:');
 
   /// Legacy bare `ai:<host>` scopes did not distinguish data categories
   /// (e.g. ping vs photos) and must never auto-authorize new requests.

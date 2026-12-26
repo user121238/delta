@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/delta_models.dart';
+import '../services/local_review_service.dart';
 import 'daily_poems.dart';
 import 'food_catalog.dart';
 import 'solar_terms.dart';
@@ -263,6 +264,48 @@ class AppDb {
     ''', args);
 
     return rows.map(_readEntry).toList();
+  }
+
+  static const List<String> _entryFingerprintCols = [
+    'id',
+    'occurred_date',
+    'occurred_at',
+    'kind',
+    'raw_text',
+    'media_json',
+    'summary',
+    'payload_json',
+    'ai_comment',
+    'status',
+    'created_at',
+    'sync_uuid',
+    'updated_at',
+    'deleted_at',
+  ];
+
+  /// Computes a collision-resistant SHA-256 fingerprint over every column of an
+  /// `entries` row so same-second edits are always detected before committing.
+  static String entryRowFingerprint(Map<String, Object?> row) {
+    final canonical = <String, Object?>{
+      for (final col in _entryFingerprintCols) col: row[col],
+    };
+    return sha256.convert(utf8.encode(jsonEncode(canonical))).toString();
+  }
+
+  Future<({EntryItem entry, String fingerprint})?> getEntryWithFingerprint(
+    int id, {
+    bool includeDeleted = false,
+  }) async {
+    final filter = includeDeleted ? '' : ' AND deleted_at IS NULL';
+    final rows = await db.rawQuery('''
+      SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+             payload_json, ai_comment, status, created_at, sync_uuid, updated_at, deleted_at
+      FROM entries
+      WHERE id = ?$filter
+    ''', [id]);
+    if (rows.isEmpty) return null;
+    final row = rows.first;
+    return (entry: _readEntry(row), fingerprint: entryRowFingerprint(row));
   }
 
   Future<EntryItem?> getEntryById(int id, {bool includeDeleted = false}) async {
@@ -1933,49 +1976,17 @@ class AppDb {
     // Only weights need the long history. A separate read prevents meals from
     // displacing early weights at the entry limit. Rows are newest first.
     final weights = await getEntries(kind: EntryKinds.weight, toDate: todayDate, limit: 100000);
-    final daily = <String, EntryItem>{};
-    for (final entry in weights) {
-      final jin = entry.jin;
-      if (entry.status != EntryStatuses.confirmed || jin == null || !jin.isFinite || jin <= 0) continue;
-      daily.putIfAbsent(entry.occurredDate, () => entry);
-    }
-    final firstDate = daily.keys.lastOrNull;
-    // Seven date lookups per window; no interpolation and no rounding per sample.
-    ({int count, double? mean}) window(String end) {
-      final date = DateTime.parse('${end}T00:00:00Z');
-      var total = 0.0;
-      var count = 0;
-      for (var i = 0; i < 7; i++) {
-        final key = _fmtDate(date.subtract(Duration(days: i)));
-        final value = daily[key]?.jin;
-        if (value == null) continue;
-        total += value;
-        count++;
-      }
-      final start = _fmtDate(date.subtract(const Duration(days: 6)));
-      final covered = firstDate != null && firstDate.compareTo(start) <= 0;
-      return (count: count, mean: covered && count >= 3 ? total / count : null);
-    }
-
-    final weightPoints = <WeightPoint>[];
-    for (final day in daily.keys.toList().reversed) {
-      if (day.compareTo(firstVisible) < 0) continue;
-      final row = daily[day]!;
-      final rolling = window(day);
-      weightPoints.add(WeightPoint(
-        date: day,
-        weightJin: double.parse(row.jin!.toStringAsFixed(2)),
-        movingAvg7Jin: rolling.mean == null ? null : double.parse(rolling.mean!.toStringAsFixed(2)),
-        sampleDays: rolling.count,
-        note: row.summary.trim().isNotEmpty ? row.summary : row.rawText,
-        bodyTags: allBodyTags[day] ?? const [],
-      ));
-    }
-    final currentWeek = window(todayDate);
-    final previousWeek = window(daysAgo(7));
-    final change = currentWeek.mean == null || previousWeek.mean == null
-        ? null
-        : double.parse((currentWeek.mean! - previousWeek.mean!).toStringAsFixed(2));
+    final weightSeries = LocalReviewService.computeWeightSeries(
+      weightEntries: weights,
+      endDate: todayDate,
+      firstVisibleDate: firstVisible,
+      bodyTags: allBodyTags,
+    );
+    final weightPoints = weightSeries.points;
+    final currentWeekCount = weightSeries.currentWindowDays;
+    final previousWeekCount = weightSeries.previousWindowDays;
+    final change = weightSeries.windowDeltaJin;
+    final todayMovingAvg7 = weightSeries.currentWindowMeanJin;
 
     final energyByDate = <String, DailyEnergySummary>{};
     DailyEnergySummary energyForDate(String date) {
@@ -2090,7 +2101,7 @@ class AppDb {
         budgetKcal: effectiveBudget,
         remainingKcal: todayEnergy.remainingKcal ?? 0,
         weightJin: latestWeight?.weightJin,
-        movingAvg7Jin: currentWeek.mean == null ? null : double.parse(currentWeek.mean!.toStringAsFixed(2)),
+        movingAvg7Jin: todayMovingAvg7,
         hasHighSodium: hasHighSodium,
         draftCount: draftCount,
         pendingAiCount: pendingAiCount,
@@ -2109,10 +2120,59 @@ class AppDb {
         avgHr: hrCount > 0 ? (hrSum / hrCount).round() : null,
         maDeltaJin: change,
         weeklyRateJin: change,
-        currentWeightDays: currentWeek.count,
-        previousWeightDays: previousWeek.count,
+        currentWeightDays: currentWeekCount,
+        previousWeightDays: previousWeekCount,
         dietSummary: weeklyDiet,
       ),
+    );
+  }
+
+  /// Deterministic local review report built from SQLite without any network/AI dependency.
+  Future<LocalReviewReport> buildLocalReview(
+    String todayDate, {
+    required ReviewPeriodKind kind,
+    String? referenceDate,
+    ReviewPeriodRange? customRange,
+    Map<String, int?>? budgetOverrideByDate,
+  }) async {
+    final period = customRange ??
+        ReviewPeriodRange.resolveDefault(
+          kind,
+          todayDate,
+          referenceDate: referenceDate,
+        );
+    final profile = await getProfile();
+    final closedDietDays = await getClosedDietDays();
+    final reopenedDietDays = await getReopenedDietDays();
+    final bodyTags = await getAllBodyTags();
+    final dailyWeather = await getAllDailyWeather();
+    final startUtc = DateTime.tryParse('${period.startDate}T00:00:00Z');
+    final readFrom = startUtc == null
+        ? period.startDate
+        : _fmtDate(startUtc.subtract(const Duration(days: 14)));
+    final entries = await getEntries(
+      fromDate: readFrom,
+      toDate: period.endDate,
+      limit: 50000,
+    );
+    final allWeights = await getEntries(
+      kind: EntryKinds.weight,
+      toDate: period.endDate,
+      limit: 100000,
+    );
+    final mergedById = <int, EntryItem>{
+      for (final e in entries) e.id: e,
+      for (final w in allWeights) w.id: w,
+    };
+    return LocalReviewService.buildReport(
+      period: period,
+      entries: mergedById.values,
+      profile: profile,
+      closedDietDays: closedDietDays,
+      reopenedDietDays: reopenedDietDays,
+      bodyTags: bodyTags,
+      dailyWeather: dailyWeather,
+      budgetOverrideByDate: budgetOverrideByDate,
     );
   }
 
@@ -2120,114 +2180,132 @@ class AppDb {
     String todayDate, {
     String queryHint = '',
     FoodCatalogData? foodCatalog,
+  }) =>
+      buildScopedContextSnapshot(
+        todayDate,
+        scope: AiSendScope.all,
+        queryHint: queryHint,
+        foodCatalog: foodCatalog,
+      );
+
+  /// Builds an AI context snapshot containing ONLY categories enabled in [scope].
+  /// Disabled categories are never interpolated into the returned string.
+  Future<String> buildScopedContextSnapshot(
+    String todayDate, {
+    required AiSendScope scope,
+    String queryHint = '',
+    FoodCatalogData? foodCatalog,
   }) async {
-    final profile = await getProfile();
-    final trends = await getTrends(todayDate, days: 14);
-    final recentEntries = await getEntries(limit: 12);
-    final yesterday = _fmtDate(DateTime.parse(todayDate).subtract(const Duration(days: 1)));
-
-    final yesterdayConfirmed = recentEntries
-        .where((e) => e.occurredDate == yesterday && e.status == EntryStatuses.confirmed)
-        .toList();
-    final yesterdayHighSodium =
-        yesterdayConfirmed.any((e) => e.kind == EntryKinds.meal && e.isHighSodium);
-    final yesterdayWorkout = yesterdayConfirmed
-        .where((e) => e.kind == EntryKinds.workout)
-        .map((e) => e.summary)
-        .toList();
-
-    final recentBodyTags = (await getAllBodyTags())
-        .entries
-        .where((e) => e.value.isNotEmpty)
-        .toList()
-      ..sort((a, b) => b.key.compareTo(a.key));
-
     final sb = StringBuffer();
-    final budgetProfileText = profile.budgetConfirmed
-        ? '基础日摄入预算 ${profile.dailyCalorieBudget} kcal'
-        : '基础日摄入预算待确认';
-    final targetWeightText = profile.targetWeightConfirmed
-        ? '目标体重 ${profile.targetWeightJin} 斤'
-        : '目标体重未确认';
-    sb.writeln(
-      '[用户画像] ${profile.gender}, ${profile.age}岁, ${profile.heightCm}cm, '
-      '$targetWeightText, $budgetProfileText, '
-      '运动折算系数 ${(profile.exerciseBonusRatio * 100).round()}%。'
-      '偏好: ${profile.preferences}',
-    );
-    final todayEnergy = trends.today.resolveEnergy(profile);
-    final proteinGoal = profile.confirmedProteinGoalG;
-    final proteinSummary = trends.today.hasAnyKnownProtein
-        ? '蛋白 ${trends.today.proteinText}${proteinGoal != null ? '/${proteinGoal}g' : ''}'
-        : '蛋白待补充';
-    final budgetText = todayEnergy.effectiveBudgetKcal != null
-        ? '有效预算 ${todayEnergy.effectiveBudgetKcal} kcal'
-            '${todayEnergy.baseBudgetKcal != null && todayEnergy.exerciseBonusKcal != null ? '（基础 ${todayEnergy.baseBudgetKcal} + 运动加成 ${todayEnergy.exerciseBonusKcal}）' : ''}'
-        : '有效预算待确认';
-    final statusLabel = todayEnergy.dietStatus.label;
-    if (!todayEnergy.hasConfirmedMeal) {
+    final profile = scope.includeProfile ? await getProfile() : null;
+    final trends = (scope.includeProfile || scope.includeHistory)
+        ? await getTrends(todayDate, days: 14)
+        : null;
+
+    if (scope.includeProfile && profile != null) {
+      final budgetProfileText = profile.budgetConfirmed
+          ? '基础日摄入预算 ${profile.dailyCalorieBudget} kcal'
+          : '基础日摄入预算待确认';
+      final targetWeightText = profile.targetWeightConfirmed
+          ? '目标体重 ${profile.targetWeightJin} 斤'
+          : '目标体重未确认';
       sb.writeln(
-        '[今日进度 $todayDate · $statusLabel] 尚未记录已确认饮食，已记小计 0 kcal；'
-        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
-        '不计算剩余额度（按当前设置回算）；待确认草稿 ${trends.today.draftCount} 条。',
+        '[用户画像] ${profile.gender}, ${profile.age}岁, ${profile.heightCm}cm, '
+        '$targetWeightText, $budgetProfileText, '
+        '运动折算系数 ${(profile.exerciseBonusRatio * 100).round()}%。'
+        '偏好: ${profile.preferences}',
       );
-    } else if (todayEnergy.hasUnknownMealEnergy) {
-      sb.writeln(
-        '[今日进度 $todayDate · $statusLabel] 已记小计 ${todayEnergy.intakeKcal} kcal，另有热量待补充；'
-        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
-        '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
-        '待确认草稿 ${trends.today.draftCount} 条。',
-      );
-    } else if (todayEnergy.remainingKcal == null) {
-      sb.writeln(
-        '[今日进度 $todayDate · $statusLabel] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
-        '（$proteinSummary）；'
-        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
-        '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
-        '待确认草稿 ${trends.today.draftCount} 条。',
-      );
-    } else {
-      final remaining = todayEnergy.remainingKcal!;
-      final remainingText = remaining < 0
-          ? '超出预算 ${remaining.abs()} kcal'
-          : '剩余额度 $remaining kcal';
-      sb.writeln(
-        '[今日进度 $todayDate · $statusLabel] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
-        '（$proteinSummary；按已记内容估算）；'
-        '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
-        '$remainingText；按当前设置回算；待确认草稿 ${trends.today.draftCount} 条。',
-      );
-    }
-    final recentWeights = trends.weightPoints
-        .skip(max(0, trends.weightPoints.length - 5))
-        .map((w) => '${w.date.substring(5)}:${w.weightJin}斤')
-        .join(' -> ');
-    sb.writeln(
-      '[近期体重] $recentWeights'
-      '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${trends.today.movingAvg7Jin} 斤，${trends.weeklySummary.currentWeightDays}/7 天)' : ''}',
-    );
-    if (recentBodyTags.isNotEmpty) {
-      final tagSummary = recentBodyTags
-          .take(7)
-          .map((e) => '${e.key.length >= 10 ? e.key.substring(5) : e.key}:${e.value.join('/')}')
-          .join('; ');
-      sb.writeln('[近期身体状态标签] $tagSummary');
     }
 
-    final recentWeather = await getRecentDailyWeather(todayDate, days: 7);
-    if (recentWeather.isNotEmpty) {
-      final weatherSummary = recentWeather
-          .map((w) => '${w.date}: ${w.displayText}')
-          .join('; ');
-      sb.writeln('[近期天气] $weatherSummary');
+    if (trends != null && scope.includeProfile && profile != null) {
+      final todayEnergy = trends.today.resolveEnergy(profile);
+      final proteinGoal = profile.confirmedProteinGoalG;
+      final proteinSummary = trends.today.hasAnyKnownProtein
+          ? '蛋白 ${trends.today.proteinText}${proteinGoal != null ? '/${proteinGoal}g' : ''}'
+          : '蛋白待补充';
+      final budgetText = todayEnergy.effectiveBudgetKcal != null
+          ? '有效预算 ${todayEnergy.effectiveBudgetKcal} kcal'
+              '${todayEnergy.baseBudgetKcal != null && todayEnergy.exerciseBonusKcal != null ? '（基础 ${todayEnergy.baseBudgetKcal} + 运动加成 ${todayEnergy.exerciseBonusKcal}）' : ''}'
+          : '有效预算待确认';
+      final statusLabel = todayEnergy.dietStatus.label;
+      if (!todayEnergy.hasConfirmedMeal) {
+        sb.writeln(
+          '[今日进度 $todayDate · $statusLabel] 尚未记录已确认饮食，已记小计 0 kcal；'
+          '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+          '不计算剩余额度（按当前设置回算）；待确认草稿 ${trends.today.draftCount} 条。',
+        );
+      } else if (todayEnergy.hasUnknownMealEnergy) {
+        sb.writeln(
+          '[今日进度 $todayDate · $statusLabel] 已记小计 ${todayEnergy.intakeKcal} kcal，另有热量待补充；'
+          '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+          '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
+          '待确认草稿 ${trends.today.draftCount} 条。',
+        );
+      } else if (todayEnergy.remainingKcal == null) {
+        sb.writeln(
+          '[今日进度 $todayDate · $statusLabel] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
+          '（$proteinSummary）；'
+          '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+          '不计算确定剩余额度；按已记内容估算；按当前设置回算；'
+          '待确认草稿 ${trends.today.draftCount} 条。',
+        );
+      } else {
+        final remaining = todayEnergy.remainingKcal!;
+        final remainingText = remaining < 0
+            ? '超出预算 ${remaining.abs()} kcal'
+            : '剩余额度 $remaining kcal';
+        sb.writeln(
+          '[今日进度 $todayDate · $statusLabel] 已确认饮食小计 ${todayEnergy.intakeKcal} kcal'
+          '（$proteinSummary；按已记内容估算）；'
+          '运动消耗 ${todayEnergy.workoutKcal} kcal；$budgetText；'
+          '$remainingText；按当前设置回算；待确认草稿 ${trends.today.draftCount} 条。',
+        );
+      }
     }
 
-    final todayTerm = getSolarTermForIsoDate(todayDate);
-    if (todayTerm != null) {
-      sb.writeln('[今日节气] ${todayTerm.name}');
+    final recentEntries =
+        scope.includeHistory ? await getEntries(limit: 12) : const <EntryItem>[];
+    if (scope.includeHistory && trends != null) {
+      final recentWeights = trends.weightPoints
+          .skip(max(0, trends.weightPoints.length - 5))
+          .map((w) => '${w.date.substring(5)}:${w.weightJin}斤')
+          .join(' -> ');
+      sb.writeln(
+        '[近期体重] $recentWeights'
+        '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${trends.today.movingAvg7Jin} 斤，${trends.weeklySummary.currentWeightDays}/7 天)' : ''}',
+      );
     }
 
-    final allFoods = await listCalibratedFoods();
+    if (scope.includeBodyState) {
+      final recentBodyTags = (await getAllBodyTags())
+          .entries
+          .where((e) => e.value.isNotEmpty)
+          .toList()
+        ..sort((a, b) => b.key.compareTo(a.key));
+      if (recentBodyTags.isNotEmpty) {
+        final tagSummary = recentBodyTags
+            .take(7)
+            .map((e) => '${e.key.length >= 10 ? e.key.substring(5) : e.key}:${e.value.join('/')}')
+            .join('; ');
+        sb.writeln('[近期身体状态标签] $tagSummary');
+      }
+    }
+
+    if (scope.includeWeather) {
+      final recentWeather = await getRecentDailyWeather(todayDate, days: 7);
+      if (recentWeather.isNotEmpty) {
+        final weatherSummary = recentWeather
+            .map((w) => '${w.date}: ${w.displayText}')
+            .join('; ');
+        sb.writeln('[近期天气] $weatherSummary');
+      }
+      final todayTerm = getSolarTermForIsoDate(todayDate);
+      if (todayTerm != null) {
+        sb.writeln('[今日节气] ${todayTerm.name}');
+      }
+    }
+
+    final allFoods = scope.includeProfile ? await listCalibratedFoods() : const <CalibratedFood>[];
     final matchedPersonalNames = <String>{};
     if (allFoods.isNotEmpty) {
       final selected = selectCalibratedFoodsForPrompt(
@@ -2240,7 +2318,12 @@ class AppDb {
       }
       sb.writeln('【用户个人食物热量校准基准】');
       for (final f in selected) {
-        sb.writeln(f.formatForPrompt());
+        final line = f.formatForPrompt();
+        if (!scope.includeNotes && f.note.trim().isNotEmpty) {
+          sb.writeln(line.replaceAll(f.note.trim(), ''));
+        } else {
+          sb.writeln(line);
+        }
       }
       sb.writeln(
         '规则：当用户输入或图片中出现与上述相同或高度相近的食物时，必须优先以该基准按份量比例换算（例如半盒按 0.5 倍算），不要自行大幅偏离。',
@@ -2267,34 +2350,358 @@ class AppDb {
       }
     }
 
-    if (yesterdayHighSodium || yesterdayWorkout.isNotEmpty) {
-      sb.writeln(
-        '[昨日恢复提醒] 高钠餐饮=${yesterdayHighSodium ? '是' : '否'}; '
-        '昨日运动=${yesterdayWorkout.isNotEmpty ? yesterdayWorkout.join('、') : '无'}'
-        '（若今早体重微涨可能为正常储水）。',
-      );
-    }
-
-    if (recentEntries.isNotEmpty) {
-      sb.writeln('[最近日志]');
-      for (final e in recentEntries.take(10)) {
+    if (scope.includeHistory && scope.includeBodyState) {
+      final yesterday = _fmtDate(DateTime.parse(todayDate).subtract(const Duration(days: 1)));
+      final yesterdayConfirmed = recentEntries
+          .where((e) => e.occurredDate == yesterday && e.status == EntryStatuses.confirmed)
+          .toList();
+      final yesterdayHighSodium =
+          yesterdayConfirmed.any((e) => e.kind == EntryKinds.meal && e.isHighSodium);
+      final yesterdayWorkout = yesterdayConfirmed
+          .where((e) => e.kind == EntryKinds.workout)
+          .map((e) => e.summary)
+          .toList();
+      if (yesterdayHighSodium || yesterdayWorkout.isNotEmpty) {
         sb.writeln(
-          '- #${e.id} ${e.occurredDate} [${e.kind}/${e.status}] '
-          '[图:${e.mediaUrls.length}] ${e.summary} | ${_truncate(e.rawText, 60)}',
+          '[昨日恢复提醒] 高钠餐饮=${yesterdayHighSodium ? '是' : '否'}; '
+          '昨日运动=${yesterdayWorkout.isNotEmpty ? yesterdayWorkout.join('、') : '无'}'
+          '（若今早体重微涨可能为正常储水）。',
         );
       }
     }
 
-    final deleted = await getDeletedEntries(limit: 8);
-    if (deleted.isNotEmpty) {
-      sb.writeln('[回收站（近期误删可恢复）]');
-      for (final d in deleted) {
-        sb.writeln(
-          '- #${d.id} ${d.occurredDate} [${d.kind}] ${d.summary} | ${_truncate(d.rawText, 50)}',
-        );
+    if (scope.includeHistory && recentEntries.isNotEmpty) {
+      final visibleEntries = scope.includeNotes
+          ? recentEntries
+          : recentEntries.where((e) => e.kind != EntryKinds.note).toList();
+      if (visibleEntries.isNotEmpty) {
+        sb.writeln('[最近日志]');
+        for (final e in visibleEntries.take(10)) {
+          final imgTag = scope.includeImages ? ' [图:${e.mediaUrls.length}]' : '';
+          final rawPart =
+              scope.includeNotes ? ' | ${_truncate(e.rawText, 60)}' : '';
+          sb.writeln(
+            '- #${e.id} ${e.occurredDate} [${e.kind}/${e.status}]$imgTag ${e.summary}$rawPart',
+          );
+        }
       }
     }
-    return sb.toString();
+
+    if (scope.includeHistory) {
+      final deleted = await getDeletedEntries(limit: 8);
+      final visibleDeleted = scope.includeNotes
+          ? deleted
+          : deleted.where((d) => d.kind != EntryKinds.note).toList();
+      if (visibleDeleted.isNotEmpty) {
+        sb.writeln('[回收站（近期误删可恢复）]');
+        for (final d in visibleDeleted) {
+          final rawPart =
+              scope.includeNotes ? ' | ${_truncate(d.rawText, 50)}' : '';
+          sb.writeln(
+            '- #${d.id} ${d.occurredDate} [${d.kind}] ${d.summary}$rawPart',
+          );
+        }
+      }
+    }
+    return sb.toString().trim();
+  }
+
+  // ==================== D16-04 Atomic AI Change Confirmation ====================
+
+  static const String _committedProposalsKey = 'committed_ai_proposals';
+  final Set<String> _inFlightProposalIds = <String>{};
+
+  /// Commits a user-confirmed [proposal] atomically inside a single SQLite
+  /// transaction.
+  /// - Idempotent: repeated calls / double-taps with the same `proposalId`
+  ///   return `alreadyCommitted: true` and execute zero writes.
+  /// - Stale-safe: re-verifies every affected row (`deleted_at`, `status`,
+  ///   `updated_at`) and profile snapshot inside the transaction; throws
+  ///   [AiChangeStaleException] and rolls back everything if anything drifted.
+  /// - Atomic: any error (including [beforeItemWrite] fault injection) rolls
+  ///   back all writes and diet-day reopen flags together.
+  Future<AiChangeApplyResult> applyAiChangeProposal(
+    AiChangeProposal proposal, {
+    Future<void> Function(int index, AiChangeItem item)? beforeItemWrite,
+  }) async {
+    final proposalId = proposal.proposalId.trim();
+    if (proposalId.isEmpty || proposal.items.isEmpty) {
+      return const AiChangeApplyResult(applied: false);
+    }
+    if (_inFlightProposalIds.contains(proposalId)) {
+      return const AiChangeApplyResult(applied: false, alreadyCommitted: true);
+    }
+    _inFlightProposalIds.add(proposalId);
+    try {
+      return await _runSettingsWrite(() => db.transaction((txn) async {
+            final rawCommitted = await _getSettingTxn(txn, _committedProposalsKey);
+            final committed = <String>[];
+            if (rawCommitted != null && rawCommitted.trim().isNotEmpty) {
+              try {
+                final decoded = jsonDecode(rawCommitted);
+                if (decoded is List) {
+                  for (final v in decoded) {
+                    final s = v.toString().trim();
+                    if (s.isNotEmpty) committed.add(s);
+                  }
+                }
+              } catch (_) {}
+            }
+            if (committed.contains(proposalId)) {
+              return const AiChangeApplyResult(
+                applied: false,
+                alreadyCommitted: true,
+              );
+            }
+
+            final stamp = nowSqlStamp();
+            final affectedIds = <int>{};
+            final dietDatesToReopen = <String>{};
+            var profileUpdated = false;
+
+            for (var i = 0; i < proposal.items.length; i++) {
+              final item = proposal.items[i];
+              if (beforeItemWrite != null) {
+                await beforeItemWrite(i, item);
+              }
+
+              switch (item.kind) {
+                case AiChangeKind.editEntry:
+                  final eid = item.entryId;
+                  if (eid == null || eid <= 0) {
+                    throw const AiChangeStaleException('目标记录无效，请重新生成预览');
+                  }
+                  final rows = await txn.rawQuery(
+                    '''
+                    SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+                           payload_json, ai_comment, status, created_at, sync_uuid, updated_at, deleted_at
+                    FROM entries
+                    WHERE id = ?
+                    LIMIT 1
+                    ''',
+                    [eid],
+                  );
+                  if (rows.isEmpty || rows.first['deleted_at'] != null) {
+                    throw AiChangeStaleException('记录 #$eid 已不存在或已删除，请重新预览');
+                  }
+                  final row = rows.first;
+                  final currentUpdatedAt = (row['updated_at'] ?? '').toString();
+                  final currentStatus = (row['status'] ?? '').toString();
+                  final currentFingerprint = entryRowFingerprint(row);
+                  if (item.expectedRowFingerprint != null &&
+                      item.expectedRowFingerprint != currentFingerprint) {
+                    throw AiChangeStaleException('记录 #$eid 在预览后已变化，请重新预览');
+                  }
+                  if (item.expectedUpdatedAt != null &&
+                      item.expectedUpdatedAt != currentUpdatedAt) {
+                    throw AiChangeStaleException('记录 #$eid 在预览后已变化，请重新预览');
+                  }
+                  if (item.expectedStatus != null &&
+                      item.expectedStatus != currentStatus) {
+                    throw AiChangeStaleException('记录 #$eid 状态已变化，请重新预览');
+                  }
+
+                  final existing = _readEntry(row);
+                  final m = item.mutationData;
+                  final nextDate = (m['occurredDate'] ?? existing.occurredDate).toString();
+                  final nextAt = (m['occurredAt'] ?? existing.occurredAt).toString();
+                  final rawKind = (m['kind'] ?? existing.kind).toString();
+                  final nextKind = EntryKinds.all.contains(rawKind) ? rawKind : existing.kind;
+                  final nextRaw = (m['rawText'] ?? existing.rawText).toString();
+                  final nextSummary = (m['summary'] ?? existing.summary).toString();
+                  final nextComment = (m['aiComment'] ?? existing.aiComment).toString();
+                  final rawStatus = (m['status'] ?? existing.status).toString();
+                  final nextStatus = (rawStatus == EntryStatuses.draft ||
+                          rawStatus == EntryStatuses.confirmed ||
+                          rawStatus == EntryStatuses.pendingAi)
+                      ? rawStatus
+                      : existing.status;
+                  final nextPayload = m['payload'] is Map
+                      ? Map<String, dynamic>.from(m['payload'] as Map)
+                      : Map<String, dynamic>.from(existing.payload);
+                  if (nextKind == EntryKinds.meal &&
+                      _mealNutritionChanged(existing.payload, nextPayload)) {
+                    _clearHalveBase(nextPayload);
+                  }
+                  final nextMedia = m['mediaUrls'] is List
+                      ? (m['mediaUrls'] as List).map((e) => e.toString()).toList()
+                      : existing.mediaUrls;
+
+                  await txn.update(
+                    'entries',
+                    {
+                      'occurred_date': nextDate,
+                      'occurred_at': nextAt,
+                      'kind': nextKind,
+                      'raw_text': nextRaw,
+                      'summary': nextSummary,
+                      'payload_json': normalizePayloadJson(nextKind, nextPayload),
+                      'ai_comment': nextComment,
+                      'status': nextStatus,
+                      'media_json': jsonEncode(nextMedia),
+                      'updated_at': stamp,
+                    },
+                    where: 'id = ? AND deleted_at IS NULL',
+                    whereArgs: [eid],
+                  );
+                  affectedIds.add(eid);
+                  if (entryAffectsDiet(existing.kind, existing.status) ||
+                      entryAffectsDiet(nextKind, nextStatus)) {
+                    dietDatesToReopen.add(existing.occurredDate);
+                    dietDatesToReopen.add(nextDate);
+                  }
+
+                case AiChangeKind.deleteEntry:
+                  final eid = item.entryId;
+                  if (eid == null || eid <= 0) {
+                    throw const AiChangeStaleException('待删除记录无效，请重新生成预览');
+                  }
+                  final rows = await txn.rawQuery(
+                    '''
+                    SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+                           payload_json, ai_comment, status, created_at, sync_uuid, updated_at, deleted_at
+                    FROM entries
+                    WHERE id = ?
+                    LIMIT 1
+                    ''',
+                    [eid],
+                  );
+                  if (rows.isEmpty || rows.first['deleted_at'] != null) {
+                    throw AiChangeStaleException('记录 #$eid 已不存在或已删除，请重新预览');
+                  }
+                  final row = rows.first;
+                  final currentFingerprint = entryRowFingerprint(row);
+                  if (item.expectedRowFingerprint != null &&
+                      item.expectedRowFingerprint != currentFingerprint) {
+                    throw AiChangeStaleException('记录 #$eid 在预览后已变化，请重新预览');
+                  }
+                  if (item.expectedUpdatedAt != null &&
+                      item.expectedUpdatedAt != (row['updated_at'] ?? '').toString()) {
+                    throw AiChangeStaleException('记录 #$eid 在预览后已变化，请重新预览');
+                  }
+                  await txn.rawUpdate(
+                    'UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+                    [stamp, stamp, eid],
+                  );
+                  affectedIds.add(eid);
+                  final kind = (row['kind'] ?? '').toString();
+                  final status = (row['status'] ?? '').toString();
+                  if (entryAffectsDiet(kind, status)) {
+                    dietDatesToReopen.add((row['occurred_date'] ?? '').toString());
+                  }
+
+                case AiChangeKind.restoreEntry:
+                  final eid = item.entryId;
+                  if (eid == null || eid <= 0) {
+                    throw const AiChangeStaleException('待恢复记录无效，请重新生成预览');
+                  }
+                  final rows = await txn.rawQuery(
+                    '''
+                    SELECT id, occurred_date, occurred_at, kind, raw_text, media_json, summary,
+                           payload_json, ai_comment, status, created_at, sync_uuid, updated_at, deleted_at
+                    FROM entries
+                    WHERE id = ?
+                    LIMIT 1
+                    ''',
+                    [eid],
+                  );
+                  if (rows.isEmpty || rows.first['deleted_at'] == null) {
+                    throw AiChangeStaleException('记录 #$eid 不在回收站中，请重新预览');
+                  }
+                  final row = rows.first;
+                  final currentFingerprint = entryRowFingerprint(row);
+                  if (item.expectedRowFingerprint != null &&
+                      item.expectedRowFingerprint != currentFingerprint) {
+                    throw AiChangeStaleException('记录 #$eid 在预览后已变化，请重新预览');
+                  }
+                  if (item.expectedUpdatedAt != null &&
+                      item.expectedUpdatedAt != (row['updated_at'] ?? '').toString()) {
+                    throw AiChangeStaleException('记录 #$eid 在预览后已变化，请重新预览');
+                  }
+                  await txn.rawUpdate(
+                    'UPDATE entries SET deleted_at = NULL, updated_at = ? WHERE id = ? AND deleted_at IS NOT NULL',
+                    [stamp, eid],
+                  );
+                  affectedIds.add(eid);
+                  final kind = (row['kind'] ?? '').toString();
+                  final status = (row['status'] ?? '').toString();
+                  if (entryAffectsDiet(kind, status)) {
+                    dietDatesToReopen.add((row['occurred_date'] ?? '').toString());
+                  }
+
+                case AiChangeKind.createEntry:
+                  final m = item.mutationData;
+                  final rawKind = (m['kind'] ?? EntryKinds.note).toString();
+                  final cleanKind = EntryKinds.all.contains(rawKind) ? rawKind : EntryKinds.note;
+                  final rawStatus = (m['status'] ?? EntryStatuses.draft).toString();
+                  final cleanStatus = (rawStatus == EntryStatuses.confirmed ||
+                          rawStatus == EntryStatuses.pendingAi)
+                      ? rawStatus
+                      : EntryStatuses.draft;
+                  final d = (m['occurredDate'] ?? item.targetDate).toString();
+                  final at = (m['occurredAt'] ?? '${d}T12:00:00').toString();
+                  final payload = m['payload'] is Map
+                      ? Map<String, dynamic>.from(m['payload'] as Map)
+                      : <String, dynamic>{};
+                  final media = m['mediaUrls'] is List
+                      ? (m['mediaUrls'] as List).map((e) => e.toString()).toList()
+                      : const <String>[];
+                  final newId = await txn.insert('entries', {
+                    'occurred_date': d,
+                    'occurred_at': at,
+                    'kind': cleanKind,
+                    'raw_text': (m['rawText'] ?? '').toString(),
+                    'media_json': jsonEncode(media),
+                    'summary': (m['summary'] ?? '').toString(),
+                    'payload_json': normalizePayloadJson(cleanKind, payload),
+                    'ai_comment': (m['aiComment'] ?? '').toString(),
+                    'status': cleanStatus,
+                    'created_at': stamp,
+                    'sync_uuid': _newUuid(),
+                    'updated_at': stamp,
+                  });
+                  affectedIds.add(newId);
+                  if (entryAffectsDiet(cleanKind, cleanStatus)) {
+                    dietDatesToReopen.add(d);
+                  }
+
+                case AiChangeKind.updateGoal:
+                  final currentRaw = await _getSettingTxn(txn, 'profile');
+                  final currentNormalized = currentRaw ?? jsonEncode(const UserProfile.unconfigured().toJson());
+                  if (item.expectedProfileJson != null &&
+                      item.expectedProfileJson != currentNormalized) {
+                    throw const AiChangeStaleException('个人目标在预览后已变化，请重新预览');
+                  }
+                  final nextProfileMap = item.mutationData['profile'];
+                  if (nextProfileMap is! Map) {
+                    throw const AiChangeStaleException('目标变更内容无效，请重新预览');
+                  }
+                  await _setSettingTxn(txn, 'profile', jsonEncode(nextProfileMap));
+                  profileUpdated = true;
+              }
+            }
+
+            if (dietDatesToReopen.isNotEmpty) {
+              await reopenDietDatesInTxn(txn, dietDatesToReopen);
+            }
+
+            committed.add(proposalId);
+            final trimmed = committed.length > 200
+                ? committed.sublist(committed.length - 200)
+                : committed;
+            await _setSettingTxn(txn, _committedProposalsKey, jsonEncode(trimmed));
+
+            return AiChangeApplyResult(
+              applied: true,
+              affectedCount: proposal.items.length,
+              affectedEntryIds: affectedIds.toList(),
+              affectedDates: dietDatesToReopen.toList()..sort(),
+              profileUpdated: profileUpdated,
+            );
+          }));
+    } finally {
+      _inFlightProposalIds.remove(proposalId);
+    }
   }
 
   Future<ExportSnapshot> exportSnapshot({bool includeAiConfig = false}) async {

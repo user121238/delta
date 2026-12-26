@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/delta_models.dart';
 import '../data/app_db.dart';
+import 'local_review_service.dart';
 
 class ExtractedEntry {
   final String occurredDate;
@@ -32,13 +33,22 @@ class AiParseResult {
   final List<ExtractedEntry> entries;
   final List<int> restoreIds;
   final List<int> deleteIds;
+  final Map<String, dynamic>? goalUpdates;
 
   const AiParseResult({
     required this.reply,
     required this.entries,
     required this.restoreIds,
     required this.deleteIds,
+    this.goalUpdates,
   });
+
+  bool get hasMutatingActions =>
+      entries.length >= 2 ||
+      restoreIds.isNotEmpty ||
+      deleteIds.isNotEmpty ||
+      (goalUpdates != null && goalUpdates!.isNotEmpty) ||
+      entries.any((e) => e.replaceEntryId != null && e.replaceEntryId! > 0);
 }
 
 class AiClient {
@@ -306,6 +316,332 @@ $_sharedEntrySchema
     return _parseJsonResponse(raw, defaultDate, rawText, allowEmptyEntries: false);
   }
 
+  /// Explains a deterministic local review report using strictly the filtered
+  /// [payload] shown to the user in the preview sheet.
+  static Future<String> explainLocalReview({
+    required AiConfig config,
+    required FilteredAiPayload payload,
+    Duration timeout = const Duration(seconds: 60),
+    http.Client? client,
+  }) async {
+    final route = config.resolveRoute(payload.imageDataUrls.isNotEmpty);
+    if (route.apiKey.trim().isEmpty) {
+      throw StateError('未配置 AI API Key，请先在设置中填写。');
+    }
+    return _callChatCompletions(
+      baseUrl: route.baseUrl,
+      apiKey: route.apiKey,
+      model: route.model,
+      messages: payload.buildRequestMessages(),
+      wantJsonObject: false,
+      timeout: timeout,
+      client: client,
+    );
+  }
+
+  /// Builds a previewable, idempotent [AiChangeProposal] from parsed AI output
+  /// against fresh SQLite records. Never mutates the database.
+  static Future<AiChangeProposal> buildChangeProposal({
+    required AppDb db,
+    required AiParseResult parsed,
+    required String rawText,
+    List<String> mediaUrls = const [],
+    List<String>? allowedHistoryMedia,
+    String? proposalId,
+  }) async {
+    final items = <AiChangeItem>[];
+    final now = DateTime.now();
+    final hasExplicitMapping = mediaUrls.isNotEmpty &&
+        parsed.entries.any((item) =>
+            item.mediaIndexes.any((idx) => idx >= 0 && idx < mediaUrls.length));
+
+    for (var i = 0; i < parsed.entries.length; i++) {
+      final entry = parsed.entries[i];
+      List<String> entryMedia;
+      if (mediaUrls.isNotEmpty) {
+        entryMedia = hasExplicitMapping
+            ? entry.mediaIndexes
+                .where((idx) => idx >= 0 && idx < mediaUrls.length)
+                .toSet()
+                .map((idx) => mediaUrls[idx])
+                .toList()
+            : (i == 0 ? mediaUrls : const []);
+      } else if (allowedHistoryMedia != null &&
+          allowedHistoryMedia.isNotEmpty &&
+          entry.mediaUrls.isNotEmpty) {
+        final matched = <String>[];
+        for (final cand in entry.mediaUrls) {
+          for (final h in allowedHistoryMedia) {
+            if (h.toLowerCase() == cand.toLowerCase() ||
+                h.toLowerCase().endsWith(
+                    '/${cand.replaceFirst(RegExp(r'^/+'), '').toLowerCase()}')) {
+              if (!matched.contains(h)) matched.add(h);
+              break;
+            }
+          }
+        }
+        entryMedia = matched;
+      } else {
+        entryMedia = const [];
+      }
+
+      final parsedTime = _tryParseTime(entry.occurredTime);
+      final replaceId = entry.replaceEntryId;
+      if (replaceId != null && replaceId > 0) {
+        final found = await db.getEntryWithFingerprint(replaceId);
+        if (found != null) {
+          final existing = found.entry;
+          final updatedMedia =
+              entryMedia.isNotEmpty ? entryMedia : existing.mediaUrls;
+          final updatedAt = parsedTime != null
+              ? '${entry.occurredDate}T${_formatTimeWithSecOffset(parsedTime, i)}'
+              : (entry.occurredDate == existing.occurredDate
+                  ? existing.occurredAt
+                  : '${entry.occurredDate}T${_formatTimeWithSecOffset(now, i)}');
+          final updatedRaw =
+              (mediaUrls.isNotEmpty || existing.rawText.trim().isEmpty)
+                  ? rawText
+                  : existing.rawText;
+          final beforeDesc = _describeEntry(existing.kind, existing.summary, existing.payload);
+          final afterDesc = _describeEntry(entry.kind, entry.summary, entry.payload);
+          final diffDesc = _diffEntry(existing.kind, existing.payload, entry.kind, entry.payload,
+              oldDate: existing.occurredDate, newDate: entry.occurredDate);
+          items.add(AiChangeItem(
+            key: 'edit:$replaceId:$i',
+            kind: AiChangeKind.editEntry,
+            targetDate: existing.occurredDate,
+            targetLabel: '#$replaceId ${existing.summary}',
+            entryId: replaceId,
+            beforeSummary: beforeDesc,
+            afterSummary: afterDesc,
+            diffText: diffDesc,
+            expectedUpdatedAt: existing.updatedAt,
+            expectedRowFingerprint: found.fingerprint,
+            expectedDeleted: false,
+            expectedStatus: existing.status,
+            mutationData: {
+              'occurredDate': entry.occurredDate,
+              'occurredAt': updatedAt,
+              'kind': entry.kind,
+              'rawText': updatedRaw,
+              'summary': entry.summary,
+              'payload': entry.payload,
+              'aiComment': entry.aiComment,
+              'status': EntryStatuses.draft,
+              'mediaUrls': updatedMedia,
+            },
+          ));
+          continue;
+        }
+      }
+
+      final baseClock = parsedTime ?? now;
+      final occurredAt =
+          '${entry.occurredDate}T${_formatTimeWithSecOffset(baseClock, i)}';
+      items.add(AiChangeItem(
+        key: 'create:${entry.occurredDate}:$i',
+        kind: AiChangeKind.createEntry,
+        targetDate: entry.occurredDate,
+        targetLabel: entry.summary,
+        beforeSummary: '（无）',
+        afterSummary: _describeEntry(entry.kind, entry.summary, entry.payload),
+        diffText: '新增待确认草稿',
+        mutationData: {
+          'occurredDate': entry.occurredDate,
+          'occurredAt': occurredAt,
+          'kind': entry.kind,
+          'rawText': rawText,
+          'mediaUrls': entryMedia,
+          'summary': entry.summary,
+          'payload': entry.payload,
+          'aiComment': entry.aiComment,
+          'status': EntryStatuses.draft,
+        },
+      ));
+    }
+
+    for (final rid in parsed.restoreIds.toSet()) {
+      final found = await db.getEntryWithFingerprint(rid, includeDeleted: true);
+      if (found == null) continue;
+      final d = found.entry;
+      final stillActive = await db.getEntryById(rid);
+      if (stillActive != null) continue;
+      items.add(AiChangeItem(
+        key: 'restore:$rid',
+        kind: AiChangeKind.restoreEntry,
+        targetDate: d.occurredDate,
+        targetLabel: '#$rid ${d.summary}',
+        entryId: rid,
+        beforeSummary: '回收站（已删除）',
+        afterSummary: _describeEntry(d.kind, d.summary, d.payload),
+        diffText: '从回收站恢复记录',
+        expectedUpdatedAt: d.updatedAt,
+        expectedRowFingerprint: found.fingerprint,
+        expectedDeleted: true,
+        expectedStatus: d.status,
+      ));
+    }
+
+    for (final did in parsed.deleteIds.toSet()) {
+      final found = await db.getEntryWithFingerprint(did);
+      if (found == null) continue;
+      final existing = found.entry;
+      items.add(AiChangeItem(
+        key: 'delete:$did',
+        kind: AiChangeKind.deleteEntry,
+        targetDate: existing.occurredDate,
+        targetLabel: '#$did ${existing.summary}',
+        entryId: did,
+        beforeSummary: _describeEntry(existing.kind, existing.summary, existing.payload),
+        afterSummary: '移入回收站',
+        diffText: '软删除 1 条记录',
+        expectedUpdatedAt: existing.updatedAt,
+        expectedRowFingerprint: found.fingerprint,
+        expectedDeleted: false,
+        expectedStatus: existing.status,
+      ));
+    }
+
+    final goalUpdates = parsed.goalUpdates;
+    if (goalUpdates != null && goalUpdates.isNotEmpty) {
+      final currentProfileRaw = await db.db.query(
+        'settings',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: ['profile'],
+        limit: 1,
+      );
+      final expectedProfileJson = currentProfileRaw.isNotEmpty
+          ? (currentProfileRaw.first['value']?.toString() ??
+              jsonEncode(const UserProfile.unconfigured().toJson()))
+          : jsonEncode(const UserProfile.unconfigured().toJson());
+      final currentProfile = await db.getProfile();
+      var nextProfile = currentProfile;
+      final diffs = <String>[];
+      final beforeParts = <String>[];
+      final afterParts = <String>[];
+
+      void applyInt(String key, String label, int? oldVal, int? Function(int) apply) {
+        final raw = goalUpdates[key];
+        if (raw is! num || !raw.isFinite || raw <= 0) return;
+        final newVal = raw.round();
+        final applied = apply(newVal);
+        if (applied == null) return;
+        beforeParts.add('$label ${oldVal ?? '未设'}');
+        afterParts.add('$label $applied');
+        final delta = oldVal == null ? '' : '（${applied - oldVal >= 0 ? '+' : ''}${applied - oldVal}）';
+        diffs.add('$label ${oldVal ?? '未设'} → $applied$delta');
+      }
+
+      applyInt('daily_calorie_budget', '基础预算', currentProfile.confirmedBaseBudgetKcal, (v) {
+        nextProfile = nextProfile.copyWith(dailyCalorieBudget: v, budgetConfirmed: true, budgetNeedsReview: false);
+        return v;
+      });
+      if (goalUpdates['target_weight_jin'] is num) {
+        final w = (goalUpdates['target_weight_jin'] as num).toDouble();
+        if (w.isFinite && w > 0) {
+          final oldW = currentProfile.targetWeightConfirmed ? currentProfile.targetWeightJin : null;
+          nextProfile = nextProfile.copyWith(targetWeightJin: w, targetWeightConfirmed: true);
+          beforeParts.add('目标体重 ${oldW?.toStringAsFixed(1) ?? '未设'} 斤');
+          afterParts.add('目标体重 ${w.toStringAsFixed(1)} 斤');
+          final delta = oldW == null ? '' : '（${(w - oldW) >= 0 ? '+' : ''}${(w - oldW).toStringAsFixed(1)} 斤）';
+          diffs.add('目标体重 ${oldW?.toStringAsFixed(1) ?? '未设'} → ${w.toStringAsFixed(1)} 斤$delta');
+        }
+      }
+      applyInt('protein_goal_g', '蛋白目标', currentProfile.proteinGoalG, (v) {
+        nextProfile = nextProfile.copyWith(proteinGoalG: v);
+        return v;
+      });
+      applyInt('carbs_goal_g', '碳水目标', currentProfile.carbsGoalG, (v) {
+        nextProfile = nextProfile.copyWith(carbsGoalG: v);
+        return v;
+      });
+      applyInt('fat_goal_g', '脂肪目标', currentProfile.fatGoalG, (v) {
+        nextProfile = nextProfile.copyWith(fatGoalG: v);
+        return v;
+      });
+
+      if (diffs.isNotEmpty) {
+        items.add(AiChangeItem(
+          key: 'goal:profile',
+          kind: AiChangeKind.updateGoal,
+          targetDate: AppDb.todayIso(),
+          targetLabel: '个人目标设置',
+          beforeSummary: beforeParts.join(' · '),
+          afterSummary: afterParts.join(' · '),
+          diffText: diffs.join('；'),
+          expectedProfileJson: expectedProfileJson,
+          mutationData: {'profile': nextProfile.toJson()},
+        ));
+      }
+    }
+
+    return AiChangeProposal(
+      proposalId: proposalId ?? 'ai_${now.microsecondsSinceEpoch}',
+      items: items,
+      createdAtIso: now.toIso8601String(),
+    );
+  }
+
+  static String _describeEntry(String kind, String summary, Map<String, dynamic> payload) {
+    if (kind == EntryKinds.meal) {
+      final kcal = payload['kcal'];
+      final kcalText = kcal is num ? '${kcal.round()} kcal' : '热量待补充';
+      return '$summary · $kcalText';
+    }
+    if (kind == EntryKinds.workout) {
+      final kcal = payload['active_kcal'];
+      final kcalText = kcal is num ? '${kcal.round()} kcal' : '0 kcal';
+      return '$summary · 消耗 $kcalText';
+    }
+    if (kind == EntryKinds.weight) {
+      final jin = payload['jin'];
+      return jin is num ? '$summary · ${jin.toStringAsFixed(1)} 斤' : summary;
+    }
+    return summary;
+  }
+
+  static String _diffEntry(
+    String oldKind,
+    Map<String, dynamic> oldPayload,
+    String newKind,
+    Map<String, dynamic> newPayload, {
+    required String oldDate,
+    required String newDate,
+  }) {
+    final parts = <String>[];
+    if (oldDate != newDate) parts.add('日期 $oldDate → $newDate');
+    if (oldKind != newKind) parts.add('类型 $oldKind → $newKind');
+    if (oldKind == EntryKinds.meal && newKind == EntryKinds.meal) {
+      final oldK = oldPayload['kcal'] is num ? (oldPayload['kcal'] as num).round() : null;
+      final newK = newPayload['kcal'] is num ? (newPayload['kcal'] as num).round() : null;
+      if (oldK != newK) {
+        final delta = (oldK != null && newK != null)
+            ? '（${newK - oldK >= 0 ? '+' : ''}${newK - oldK}）'
+            : '';
+        parts.add('热量 ${oldK ?? '待补充'} → ${newK ?? '待补充'} kcal$delta');
+      }
+    }
+    if (oldKind == EntryKinds.workout && newKind == EntryKinds.workout) {
+      final oldK = oldPayload['active_kcal'] is num ? (oldPayload['active_kcal'] as num).round() : 0;
+      final newK = newPayload['active_kcal'] is num ? (newPayload['active_kcal'] as num).round() : 0;
+      if (oldK != newK) {
+        parts.add('消耗 $oldK → $newK kcal（${newK - oldK >= 0 ? '+' : ''}${newK - oldK}）');
+      }
+    }
+    if (oldKind == EntryKinds.weight && newKind == EntryKinds.weight) {
+      final oldW = oldPayload['jin'] is num ? (oldPayload['jin'] as num).toDouble() : null;
+      final newW = newPayload['jin'] is num ? (newPayload['jin'] as num).toDouble() : null;
+      if (oldW != newW) {
+        final delta = (oldW != null && newW != null)
+            ? '（${newW - oldW >= 0 ? '+' : ''}${(newW - oldW).toStringAsFixed(1)}）'
+            : '';
+        parts.add('体重 ${oldW?.toStringAsFixed(1) ?? '未知'} → ${newW?.toStringAsFixed(1) ?? '未知'} 斤$delta');
+      }
+    }
+    return parts.isEmpty ? '更新记录明细或标题' : parts.join('；');
+  }
+
   static Future<AiParseResult> chatWithContext({
     required AiConfig config,
     required String snapshot,
@@ -313,14 +649,20 @@ $_sharedEntrySchema
     required List<ChatMessageItem> history,
     String? userMessage,
     List<String> imageDataUrls = const [],
+    AiSendScope? scope,
+    Set<int> noteEntryIds = const {},
+    Set<int> knownNonNoteEntryIds = const {},
+    Set<int> highSodiumEntryIds = const {},
     String? voiceToneInstruction,
     void Function(String status)? onProgress,
     http.Client? client,
   }) async {
+    final effectiveImages =
+        (scope != null && !scope.includeImages) ? const <String>[] : imageDataUrls;
     final prepared = await _prepareMultimodalInput(
       config,
       userMessage,
-      imageDataUrls,
+      effectiveImages,
       onProgress: onProgress,
       client: client,
     );
@@ -364,15 +706,25 @@ $_sharedEntrySchema
     final apiMessages = <Map<String, dynamic>>[
       {'role': 'system', 'content': systemPrompt},
     ];
-    final recent = history.length > 12 ? history.sublist(history.length - 12) : history;
-    for (final h in recent) {
-      final msgText = h.mediaUrls.isNotEmpty
-          ? '${h.content}\n[附带历史图片 ${h.mediaUrls.length} 张: ${h.mediaUrls.join(', ')}]'
-          : h.content;
-      apiMessages.add({
-        'role': h.role == 'assistant' ? 'assistant' : 'user',
-        'content': msgText,
-      });
+    if (scope != null) {
+      apiMessages.addAll(filterChatHistoryByScope(
+        history: history,
+        scope: scope,
+        noteEntryIds: noteEntryIds,
+        knownNonNoteEntryIds: knownNonNoteEntryIds,
+        highSodiumEntryIds: highSodiumEntryIds,
+      ));
+    } else {
+      final recent = history.length > 12 ? history.sublist(history.length - 12) : history;
+      for (final h in recent) {
+        final msgText = h.mediaUrls.isNotEmpty
+            ? '${h.content}\n[附带历史图片 ${h.mediaUrls.length} 张: ${h.mediaUrls.join(', ')}]'
+            : h.content;
+        apiMessages.add({
+          'role': h.role == 'assistant' ? 'assistant' : 'user',
+          'content': msgText,
+        });
+      }
     }
 
     final finalUserText =
@@ -891,6 +1243,9 @@ ${results.join('\n\n')}
           .map((n) => n.toInt())
           .where((id) => id > 0)
           .toList();
+      final goalUpdates = root['goal_updates'] is Map
+          ? Map<String, dynamic>.from(root['goal_updates'] as Map)
+          : null;
 
       if (entries.isEmpty && !allowEmptyEntries) {
         if (strict) {
@@ -911,6 +1266,7 @@ ${results.join('\n\n')}
         entries: entries,
         restoreIds: restoreIds,
         deleteIds: deleteIds,
+        goalUpdates: goalUpdates,
       );
     } catch (e) {
       if (strict) {
