@@ -1586,7 +1586,7 @@ Future<FilteredAiPayload?> showAiExplainConsentSheet(
                               child: FilledButton(
                                 style: FilledButton.styleFrom(
                                   minimumSize: const Size(0, 46),
-                                  backgroundColor: palette.mainButton,
+                                  backgroundColor: palette.primaryCtaBg,
                                   foregroundColor: palette.onMainButton,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(14),
@@ -1704,7 +1704,7 @@ Future<bool> showAiChangeConfirmDialog(
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: palette.mainButton,
+              backgroundColor: palette.primaryCtaBg,
               foregroundColor: palette.onMainButton,
             ),
             onPressed: () {

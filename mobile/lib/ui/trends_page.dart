@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/delta_models.dart';
+import 'widgets/delta_nav_bar.dart';
 import 'widgets/delta_trends_widgets.dart';
 import 'widgets/shared_widgets.dart';
 
@@ -328,7 +329,7 @@ class _TrendsPageState extends State<TrendsPage> {
       color: palette.canvas,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 820;
+          final isWide = constraints.maxWidth >= kDeltaWideBreakpoint;
           final bottomPad = 124 + MediaQuery.paddingOf(context).bottom;
           if (isWide) {
             return Center(

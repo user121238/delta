@@ -172,6 +172,15 @@ class DeltaPalette extends ThemeExtension<DeltaPalette> {
   /// Alias used across new V2 widgets for secondary fill backgrounds.
   Color get fill => surface;
 
+  /// High-contrast fill for text-labeled primary CTA buttons (>= 4.5:1 WCAG AA
+  /// at normal font size), while keeping U1-locked `mainButton` unchanged for
+  /// the iconic raised center `+` button.
+  Color get primaryCtaBg => switch ((style, isDark)) {
+        (DeltaThemeStyle.shanlan, false) => const Color(0xFF0D6EE0), // #FFF = 4.86:1
+        (DeltaThemeStyle.shanlan, true) => const Color(0xFF156CD3), // #FFF = 5.10:1
+        _ => mainButton, // chestnut already 6.25:1 / 6.29:1
+      };
+
   /// 山岚 · 浮光（日）
   static const DeltaPalette shanlanLight = DeltaPalette(
     style: DeltaThemeStyle.shanlan,
@@ -180,8 +189,8 @@ class DeltaPalette extends ThemeExtension<DeltaPalette> {
     card: Color(0xFFFFFFFF),
     ink: Color(0xFF172943),
     onInk: Color(0xFFFFFFFF),
-    sub: Color(0xFF61738B),
-    muted: Color(0xFF72849A),
+    sub: Color(0xFF52647D),
+    muted: Color(0xFF5B6C82),
     hairline: Color(0xFFE5ECF5),
     surface: Color(0xFFF0F5FB),
     tint: Color(0xFFE8F2FF),
@@ -190,23 +199,23 @@ class DeltaPalette extends ThemeExtension<DeltaPalette> {
     mainButton: Color(0xFF1078F2),
     onMainButton: Color(0xFFFFFFFF),
     mainButtonShadow: Color(0xFF0A58B4),
-    positive: Color(0xFF088972),
+    positive: Color(0xFF077E69),
     navShadow: Color(0x14253D5D),
     amberAccent: Color(0xFFF39B39),
     cobaltAccent: Color(0xFF126BDB),
-    emeraldAccent: Color(0xFF088972),
+    emeraldAccent: Color(0xFF077E69),
     indigoAccent: Color(0xFF3888FF),
     danger: Color(0xFFC94744),
     amberSoftBg: Color(0xFFFFF3E4),
     draftBg: Color(0xFFE8F2FF),
-    draftFg: Color(0xFF126BDB),
+    draftFg: Color(0xFF0E5EC4),
     draftBorder: Color(0xFFC5DEFF),
     highSodiumBg: Color(0xFFFDECEB),
     chartMuted: Color(0xFFC3D1E3),
     selectedSubAccent: Color(0xFF3888FF),
-    selectedBg: Color(0xFF1078F2),
+    selectedBg: Color(0xFF0D6EE0),
     onSelected: Color(0xFFFFFFFF),
-    selectedBorder: Color(0xFF1078F2),
+    selectedBorder: Color(0xFF0D6EE0),
     settingsIconBg: Color(0xFFE8F2FF),
     settingsIconFg: Color(0xFF126BDB),
     tooltipBg: Color(0xFFFFFFFF),
@@ -225,8 +234,8 @@ class DeltaPalette extends ThemeExtension<DeltaPalette> {
     card: Color(0xFFFFFEFA),
     ink: Color(0xFF472F23),
     onInk: Color(0xFFFFFEFA),
-    sub: Color(0xFF80624D),
-    muted: Color(0xFF926E58),
+    sub: Color(0xFF755742),
+    muted: Color(0xFF805E49),
     hairline: Color(0xFFF2E7D5),
     surface: Color(0xFFFCF2E0),
     tint: Color(0xFFFFE9C9),
@@ -235,11 +244,11 @@ class DeltaPalette extends ThemeExtension<DeltaPalette> {
     mainButton: Color(0xFFFF922F),
     onMainButton: Color(0xFF442410),
     mainButtonShadow: Color(0xFFD76926),
-    positive: Color(0xFF38846D),
+    positive: Color(0xFF307660),
     navShadow: Color(0x12562B10),
     amberAccent: Color(0xFFB34C0B),
     cobaltAccent: Color(0xFFF28B39),
-    emeraldAccent: Color(0xFF38846D),
+    emeraldAccent: Color(0xFF307660),
     indigoAccent: Color(0xFF77AC46),
     danger: Color(0xFFC94744),
     amberSoftBg: Color(0xFFFFE9C9),
@@ -294,9 +303,9 @@ class DeltaPalette extends ThemeExtension<DeltaPalette> {
     highSodiumBg: Color(0xFF3B2428),
     chartMuted: Color(0xFF3B516D),
     selectedSubAccent: Color(0xFF58A7FF),
-    selectedBg: Color(0xFF1977E1),
+    selectedBg: Color(0xFF156CD3),
     onSelected: Color(0xFFFFFFFF),
-    selectedBorder: Color(0xFF58A7FF),
+    selectedBorder: Color(0xFF156CD3),
     settingsIconBg: Color(0xFF22446B),
     settingsIconFg: Color(0xFF80BFFF),
     tooltipBg: Color(0xFF1B2A3F),

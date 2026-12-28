@@ -637,33 +637,40 @@ class HeroBand extends StatelessWidget {
                             child: InkWell(
                               onTap: onTapDate,
                               borderRadius: BorderRadius.circular(12),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                                child: Align(
                                   alignment: Alignment.centerLeft,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        formatDayHeading(activeDateKey),
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        style: TextStyle(
-                                          fontSize: (isToday && !compactHeader) ? 15.5 : 15.0,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: -0.2,
-                                          color: sceneTokens.heroInk,
-                                          fontFeatures: kTabularFigures,
-                                        ),
+                                  widthFactor: 1.0,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            formatDayHeading(activeDateKey),
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: (isToday && !compactHeader) ? 15.5 : 15.0,
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: -0.2,
+                                              color: sceneTokens.heroInk,
+                                              fontFeatures: kTabularFigures,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 17,
+                                            color: sceneTokens.heroSub,
+                                          ),
+                                        ],
                                       ),
-                                      const SizedBox(width: 2),
-                                      Icon(
-                                        Icons.keyboard_arrow_down_rounded,
-                                        size: 17,
-                                        color: sceneTokens.heroSub,
-                                      ),
-                                    ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -684,14 +691,10 @@ class HeroBand extends StatelessWidget {
                             dotColor: palette.amberAccent,
                           ),
                         if (weather != null || solarTerm != null) ...[
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           Flexible(
                             fit: FlexFit.loose,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerRight,
-                              child: _weatherBadge(sceneTokens, palette, compact: compactHeader),
-                            ),
+                            child: _weatherBadge(sceneTokens, palette, compact: compactHeader),
                           ),
                         ],
                         if (onOpenSearch != null) ...[
@@ -910,16 +913,15 @@ class HeroBand extends StatelessWidget {
     DeltaPalette palette, {
     bool compact = false,
   }) {
-    return GestureDetector(
-      onTap: weather != null ? onTapWeather : null,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: BoxDecoration(
-          color: sceneTokens.headerChipBg,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: sceneTokens.headerChipBorder, width: 0.8),
-        ),
+    final pill = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      decoration: BoxDecoration(
+        color: sceneTokens.headerChipBg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: sceneTokens.headerChipBorder, width: 0.8),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -957,6 +959,17 @@ class HeroBand extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+    return GestureDetector(
+      onTap: weather != null ? onTapWeather : null,
+      behavior: HitTestBehavior.opaque,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        child: Center(
+          widthFactor: 1.0,
+          child: pill,
         ),
       ),
     );
@@ -1001,7 +1014,13 @@ class HeroBand extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
-      child: pill,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+        child: Center(
+          widthFactor: 1.0,
+          child: pill,
+        ),
+      ),
     );
   }
 

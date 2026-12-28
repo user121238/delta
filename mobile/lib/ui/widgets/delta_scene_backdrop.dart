@@ -1488,9 +1488,20 @@ class _MeadowXiaoLiPainter extends CustomPainter {
       }
     }
 
-    // 3. Sun / crescent moon (hidden in rain)
-    final sunX = w * (banner ? 0.88 : (isNight ? 0.912 : 0.897));
-    final sunY = (banner ? 66.0 : (isNight ? (compact ? 60.0 : 66.0) : (compact ? 74.0 : 88.0))) * sy;
+    // 3. Sun / crescent moon (hidden in rain; dusk sun descends visibly below noon height)
+    final isDusk = spec.light == DeltaSceneLight.dusk;
+    final sunX = w *
+        (banner
+            ? 0.88
+            : (isNight ? 0.912 : (isDusk ? 0.925 : 0.897)));
+    final sunY = (banner
+            ? 66.0
+            : (isNight
+                ? (compact ? 60.0 : 66.0)
+                : (isDusk
+                    ? (compact ? 104.0 : 122.0)
+                    : (compact ? 74.0 : 88.0)))) *
+        sy;
     final sunR = banner
         ? (compact ? 13.5 : 15.5)
         : (wide ? 26.0 : (compact ? 19.0 : 23.0));
@@ -1565,6 +1576,29 @@ class _MeadowXiaoLiPainter extends CustomPainter {
       Paint()..color = c[4],
     );
 
+    // Precompute Xiao Li placement so foliage naturally clears feet, shadow, and props.
+    final effectivePose = banner ? XiaoLiPose.companion : spec.pose;
+    final m = _poseMetrics(effectivePose);
+    final maxScaleByH = banner ? (h * 0.72) / (m.halfH * 2) : (h * 0.48) / (m.halfH * 2);
+    final maxScaleByW = (w * (wide ? 0.36 : 0.42)) / (m.halfW * 2);
+    final rawScale = banner
+        ? (compact ? 0.46 : 0.56)
+        : (wide ? 1.12 : (narrow ? 0.64 : 0.80));
+    final scale = math
+        .min(rawScale, math.min(maxScaleByH, maxScaleByW))
+        .clamp(banner ? 0.34 : 0.44, 1.18);
+
+    final bodyX = (w * (banner ? 0.81 : (wide ? 0.785 : (narrow ? 0.80 : 0.78))))
+        .clamp(w * 0.58, w - m.halfW * scale * 0.86);
+    final bodyY = banner
+        ? (h * 0.58).clamp(m.halfH * scale + 6, h - m.shadowY * scale - 4)
+        : ((wide ? 190.0 : 170.0) * sy)
+            .clamp(m.halfH * scale + 14, h - m.shadowY * scale - 62 * sy - 10);
+
+    final avoidHalfW = m.shadowW * scale * 0.56 + 10;
+    final avoidTop = bodyY + m.shadowY * scale - 22 * scale;
+    final avoidBottom = bodyY + m.shadowY * scale + 20 * scale;
+
     // 6. Daisies / grass tufts / smooth winter snowbank drifts
     if (isSnow) {
       final driftColor = darkSurface ? const Color(0xFFD5E3F2) : const Color(0xFFF3F8FD);
@@ -1605,8 +1639,14 @@ class _MeadowXiaoLiPainter extends CustomPainter {
       for (var i = 0; i < foliageCount; i++) {
         final fx = r.next() * w;
         final fy = (212 + r.next() * 102) * sy;
-        // Keep left speech bubble zone and bottom frosted budget strip clear of daisies
-        if (!banner && (fy > h - 78 * sy || (fx < w * 0.56 && fy > h - 195 * sy))) {
+        final inCharacterFootprint = !banner &&
+            fx >= bodyX - avoidHalfW &&
+            fx <= bodyX + avoidHalfW &&
+            fy >= avoidTop &&
+            fy <= avoidBottom;
+        // Keep left speech bubble zone, bottom frosted budget strip, and Xiao Li feet clear
+        if (inCharacterFootprint ||
+            (!banner && (fy > h - 78 * sy || (fx < w * 0.56 && fy > h - 195 * sy)))) {
           continue;
         }
         final fs = (0.44 + r.next() * 0.72) * math.min(1.0, sy * 1.15);
@@ -1646,23 +1686,6 @@ class _MeadowXiaoLiPainter extends CustomPainter {
     }
 
     // 8. Xiao Li (simplified companion on banners, full expressive poses on Home!)
-    final effectivePose = banner ? XiaoLiPose.companion : spec.pose;
-    final m = _poseMetrics(effectivePose);
-    final maxScaleByH = banner ? (h * 0.72) / (m.halfH * 2) : (h * 0.48) / (m.halfH * 2);
-    final maxScaleByW = (w * (wide ? 0.36 : 0.42)) / (m.halfW * 2);
-    final rawScale = banner
-        ? (compact ? 0.46 : 0.56)
-        : (wide ? 1.12 : (narrow ? 0.64 : 0.80));
-    final scale = math
-        .min(rawScale, math.min(maxScaleByH, maxScaleByW))
-        .clamp(banner ? 0.34 : 0.44, 1.18);
-
-    final bodyX = (w * (banner ? 0.81 : (wide ? 0.785 : (narrow ? 0.80 : 0.78))))
-        .clamp(w * 0.58, w - m.halfW * scale * 0.86);
-    final bodyY = banner
-        ? (h * 0.58).clamp(m.halfH * scale + 6, h - m.shadowY * scale - 4)
-        : ((wide ? 190.0 : 170.0) * sy)
-            .clamp(m.halfH * scale + 14, h - m.shadowY * scale - 62 * sy - 10);
 
     // Ground contact shadow
     canvas.drawOval(

@@ -286,7 +286,7 @@ class DeltaTopNavBar extends StatelessWidget {
                   key: const ValueKey('delta-top-record-btn'),
                   onPressed: onTapRecord,
                   style: FilledButton.styleFrom(
-                    backgroundColor: palette.mainButton,
+                    backgroundColor: palette.primaryCtaBg,
                     foregroundColor: palette.onMainButton,
                     minimumSize: const Size(44, 44),
                     padding: EdgeInsets.symmetric(horizontal: recordPadH),

@@ -18,6 +18,7 @@ import '../timeline/month_calendar_overlay.dart';
 import '../timeline/record_composer_sheet.dart';
 import '../timeline/timeline_models.dart';
 import '../timeline/weather_sheet.dart';
+import '../widgets/delta_nav_bar.dart';
 import '../widgets/delta_scene_backdrop.dart';
 import '../widgets/network_consent.dart';
 import '../widgets/offline_food_sheet.dart';
@@ -1177,24 +1178,29 @@ class _LiteTodayPageState extends State<LiteTodayPage>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 820;
+        final isWide = constraints.maxWidth >= kDeltaWideBreakpoint;
         final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.6);
         final narrow = constraints.maxWidth < 350;
+        final compactHeight = narrow || constraints.maxHeight < 560;
         final showInlineDate = isToday && constraints.maxWidth >= 375 && textScale < 1.25;
+        final nowHour = (widget.nowProvider ?? DateTime.now)().hour;
         final greeting = !isToday || !showInlineDate
             ? _shortDate(date)
-            : (DateTime.now().hour < 11
+            : (nowHour < 11
                 ? '早安'
-                : DateTime.now().hour < 18
+                : nowHour < 18
                     ? '下午好'
                     : '晚安');
         final compactWeatherText = (weather != null && constraints.maxWidth < 400 && weather.tempCurrent != null)
             ? '${weather.tempCurrent}°'
             : (weather?.displayText ?? solarTerm?.name ?? '');
-        final sceneHeight =
-            (narrow ? 256.0 : 258.0) +
+        final sceneHeight = compactHeight
+            ? ((narrow ? 228.0 : 240.0) +
+                (isChestnut ? 6.0 : 0.0) +
+                math.max(0.0, textScale - 1.0) * 84.0)
+            : ((narrow ? 256.0 : 258.0) +
                 (isChestnut ? 18.0 : 0.0) +
-                math.max(0.0, textScale - 1.0) * 140.0;
+                math.max(0.0, textScale - 1.0) * 140.0);
 
         final heroContent = Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1283,7 +1289,12 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                 ),
               ),
               Padding(
-                padding: EdgeInsets.fromLTRB(narrow ? 14 : 18, 10, narrow ? 14 : 18, 14),
+                padding: EdgeInsets.fromLTRB(
+                  narrow ? 14 : 18,
+                  compactHeight ? 6 : 10,
+                  narrow ? 14 : 18,
+                  compactHeight ? 8 : 14,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1293,104 +1304,123 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                           child: InkWell(
                             onTap: _openCalendar,
                             borderRadius: BorderRadius.circular(10),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                              child: Align(
                                 alignment: Alignment.centerLeft,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      greeting,
-                                      style: TextStyle(
-                                        fontSize: 16.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: sceneTokens.heroInk,
-                                      ),
-                                    ),
-                                    if (showInlineDate) ...[
-                                      const SizedBox(width: 5),
-                                      Text(
-                                        _shortDate(date),
-                                        maxLines: 1,
-                                        softWrap: false,
-                                        style: TextStyle(
-                                          fontSize: 13.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: sceneTokens.heroSub,
-                                          fontFeatures: kTabularFigures,
+                                widthFactor: 1.0,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          greeting,
+                                          style: TextStyle(
+                                            fontSize: 16.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: sceneTokens.heroInk,
+                                          ),
                                         ),
-                                      ),
-                                    ],
-                                    Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      size: 18,
-                                      color: sceneTokens.heroSub,
+                                        if (showInlineDate) ...[
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            _shortDate(date),
+                                            maxLines: 1,
+                                            softWrap: false,
+                                            style: TextStyle(
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: sceneTokens.heroSub,
+                                              fontFeatures: kTabularFigures,
+                                            ),
+                                          ),
+                                        ],
+                                        Icon(
+                                          Icons.keyboard_arrow_down_rounded,
+                                          size: 18,
+                                          color: sceneTokens.heroSub,
+                                        ),
+                                      ],
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ),
                         if (!isToday) ...[
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           InkWell(
                             onTap: () => widget.onSelectDate(today),
                             borderRadius: BorderRadius.circular(999),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: sceneTokens.headerChipBg,
-                                borderRadius: BorderRadius.circular(999),
-                                border: Border.all(
-                                  color: sceneTokens.headerChipBorder,
-                                  width: 0.8,
-                                ),
-                              ),
-                              child: Text(
-                                '回今天',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: sceneTokens.heroInk,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                              child: Center(
+                                widthFactor: 1.0,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: sceneTokens.headerChipBg,
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: sceneTokens.headerChipBorder,
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '回今天',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: sceneTokens.heroInk,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         ],
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 4),
                         if (weather != null || solarTerm != null) ...[
                           Flexible(
                             fit: FlexFit.loose,
                             child: InkWell(
                               onTap: _openWeather,
                               borderRadius: BorderRadius.circular(999),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: sceneTokens.headerChipBg,
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: sceneTokens.headerChipBorder,
-                                    width: 0.8,
-                                  ),
-                                ),
-                                child: Text(
-                                  compactWeatherText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: sceneTokens.heroInk,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                                child: Center(
+                                  widthFactor: 1.0,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: sceneTokens.headerChipBg,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: sceneTokens.headerChipBorder,
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      compactWeatherText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: sceneTokens.heroInk,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 2),
                         ],
                         if (widget.onOpenAppearance != null) ...[
                           Tooltip(
@@ -1497,7 +1527,7 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                             )
                           : heroContent,
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(height: compactHeight ? 8 : 12),
                     DeltaBudgetStrip(
                       dateKey: date,
                       energy: energy,
@@ -1523,7 +1553,7 @@ class _LiteTodayPageState extends State<LiteTodayPage>
           children: [
             scenicHero,
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
+              padding: EdgeInsets.fromLTRB(18, compactHeight ? 10 : 14, 18, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -1857,12 +1887,12 @@ class _LiteTodayPageState extends State<LiteTodayPage>
         return Stack(
           children: [
             constrainedBody,
-            // Soft bottom scrim so scrolled body text never peeks beneath floating dock gap
+            // Soft bottom scrim covering only the floating dock zone (never dulling copy above)
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              height: 86,
+              height: 68,
               child: IgnorePointer(
                 child: DecoratedBox(
                   decoration: BoxDecoration(

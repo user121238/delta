@@ -132,12 +132,12 @@ Future<double?> showFontScalePickerSheet(
                         ),
                         decoration: BoxDecoration(
                           color: nearestIdx == i
-                              ? palette.mainButton
+                              ? palette.primaryCtaBg
                               : palette.surface,
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
                             color: nearestIdx == i
-                                ? palette.mainButton
+                                ? palette.primaryCtaBg
                                 : palette.hairline,
                           ),
                         ),
@@ -179,7 +179,7 @@ Future<double?> showFontScalePickerSheet(
                     child: FilledButton(
                       onPressed: () => Navigator.pop(ctx, draft),
                       style: FilledButton.styleFrom(
-                        backgroundColor: palette.mainButton,
+                        backgroundColor: palette.primaryCtaBg,
                         foregroundColor: palette.onMainButton,
                         minimumSize: const Size(0, 46),
                         shape: RoundedRectangleBorder(

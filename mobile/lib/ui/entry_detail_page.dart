@@ -1220,7 +1220,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
               key: const ValueKey('detail-duplicate-btn'),
               onPressed: _busy ? null : _handleDuplicate,
               style: FilledButton.styleFrom(
-                backgroundColor: palette.mainButton,
+                backgroundColor: palette.primaryCtaBg,
                 foregroundColor: palette.onMainButton,
                 minimumSize: const Size(0, 48),
                 shape: RoundedRectangleBorder(

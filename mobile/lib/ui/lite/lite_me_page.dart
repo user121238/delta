@@ -649,7 +649,7 @@ class _LiteMePageState extends State<LiteMePage> {
                                   FilledButton(
                                     onPressed: widget.onSwitchToFull,
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: palette.mainButton,
+                                      backgroundColor: palette.primaryCtaBg,
                                       foregroundColor: palette.onMainButton,
                                       minimumSize: const Size(88, 44),
                                       shape: RoundedRectangleBorder(

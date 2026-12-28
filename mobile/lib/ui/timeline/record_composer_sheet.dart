@@ -64,7 +64,7 @@ Future<bool> confirmQuickWeight(
               FilledButton(
                 onPressed: () => Navigator.pop(ctx, true),
                 style: FilledButton.styleFrom(
-                  backgroundColor: palette.mainButton,
+                  backgroundColor: palette.primaryCtaBg,
                   foregroundColor: palette.onMainButton,
                   minimumSize: const Size(88, 44),
                   shape: RoundedRectangleBorder(
@@ -1484,7 +1484,7 @@ class _RecordComposerSheetState extends State<_RecordComposerSheet> {
                 key: const ValueKey('composer-submit-btn'),
                 onPressed: (_busy || _persisted) ? null : _submit,
                 style: FilledButton.styleFrom(
-                  backgroundColor: palette.mainButton,
+                  backgroundColor: palette.primaryCtaBg,
                   foregroundColor: palette.onMainButton,
                   disabledBackgroundColor: palette.fill,
                   disabledForegroundColor: palette.muted,

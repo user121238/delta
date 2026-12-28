@@ -311,7 +311,7 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
             FilledButton(
               onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
               style: FilledButton.styleFrom(
-                backgroundColor: palette.mainButton,
+                backgroundColor: palette.primaryCtaBg,
                 foregroundColor: palette.onMainButton,
                 minimumSize: const Size(76, 44),
                 shape: RoundedRectangleBorder(
@@ -482,7 +482,7 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                         FilledButton.icon(
                           onPressed: () => _createOrEdit(),
                           style: FilledButton.styleFrom(
-                            backgroundColor: palette.mainButton,
+                            backgroundColor: palette.primaryCtaBg,
                             foregroundColor: palette.onMainButton,
                             minimumSize: const Size(150, 46),
                             shape: RoundedRectangleBorder(
@@ -659,7 +659,7 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
                                   FilledButton(
                                     onPressed: () => _reuse(meal),
                                     style: FilledButton.styleFrom(
-                                      backgroundColor: palette.mainButton,
+                                      backgroundColor: palette.primaryCtaBg,
                                       foregroundColor: palette.onMainButton,
                                       minimumSize: const Size(84, 44),
                                       padding: const EdgeInsets.symmetric(
@@ -896,7 +896,7 @@ class _SavedMealPickerSheetState extends State<_SavedMealPickerSheet> {
                         FilledButton.icon(
                           onPressed: _createNew,
                           style: FilledButton.styleFrom(
-                            backgroundColor: palette.mainButton,
+                            backgroundColor: palette.primaryCtaBg,
                             foregroundColor: palette.onMainButton,
                             minimumSize: const Size(156, 44),
                             shape: RoundedRectangleBorder(
@@ -1522,7 +1522,7 @@ class _SavedMealReuseSheetState extends State<_SavedMealReuseSheet> {
                     child: FilledButton(
                       onPressed: _saving ? null : _confirmSave,
                       style: FilledButton.styleFrom(
-                        backgroundColor: palette.mainButton,
+                        backgroundColor: palette.primaryCtaBg,
                         foregroundColor: palette.onMainButton,
                         minimumSize: const Size(0, 46),
                         shape: RoundedRectangleBorder(
@@ -1863,7 +1863,7 @@ class _SavedMealEditorSheetState extends State<_SavedMealEditorSheet> {
                     child: FilledButton(
                       onPressed: _saving ? null : _save,
                       style: FilledButton.styleFrom(
-                        backgroundColor: palette.mainButton,
+                        backgroundColor: palette.primaryCtaBg,
                         foregroundColor: palette.onMainButton,
                         minimumSize: const Size(0, 46),
                         shape: RoundedRectangleBorder(
@@ -2322,7 +2322,7 @@ class _MealItemDraftEditorSheetState extends State<_MealItemDraftEditorSheet> {
                   child: FilledButton(
                     onPressed: _confirm,
                     style: FilledButton.styleFrom(
-                      backgroundColor: palette.mainButton,
+                      backgroundColor: palette.primaryCtaBg,
                       foregroundColor: palette.onMainButton,
                       minimumSize: const Size(0, 46),
                       shape: RoundedRectangleBorder(

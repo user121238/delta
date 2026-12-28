@@ -1466,7 +1466,7 @@ class _ChatPageState extends State<ChatPage> {
               ),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: palette.mainButton,
+                color: palette.primaryCtaBg,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(20),
                   topRight: Radius.circular(6),
@@ -1572,7 +1572,7 @@ class _ChatPageState extends State<ChatPage> {
                                 vertical: 8,
                               ),
                               decoration: BoxDecoration(
-                                color: palette.mainButton,
+                                color: palette.primaryCtaBg,
                                 borderRadius: BorderRadius.circular(10),
                               ),
                               child: Text(
@@ -1865,12 +1865,12 @@ class _ChatPageState extends State<ChatPage> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: item.isHalved
-                                      ? palette.mainButton
+                                      ? palette.primaryCtaBg
                                       : palette.card,
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: item.isHalved
-                                        ? palette.mainButton
+                                        ? palette.primaryCtaBg
                                         : palette.hairline,
                                   ),
                                 ),
