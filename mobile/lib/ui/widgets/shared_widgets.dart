@@ -624,6 +624,45 @@ void showAppToast(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
         duration: Duration(seconds: isError ? 4 : 2),
+        persist: false,
       ),
     );
+}
+
+/// Floating SnackBar with an undo action that auto-dismisses after [duration].
+/// Flutter 3.32+ defaults `persist = action != null`, pinning undo toasts
+/// forever unless `persist: false` is set explicitly.
+bool showUndoToast(
+  BuildContext context,
+  String message, {
+  required VoidCallback onUndo,
+  String actionLabel = '撤销',
+  Duration duration = const Duration(seconds: 4),
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return false;
+  final palette = DeltaPalette.of(context);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          message,
+          style: TextStyle(fontSize: 13.5, color: palette.onInk),
+        ),
+        backgroundColor: palette.ink,
+        behavior: SnackBarBehavior.floating,
+        elevation: 6,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+        duration: duration,
+        persist: false,
+        action: SnackBarAction(
+          label: actionLabel,
+          textColor: palette.selectedSubAccent,
+          onPressed: onUndo,
+        ),
+      ),
+    );
+  return true;
 }

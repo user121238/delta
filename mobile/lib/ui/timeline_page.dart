@@ -14,6 +14,7 @@ import 'timeline/record_composer_sheet.dart';
 import 'timeline/timeline_entry_row.dart';
 import 'timeline/timeline_models.dart';
 import 'timeline/weather_sheet.dart';
+import 'widgets/delta_body_state_strip.dart';
 import 'widgets/delta_scene_backdrop.dart';
 import 'widgets/network_consent.dart';
 import 'widgets/shared_widgets.dart';
@@ -26,6 +27,7 @@ class TimelinePage extends StatefulWidget {
   final Map<String, List<String>> bodyTags;
   final List<String> bodyTagOptions;
   final Future<void> Function(String date, String tag)? onToggleBodyTag;
+  final VoidCallback? onManageBodyTags;
   final Map<String, DailyWeather> dailyWeather;
   final bool weatherEnabled;
   final bool dailyPoemEnabled;
@@ -60,6 +62,7 @@ class TimelinePage extends StatefulWidget {
     this.bodyTags = const {},
     this.bodyTagOptions = kBodyStateTags,
     this.onToggleBodyTag,
+    this.onManageBodyTags,
     this.dailyWeather = const {},
     this.weatherEnabled = false,
     this.dailyPoemEnabled = true,
@@ -657,32 +660,16 @@ class _TimelinePageState extends State<TimelinePage>
     await widget.db.deleteEntry(entry.id);
     await widget.onRefresh();
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger != null) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              '已将「${entry.summary}」移入回收站',
-              style: TextStyle(fontSize: 13, color: kOnInk),
-            ),
-            backgroundColor: kInk,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-            margin: const EdgeInsets.fromLTRB(24, 0, 24, 16),
-            duration: const Duration(seconds: 3),
-            action: SnackBarAction(
-              label: '撤销',
-              textColor: kSelectedSubAccent,
-              onPressed: () async {
-                await widget.db.restoreEntry(entry.id);
-                await widget.onRefresh();
-              },
-            ),
-          ),
-        );
-    } else {
+    final shown = showUndoToast(
+      context,
+      '已将「${entry.summary}」移入回收站',
+      duration: const Duration(seconds: 3),
+      onUndo: () async {
+        await widget.db.restoreEntry(entry.id);
+        await widget.onRefresh();
+      },
+    );
+    if (!shown) {
       widget.onToast('已移入回收站');
     }
   }
@@ -722,6 +709,13 @@ class _TimelinePageState extends State<TimelinePage>
         _navigableDates.any((d) => _rollups[d]?.workoutEntry != null);
     final anyPageHasWeight =
         _navigableDates.any((d) => _weightSnapshotForDate(d).$1 != null);
+    final anyPageHasStateHint = _navigableDates.any(
+      (d) => DeltaBodyStateStrip.hasVisibleHint(
+        dayTags: _localBodyTags[d] ?? const <String>[],
+        hasHighSodiumMeal: _rollups[d]?.hasHighSodiumMeal ?? false,
+        isToday: d == today,
+      ),
+    );
     final macroCard = DeltaMacroCard(
       energy: activeEnergy,
       proteinG: macros.protein,
@@ -741,6 +735,7 @@ class _TimelinePageState extends State<TimelinePage>
           hasWeight: hasAnyWeight || anyPageHasWeight,
           showDietAction: true,
           hasWorkout: hasWorkout || anyPageHasWorkout,
+          hasBodyStateHint: anyPageHasStateHint,
           maxWidth: maxContentW,
         );
 
@@ -779,6 +774,7 @@ class _TimelinePageState extends State<TimelinePage>
                             dayTags: _localBodyTags[dateKey] ?? const <String>[],
                             tagOptions: widget.bodyTagOptions,
                             onToggleTag: (tag) => _handleToggleBodyTag(dateKey, tag),
+                            onManageTags: widget.onManageBodyTags,
                             weather: dayWeather,
                             onTapWeather: dayWeather != null
                                 ? () => _handleTapWeather(dateKey)

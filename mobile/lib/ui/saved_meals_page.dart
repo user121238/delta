@@ -337,31 +337,15 @@ class _SavedMealsManagePageState extends State<SavedMealsManagePage> {
     await _load();
     widget.onChanged();
     if (!mounted) return;
-    final palette = DeltaPalette.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          backgroundColor: palette.ink,
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-          margin: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          content: Text(
-            '已删除常用餐「${meal.name}」（历史记录不受影响）',
-            style: TextStyle(color: palette.onInk),
-          ),
-          action: SnackBarAction(
-            label: '撤销',
-            textColor: palette.selectedSubAccent,
-            onPressed: () async {
-              await widget.db.upsertSavedMeal(meal);
-              await _load();
-              widget.onChanged();
-            },
-          ),
-        ),
-      );
+    showUndoToast(
+      context,
+      '已删除常用餐「${meal.name}」（历史记录不受影响）',
+      onUndo: () async {
+        await widget.db.upsertSavedMeal(meal);
+        await _load();
+        widget.onChanged();
+      },
+    );
   }
 
   Future<void> _reuse(SavedMeal meal) async {

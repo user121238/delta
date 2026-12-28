@@ -455,30 +455,15 @@ class _FoodCalibrationSubPageState extends State<FoodCalibrationSubPage> {
     await _load();
     widget.onChanged();
     if (!mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger != null) {
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              '已移除「${food.name}」',
-              style: TextStyle(fontSize: 13, color: kOnInk),
-            ),
-            backgroundColor: kInk,
-            behavior: SnackBarBehavior.floating,
-            action: SnackBarAction(
-              label: '撤销',
-              textColor: kSelectedSubAccent,
-              onPressed: () async {
-                await widget.db.upsertCalibratedFood(food, mergeByNamePortion: false);
-                await _load();
-                widget.onChanged();
-              },
-            ),
-          ),
-        );
-    }
+    showUndoToast(
+      context,
+      '已移除「${food.name}」',
+      onUndo: () async {
+        await widget.db.upsertCalibratedFood(food, mergeByNamePortion: false);
+        await _load();
+        widget.onChanged();
+      },
+    );
   }
 
   String _fmtNum(double v) =>

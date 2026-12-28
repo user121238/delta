@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '2.0.1';
-const String kAppBuildNumber = '10';
+const String kAppVersion = '2.0.2';
+const String kAppBuildNumber = '11';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,31 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '2.0.2',
+    date: '2026-12-28',
+    summary: '真机体验与修复版：半屏「记一笔」与键盘流畅度修复、状态记录条升级、7 天 AI 复盘上下文补齐、个人目标直达入口与去 AI 味文案精简、修复删除撤销 toast 不自动消失。',
+    sections: [
+      ChangelogSection(
+        title: '记录与交互体验',
+        items: [
+          '「记一笔」改为半屏圆角底弹层：去掉顶部装饰横幅（消除键盘弹起第一帧跳帧）、移除「常记一键复记」与重复的「文字输入」按钮，输入框与提交按钮并排停靠底部大拇指区。',
+          '修复 Android 弹键盘时因横幅增删移位导致 `EditableText` 卸载、输入框无法弹出或闪退的问题；已聚焦时点击输入框显式唤起输入法。',
+          '状态记录升级为 `DeltaBodyStateStrip`：补齐语义图标、深浅双主题配色、44×44 热区、首页直达管理入口，以及饮食高钠一键同步与波动提示；状态标签管理页迁移至双主题 `DeltaPalette`。',
+          '修复删除/撤销 toast 永远钉在屏幕不消失的问题（Flutter 3.32+ `SnackBar.persist` 默认 `true`），全项目 5 处撤销提示统一收口至 `showUndoToast`。',
+        ],
+      ),
+      ChangelogSection(
+        title: 'AI 复盘、目标设置与稳定性',
+        items: [
+          '补齐 AI 7 天聊天/复盘上下文（14 天账本、周运动与饮食统计摘要、精确热量/营养素/距离/心率/体重/睡眠明细），严格遵循 6 项隐私开关；修复 `buildNextMealPrompt` 未知营养素缺口误按 0 计算。',
+          '修复 SQLite `PRAGMA journal_mode = WAL;` 在 `onOpen` 事务内执行导致的冷启动报错。',
+          '在轻量趋势/预算弹层、完整版趋势营养卡、首页营养摄入卡与轻量我的页补齐个人目标直达入口；修复 `DeltaMacroCard` 未读取预算推导目标的问题，`PersonalGoalSubPage` 迁移至双主题。',
+          '全面精简界面冗余说明并清理 AI 味提示文案（保留引导页 slogan）。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '2.0.1',
     date: '2026-12-28',

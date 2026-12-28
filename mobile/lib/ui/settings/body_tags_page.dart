@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../data/app_db.dart';
 import '../../models/delta_models.dart';
+import '../widgets/delta_body_state_strip.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
@@ -32,13 +33,10 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
 
   Future<void> _addTag() async {
     if (_busy) return;
-    final added = await showModalBottomSheet<String>(
+    final added = await showDeltaBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      padding: EdgeInsets.zero,
       builder: (_) => _TagInputSheet(
         title: '新增状态标签',
         existingTags: _options,
@@ -63,13 +61,10 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
   Future<void> _editTag(int index) async {
     if (_busy) return;
     final oldTag = _options[index];
-    final renamed = await showModalBottomSheet<String>(
+    final renamed = await showDeltaBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kCanvas,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
+      padding: EdgeInsets.zero,
       builder: (_) => _TagInputSheet(
         title: '编辑状态标签',
         initialValue: oldTag,
@@ -101,21 +96,38 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
     }
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除状态标签？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        content: Text(
-          '移除「$tag」后不再出现在时间线快捷选项中；历史已打卡日期的标签仍会保留。',
-          style: TextStyle(fontSize: 13, color: kSub),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: kDanger),
-            child: const Text('删除'),
+      builder: (ctx) {
+        final palette = DeltaPalette.of(ctx);
+        return AlertDialog(
+          backgroundColor: palette.card,
+          title: Text(
+            '删除状态标签？',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: palette.ink,
+            ),
           ),
-        ],
-      ),
+          content: Text(
+            '移除「$tag」后不再出现在快捷选项中；历史已标记日期的标签仍会保留。',
+            style: TextStyle(fontSize: 13, color: palette.sub),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text('取消', style: TextStyle(color: palette.sub)),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.danger,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
     setState(() => _busy = true);
@@ -158,9 +170,10 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final missingDefaults = kBodyStateTags.any((t) => !_options.contains(t));
     return Scaffold(
-      backgroundColor: kBackdrop,
+      backgroundColor: palette.backdrop,
       appBar: settingsSubPageAppBar(
         context,
         title: '每日状态标签',
@@ -168,7 +181,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
           IconButton(
             onPressed: _busy ? null : _addTag,
             tooltip: '新增标签',
-            icon: Icon(Icons.add_rounded, size: 22, color: kInk),
+            icon: Icon(Icons.add_rounded, size: 22, color: palette.ink),
           ),
         ],
       ),
@@ -176,7 +189,7 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
         padding: const EdgeInsets.only(top: 4, bottom: 36),
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(32, 18, 20, 7),
+            padding: const EdgeInsets.fromLTRB(24, 18, 20, 7),
             child: Row(
               children: [
                 Text(
@@ -184,20 +197,25 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
-                    color: kSub,
+                    color: palette.sub,
                     letterSpacing: 0.2,
                   ),
                 ),
                 const Spacer(),
                 if (missingDefaults)
-                  GestureDetector(
-                    onTap: _busy ? null : _restoreDefaults,
+                  TextButton(
+                    onPressed: _busy ? null : _restoreDefaults,
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(44, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
                     child: Text(
                       '恢复默认',
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: kCobaltAccent,
+                        color: palette.accent,
                       ),
                     ),
                   ),
@@ -207,43 +225,78 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
           settingsGroupedContainer(
             children: [
               for (var i = 0; i < _options.length; i++) ...[
-                InkWell(
-                  onTap: _busy ? null : () => _editTag(i),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            _options[i],
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w500,
-                              color: kInk,
+                () {
+                  final tag = _options[i];
+                  final style = resolveBodyStateTagStyle(tag, palette);
+                  return InkWell(
+                    onTap: _busy ? null : () => _editTag(i),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 6, 8),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: style.bg,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: style.border, width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(style.icon, size: 14, color: style.fg),
+                                const SizedBox(width: 5),
+                                Text(
+                                  tag,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: style.fg,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ),
-                        IconButton(
-                          onPressed: _busy ? null : () => _editTag(i),
-                          tooltip: '编辑',
-                          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.edit_outlined, size: 17, color: kSub),
-                        ),
-                        IconButton(
-                          onPressed: _busy ? null : () => _deleteTag(i),
-                          tooltip: '删除',
-                          constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
-                          padding: EdgeInsets.zero,
-                          icon: Icon(Icons.delete_outline_rounded, size: 18, color: kMuted),
-                        ),
-                      ],
+                          const Spacer(),
+                          IconButton(
+                            onPressed: _busy ? null : () => _editTag(i),
+                            tooltip: '编辑',
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: palette.sub,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: _busy ? null : () => _deleteTag(i),
+                            tooltip: '删除',
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 19,
+                              color: palette.muted,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ),
-                Divider(height: 1, indent: 20, color: kHairline),
+                  );
+                }(),
+                Divider(height: 1, indent: 16, color: palette.hairline),
               ],
               InkWell(
                 onTap: _busy ? null : _addTag,
@@ -251,14 +304,14 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
                   padding: const EdgeInsets.fromLTRB(16, 13, 16, 13),
                   child: Row(
                     children: [
-                      settingsIosIconTile(Icons.add_rounded, kCobaltAccent),
+                      settingsIosIconTile(Icons.add_rounded),
                       const SizedBox(width: 12),
                       Text(
                         '新增状态标签',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
-                          color: kCobaltAccent,
+                          color: palette.accent,
                         ),
                       ),
                     ],
@@ -268,10 +321,10 @@ class _BodyTagsSubPageState extends State<BodyTagsSubPage> {
             ],
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text(
-              '重命名标签会同步更新历史日期中已选的同名标签，并实时显示在时间线卡片底部。',
-              style: TextStyle(fontSize: 12, height: 1.45, color: kMuted),
+              '重命名会同步更新历史日期里的同名标签，首页和复盘实时生效。',
+              style: TextStyle(fontSize: 12, height: 1.45, color: palette.muted),
             ),
           ),
         ],
@@ -326,29 +379,31 @@ class _TagInputSheetState extends State<_TagInputSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 14, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        12,
+        20,
+        20 + MediaQuery.viewInsetsOf(context).bottom,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: kHairline,
-                borderRadius: BorderRadius.circular(999),
-              ),
-            ),
-          ),
-          const SizedBox(height: 14),
           Text(
             widget.title,
-            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600, color: kInk),
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: palette.ink,
+            ),
           ),
           const SizedBox(height: 4),
-          Text('建议 2~4 个字，最多 8 个字符', style: TextStyle(fontSize: 12, color: kSub)),
+          Text(
+            '建议 2~4 个字，最多 8 个字符',
+            style: TextStyle(fontSize: 12, color: palette.sub),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _ctrl,
@@ -358,13 +413,14 @@ class _TagInputSheetState extends State<_TagInputSheet> {
               if (_error != null) setState(() => _error = null);
             },
             onSubmitted: (_) => _submit(),
-            style: TextStyle(fontSize: 15.5, color: kInk),
+            style: TextStyle(fontSize: 15.5, color: palette.ink),
             decoration: InputDecoration(
               hintText: '例如：经期 / 饮酒 / 便秘',
+              hintStyle: TextStyle(color: palette.muted),
               counterText: '',
               errorText: _error,
               filled: true,
-              fillColor: kSurface,
+              fillColor: palette.surface,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
                 borderSide: BorderSide.none,
@@ -378,8 +434,11 @@ class _TagInputSheetState extends State<_TagInputSheet> {
             child: FilledButton(
               onPressed: _submit,
               style: FilledButton.styleFrom(
-                backgroundColor: kInk,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                backgroundColor: palette.primaryCtaBg,
+                foregroundColor: palette.onMainButton,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               child: const Text(
                 '确定',

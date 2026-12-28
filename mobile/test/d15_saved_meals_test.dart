@@ -629,7 +629,7 @@ void main() {
       expect(find.byKey(const ValueKey('composer-entry-text')), findsOneWidget);
       expect(find.byKey(const ValueKey('composer-entry-camera')), findsOneWidget);
       expect(find.byKey(const ValueKey('composer-entry-saved-meal')), findsOneWidget);
-      expect(find.text('文字输入'), findsOneWidget);
+      expect(find.text('文字输入'), findsNothing);
       expect(find.text('拍照记录'), findsOneWidget);
       expect(find.text('常用餐'), findsOneWidget);
 

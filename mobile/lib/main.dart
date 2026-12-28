@@ -15,6 +15,7 @@ import 'ui/lite/lite_today_page.dart';
 import 'ui/lite/lite_trends_page.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/search_page.dart';
+import 'ui/settings/body_tags_page.dart';
 import 'ui/settings/personal_goal_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/timeline/record_composer_sheet.dart';
@@ -766,6 +767,21 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     await _reloadAll();
   }
 
+  Future<void> _openBodyTagsPage() async {
+    final db = _db;
+    if (db == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BodyTagsSubPage(
+          db: db,
+          initialOptions: _bodyTagOptions,
+          onSaved: _reloadAll,
+        ),
+      ),
+    );
+    await _reloadAll();
+  }
+
   Future<void> _openGlobalSearch() async {
     final db = _db;
     final media = _media;
@@ -878,6 +894,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         bodyTags: _bodyTags,
                         bodyTagOptions: _bodyTagOptions,
                         onToggleBodyTag: _toggleBodyTag,
+                        onManageBodyTags: _openBodyTagsPage,
                         dailyWeather: _dailyWeather,
                         weatherEnabled: _weatherSettings.enabled,
                         dailyPoemEnabled: _dailyPoemEnabled,
@@ -1032,6 +1049,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         bodyTags: _bodyTags,
                         bodyTagOptions: _bodyTagOptions,
                         onToggleBodyTag: _toggleBodyTag,
+                        onManageBodyTags: _openBodyTagsPage,
                         dailyWeather: _dailyWeather,
                         dailyPoemEnabled: _dailyPoemEnabled,
                         closedDietDays: _closedDietDays,

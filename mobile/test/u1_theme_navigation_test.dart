@@ -102,7 +102,9 @@ double? _visibleScrollOffset(WidgetTester tester) {
 Future<void> _saveManualMealInComposer(WidgetTester tester, String title) async {
   await tester.tap(find.text('手动填写 / 详细').first);
   await _waitUntil(tester, () => find.text('保存记录').evaluate().isNotEmpty);
-  final titleField = find.byType(TextField).at(1);
+  final titleField = find.byWidgetPredicate(
+    (w) => w is TextField && w.decoration?.hintText == '如：午餐 · 简餐',
+  );
   await tester.ensureVisible(titleField);
   await tester.pumpAndSettle();
   await tester.enterText(titleField, title);

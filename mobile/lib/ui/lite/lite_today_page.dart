@@ -18,6 +18,7 @@ import '../timeline/month_calendar_overlay.dart';
 import '../timeline/record_composer_sheet.dart';
 import '../timeline/timeline_models.dart';
 import '../timeline/weather_sheet.dart';
+import '../widgets/delta_body_state_strip.dart';
 import '../widgets/delta_nav_bar.dart';
 import '../widgets/delta_scene_backdrop.dart';
 import '../widgets/network_consent.dart';
@@ -32,6 +33,7 @@ class LiteTodayPage extends StatefulWidget {
   final Map<String, List<String>> bodyTags;
   final List<String> bodyTagOptions;
   final Future<void> Function(String date, String tag)? onToggleBodyTag;
+  final VoidCallback? onManageBodyTags;
   final Map<String, DailyWeather> dailyWeather;
   final bool dailyPoemEnabled;
   final Set<String> closedDietDays;
@@ -62,6 +64,7 @@ class LiteTodayPage extends StatefulWidget {
     required this.bodyTags,
     required this.bodyTagOptions,
     this.onToggleBodyTag,
+    this.onManageBodyTags,
     required this.dailyWeather,
     required this.dailyPoemEnabled,
     this.closedDietDays = const {},
@@ -349,32 +352,99 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                     _formatDayMacrosText(rollup, energy),
                   ),
                   const SizedBox(height: 16),
-                  Text(
-                    isToday ? '今日身体状态' : '当日身体状态',
-                    style: TextStyle(fontSize: 12, color: palette.sub),
+                  Row(
+                    children: [
+                      Text(
+                        isToday ? '今日身体状态' : '当日身体状态',
+                        style: TextStyle(fontSize: 12, color: palette.sub),
+                      ),
+                      const Spacer(),
+                      if (widget.onManageBodyTags != null)
+                        TextButton.icon(
+                          onPressed: () {
+                            Navigator.of(ctx).pop();
+                            widget.onManageBodyTags!();
+                          },
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                          ),
+                          icon: Icon(Icons.tune_rounded, size: 14, color: palette.accent),
+                          label: Text(
+                            '管理',
+                            style: TextStyle(fontSize: 12, color: palette.accent),
+                          ),
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final tag in options)
-                        ChoiceChip(
-                          label: Text(tag),
-                          selected: localTags.contains(tag),
-                          onSelected: (_) async {
-                            setSheetState(() {
-                              if (localTags.contains(tag)) {
-                                localTags.remove(tag);
-                              } else {
-                                localTags.add(tag);
-                              }
-                            });
-                            await widget.onToggleBodyTag?.call(date, tag);
-                          },
-                        ),
+                      for (final tag in options) ...[
+                        () {
+                          final active = localTags.contains(tag);
+                          final tagStyle = resolveBodyStateTagStyle(tag, palette);
+                          return ChoiceChip(
+                            avatar: Icon(
+                              tagStyle.icon,
+                              size: 14,
+                              color: active ? tagStyle.fg : palette.muted,
+                            ),
+                            label: Text(
+                              tag,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                                color: active ? tagStyle.fg : palette.sub,
+                              ),
+                            ),
+                            selected: active,
+                            showCheckmark: false,
+                            backgroundColor: palette.fill,
+                            selectedColor: tagStyle.bg,
+                            side: BorderSide(
+                              color: active ? tagStyle.border : palette.hairline,
+                              width: active ? 1.0 : 0.7,
+                            ),
+                            shape: const StadiumBorder(),
+                            onSelected: (_) async {
+                              setSheetState(() {
+                                if (localTags.contains(tag)) {
+                                  localTags.remove(tag);
+                                } else {
+                                  localTags.add(tag);
+                                }
+                              });
+                              await widget.onToggleBodyTag?.call(date, tag);
+                            },
+                          );
+                        }(),
+                      ],
                     ],
                   ),
+                  if (resolveBodyStateHint(
+                        dayTags: localTags,
+                        hasHighSodiumMeal: rollup.hasHighSodiumMeal,
+                        isToday: isToday,
+                      ) !=
+                      null)
+                    DeltaBodyStateHintRow(
+                      hint: resolveBodyStateHint(
+                        dayTags: localTags,
+                        hasHighSodiumMeal: rollup.hasHighSodiumMeal,
+                        isToday: isToday,
+                      )!,
+                      padding: const EdgeInsets.only(top: 10),
+                      onSyncTag: (syncTag) async {
+                        if (!localTags.contains(syncTag)) {
+                          setSheetState(() => localTags.add(syncTag));
+                          await widget.onToggleBodyTag?.call(date, syncTag);
+                        }
+                      },
+                    ),
                 ],
               ),
             ),
@@ -576,18 +646,14 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                               if (!deleted) return;
                               await widget.onRefresh();
                               if (!mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(persona.toastDeleted(item.summary)),
-                                  action: SnackBarAction(
-                                    label: '撤销',
-                                    onPressed: () async {
-                                      await widget.db.restoreEntry(item.id);
-                                      await widget.onRefresh();
-                                      if (mounted) widget.onToast(persona.toastUndo());
-                                    },
-                                  ),
-                                ),
+                              showUndoToast(
+                                context,
+                                persona.toastDeleted(item.summary),
+                                onUndo: () async {
+                                  await widget.db.restoreEntry(item.id);
+                                  await widget.onRefresh();
+                                  if (mounted) widget.onToast(persona.toastUndo());
+                                },
                               );
                             },
                           ),
@@ -606,18 +672,14 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                     if (!deleted) return;
                     await widget.onRefresh();
                     if (!mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(persona.toastDeleted(entry.summary)),
-                        action: SnackBarAction(
-                          label: '撤销',
-                          onPressed: () async {
-                            await widget.db.restoreEntry(entry.id);
-                            await widget.onRefresh();
-                            if (mounted) widget.onToast(persona.toastUndo());
-                          },
-                        ),
-                      ),
+                    showUndoToast(
+                      context,
+                      persona.toastDeleted(entry.summary),
+                      onUndo: () async {
+                        await widget.db.restoreEntry(entry.id);
+                        await widget.onRefresh();
+                        if (mounted) widget.onToast(persona.toastUndo());
+                      },
                     );
                   },
                   icon: Icon(Icons.delete_outline_rounded, color: palette.danger),

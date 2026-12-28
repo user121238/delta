@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../data/solar_terms.dart';
 import '../../models/delta_models.dart';
+import '../widgets/delta_body_state_strip.dart';
 import '../widgets/delta_scene_backdrop.dart';
 import '../widgets/shared_widgets.dart';
 import 'timeline_models.dart';
@@ -268,6 +269,7 @@ class HeroBand extends StatelessWidget {
   final List<String> dayTags;
   final List<String> tagOptions;
   final ValueChanged<String> onToggleTag;
+  final VoidCallback? onManageTags;
   final DailyWeather? weather;
   final VoidCallback? onTapWeather;
   final SolarTerm? solarTerm;
@@ -294,6 +296,7 @@ class HeroBand extends StatelessWidget {
     required this.dayTags,
     this.tagOptions = kBodyStateTags,
     required this.onToggleTag,
+    this.onManageTags,
     this.weather,
     this.onTapWeather,
     this.solarTerm,
@@ -325,6 +328,7 @@ class HeroBand extends StatelessWidget {
     bool hasWeight = false,
     bool showDietAction = false,
     bool hasWorkout = false,
+    bool hasBodyStateHint = true,
     double? maxWidth,
   }) {
     final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(0.85, 1.6);
@@ -333,7 +337,7 @@ class HeroBand extends StatelessWidget {
 
     final metaStripH = (hasWorkout || hasWeight) ? (40.0 + extra * 18.0) : 0.0;
     final dietRowH = showDietAction ? (46.0 + extra * 12.0) : 0.0;
-    final tagsRowH = 44.0 + extra * 14.0;
+    final tagsRowH = 48.0 + extra * 14.0 + (hasBodyStateHint ? (32.0 + extra * 10.0) : 0.0);
 
     return sceneHeight + metaStripH + dietRowH + tagsRowH + 12.0;
   }
@@ -385,12 +389,6 @@ class HeroBand extends StatelessWidget {
     final budgetTooltipMsg = '$budgetText\n$intakeText · 运动 ${formatCommaInt(resolved.workoutKcal)} kcal'
         '${remaining == null ? '\n不计算剩余额度' : '\n按已记内容估算'}'
         '${activeDateKey != today ? '\n按当前预算计算' : ''}';
-
-    final chipTags = <String>[
-      ...tagOptions,
-      for (final t in dayTags)
-        if (!tagOptions.contains(t)) t,
-    ];
 
     final showKcalUnit = hasMeal && !(hasUnknownMealEnergy && resolved.intakeKcal == 0);
     final mainValueStr = !hasMeal
@@ -880,25 +878,14 @@ class HeroBand extends StatelessWidget {
             ),
           ),
 
-        // Body-state micro pills
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var i = 0; i < chipTags.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 8),
-                  _bodyStateChip(
-                    palette,
-                    tag: chipTags[i],
-                    active: dayTags.contains(chipTags[i]),
-                    onTap: () => onToggleTag(chipTags[i]),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        // Body-state strip with semantic icons, 44dp hit targets, and contextual hint
+        DeltaBodyStateStrip(
+          dayTags: dayTags,
+          tagOptions: tagOptions,
+          hasHighSodiumMeal: rollup.hasHighSodiumMeal,
+          isToday: isToday,
+          onToggleTag: onToggleTag,
+          onManageTags: onManageTags,
         ),
       ],
     );
@@ -1053,38 +1040,6 @@ class HeroBand extends StatelessWidget {
                 child: Icon(icon, size: 17, color: sceneTokens.heroInk),
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _bodyStateChip(
-    DeltaPalette palette, {
-    required String tag,
-    required bool active,
-    required VoidCallback onTap,
-  }) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: active ? palette.ink : palette.fill,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: active ? palette.ink : palette.hairline,
-            width: 0.7,
-          ),
-        ),
-        child: Text(
-          active ? '• $tag' : tag,
-          style: TextStyle(
-            fontSize: 12,
-            height: 1.15,
-            fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-            color: active ? palette.onInk : palette.sub,
           ),
         ),
       ),

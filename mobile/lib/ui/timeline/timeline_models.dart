@@ -13,6 +13,7 @@ class DayRollup {
   final EntryItem? workoutEntry;
   final int entryCount;
   final DailyEnergySummary? energy;
+  final bool hasHighSodiumMeal;
 
   const DayRollup({
     this.intakeKcal = 0,
@@ -25,6 +26,7 @@ class DayRollup {
     this.workoutEntry,
     this.entryCount = 0,
     this.energy,
+    this.hasHighSodiumMeal = false,
   });
 
   DailyEnergySummary resolveEnergy(UserProfile profile) {
@@ -71,6 +73,7 @@ Map<String, DayRollup> computeDailyRollups(
     double fat = 0;
     double? weightJin;
     EntryItem? workoutEntry;
+    bool hasHighSodiumMeal = false;
 
     for (final e in list) {
       if (e.status != EntryStatuses.confirmed) continue;
@@ -78,6 +81,7 @@ Map<String, DayRollup> computeDailyRollups(
         protein += e.proteinG;
         carbs += e.carbsG;
         fat += e.fatG;
+        if (e.isHighSodium) hasHighSodiumMeal = true;
       } else if (e.kind == EntryKinds.workout) {
         workoutEntry ??= e;
       } else if (e.kind == EntryKinds.weight && weightJin == null && e.jin != null && e.jin! > 0) {
@@ -104,6 +108,7 @@ Map<String, DayRollup> computeDailyRollups(
       workoutEntry: workoutEntry,
       entryCount: list.length,
       energy: energy,
+      hasHighSodiumMeal: hasHighSodiumMeal,
     );
   }
   return rollups;
