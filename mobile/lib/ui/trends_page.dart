@@ -15,6 +15,7 @@ class TrendsPage extends StatefulWidget {
   final bool isLoadingWindow;
   final VoidCallback? onOpenAppearance;
   final VoidCallback? onOpenReview;
+  final VoidCallback? onOpenGoal;
 
   const TrendsPage({
     super.key,
@@ -27,6 +28,7 @@ class TrendsPage extends StatefulWidget {
     this.isLoadingWindow = false,
     this.onOpenAppearance,
     this.onOpenReview,
+    this.onOpenGoal,
   });
 
   @override
@@ -161,12 +163,12 @@ class _TrendsPageState extends State<TrendsPage> {
             : formatCommaInt(todayEnergy.remainingKcal!))
         : '—';
     final todayEnergyNote = !todayEnergy.hasConfirmedMeal
-        ? '尚未记录饮食，不计算剩余额度'
+        ? '未记录饮食'
         : todayEnergy.hasUnknownMealEnergy
-            ? '已记小计 ${formatCommaInt(todayEnergy.intakeKcal)} kcal · 热量待补充，不计算剩余额度'
+            ? '已记 ${formatCommaInt(todayEnergy.intakeKcal)} kcal · 热量待补充'
             : todayEnergy.remainingKcal == null
-                ? '已记小计 ${formatCommaInt(todayEnergy.intakeKcal)} kcal · 预算待确认，不计算剩余额度'
-                : '按已记内容估算 · 按当前设置回算';
+                ? '已记 ${formatCommaInt(todayEnergy.intakeKcal)} kcal · 预算待确认'
+                : '按已记内容估算';
 
     final activeDay = calorieDays.isEmpty
         ? null
@@ -294,6 +296,7 @@ class _TrendsPageState extends State<TrendsPage> {
       windowDays: widget.windowDays,
       onWindowDaysChanged: widget.onWindowDaysChanged,
       isLoadingWindow: widget.isLoadingWindow,
+      onOpenGoal: widget.onOpenGoal,
     );
 
     final summaryPair = DeltaWeightSummaryPair(
@@ -666,10 +669,46 @@ class _TrendsPageState extends State<TrendsPage> {
             const SizedBox(height: 8),
             _measuredMacroRow(palette, '脂肪', today.fatText),
             const SizedBox(height: 8),
-            Text(
-              '预算或营养目标待确认，仅展示已记录数值',
-              style: TextStyle(fontSize: 11.5, color: palette.muted),
-            ),
+            if (widget.onOpenGoal != null)
+              InkWell(
+                key: const ValueKey('trends-nutrition-open-goal-btn'),
+                onTap: widget.onOpenGoal,
+                borderRadius: BorderRadius.circular(10),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            effectiveProfile.budgetConfirmed
+                                ? '目标未设 · 去设置三大营养素'
+                                : '目标未设 · 去「个人目标」确认预算或自定义',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: palette.accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 16,
+                          color: palette.accent,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              )
+            else
+              Text(
+                '目标未设，仅显示已记数值',
+                style: TextStyle(fontSize: 11.5, color: palette.muted),
+              ),
           ] else ...[
             _macroBar(
               palette: palette,
@@ -785,8 +824,8 @@ class _TrendsPageState extends State<TrendsPage> {
                   const SizedBox(width: 4),
                   deltaTapTooltip(
                     message: effectiveProfile.budgetConfirmed
-                        ? '本卡固定统计近 14 个自然日，不随上方体重区间切换。\n虚线为当日有效预算：基础预算 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} kcal + 当日运动按 $bonusPct% 折算（按当前设置回算）。'
-                        : '本卡固定统计近 14 个自然日，不随上方体重区间切换。\n尚未确认每日预算，暂不显示预算虚线。',
+                        ? '近 14 日 · 虚线为当日预算（基础 ${formatCommaInt(effectiveProfile.dailyCalorieBudget)} + 运动按 $bonusPct% 折算）。'
+                        : '近 14 日 · 确认每日预算后显示预算虚线。',
                     child: Icon(Icons.info_outline_rounded, size: 14.5, color: palette.muted),
                   ),
                 ],

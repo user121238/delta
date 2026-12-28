@@ -557,7 +557,7 @@ void main() {
       expect(find.text('接收方：explain-test.example（mock-model）'), findsOneWidget);
       expect(find.byKey(const ValueKey('ai-send-preview-text')), findsOneWidget);
 
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       for (var i = 0; i < 40; i++) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
         await tester.pump(const Duration(milliseconds: 50));

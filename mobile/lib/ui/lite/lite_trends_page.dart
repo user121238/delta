@@ -18,6 +18,7 @@ class LiteTrendsPage extends StatefulWidget {
   final bool isLoadingWindow;
   final VoidCallback? onOpenAppearance;
   final VoidCallback? onOpenReview;
+  final VoidCallback? onOpenGoal;
 
   const LiteTrendsPage({
     super.key,
@@ -32,6 +33,7 @@ class LiteTrendsPage extends StatefulWidget {
     this.isLoadingWindow = false,
     this.onOpenAppearance,
     this.onOpenReview,
+    this.onOpenGoal,
   });
 
   @override
@@ -284,6 +286,7 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
       isLoadingWindow: widget.isLoadingWindow,
       showTargetAndDeltaPills: false,
       compactMode: true,
+      onOpenGoal: widget.onOpenGoal,
     );
 
     final summaryPair = DeltaWeightSummaryPair(
@@ -426,9 +429,19 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
             ),
           ],
           const SizedBox(height: 2),
-          Text(
-            '固定近 7 个自然日 · 按当前设置回算 · 仅统计已确认记录',
-            style: TextStyle(fontSize: 11, color: palette.muted),
+          deltaTapTooltip(
+            message: '近 7 日已确认记录（按当前预算）。',
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '近 7 日',
+                  style: TextStyle(fontSize: 11, color: palette.muted),
+                ),
+                const SizedBox(width: 3),
+                Icon(Icons.info_outline_rounded, size: 12, color: palette.muted),
+              ],
+            ),
           ),
         ],
       ),
@@ -637,29 +650,26 @@ class _LiteTrendsPageState extends State<LiteTrendsPage> {
   }
 
   String _latestEnergySummary(DailyEnergySummary? energy) {
-    if (energy == null) return '尚无饮食记录 · 不计算剩余额度';
+    if (energy == null) return '尚无饮食记录';
     final date = formatShortMd(energy.date);
     final isToday = energy.date == widget.trends.today.date;
-    final tag = isToday ? '今日 $date' : '最近记录 $date';
+    final tag = isToday ? '今日 $date' : date;
     final workout = energy.workoutKcal > 0
-        ? ' · 运动消耗 ${formatCommaInt(energy.workoutKcal)} kcal'
+        ? ' · 运动 ${formatCommaInt(energy.workoutKcal)} kcal'
         : '';
     if (!energy.hasConfirmedMeal) {
-      return '$tag：尚未记录饮食$workout · 不计算剩余额度';
+      return '$tag：未记录饮食$workout';
     }
     if (energy.hasUnknownMealEnergy) {
-      return '$tag：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
-          '热量待补充（不计算剩余）$workout';
+      return '$tag：已记 ${formatCommaInt(energy.intakeKcal)} kcal · 热量待补充$workout';
     }
     if (energy.remainingKcal == null) {
-      return '$tag：已记小计 ${formatCommaInt(energy.intakeKcal)} kcal · '
-          '预算待确认（不计算剩余）$workout';
+      return '$tag：已记 ${formatCommaInt(energy.intakeKcal)} kcal · 预算待确认$workout';
     }
     final balance = energy.remainingKcal! < 0
-        ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
-        : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal';
-    return '$tag：已记 ${formatCommaInt(energy.intakeKcal)} kcal · '
-        '有效预算 ${formatCommaInt(energy.effectiveBudgetKcal!)} kcal · '
-        '$balance$workout（按已记内容估算）';
+        ? '超 ${formatCommaInt(energy.remainingKcal!.abs())}'
+        : '剩 ${formatCommaInt(energy.remainingKcal!)}';
+    return '$tag：已记 ${formatCommaInt(energy.intakeKcal)} kcal / '
+        '预算 ${formatCommaInt(energy.effectiveBudgetKcal!)} · $balance$workout';
   }
 }

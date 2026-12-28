@@ -325,11 +325,11 @@ void main() {
 
       // Decline network consent (spinner animates behind dialog while DB write finishes)
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await _waitUntil(
         tester,
         () =>
-            find.text('暂不发送').evaluate().isEmpty &&
+            find.text('不发送').evaluate().isEmpty &&
             find.byType(CircularProgressIndicator).evaluate().isEmpty,
       );
       await tester.pumpAndSettle();
@@ -723,13 +723,13 @@ void main() {
       await tester.ensureVisible(find.text('AI 重算'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('AI 重算'));
-      await _waitUntil(tester, () => find.text('暂不发送').evaluate().isNotEmpty);
+      await _waitUntil(tester, () => find.text('不发送').evaluate().isNotEmpty);
       await tester.pump(const Duration(milliseconds: 300));
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await _waitUntil(
         tester,
         () =>
-            find.text('暂不发送').evaluate().isEmpty &&
+            find.text('不发送').evaluate().isEmpty &&
             find.byType(CircularProgressIndicator).evaluate().isEmpty,
       );
       await tester.pumpAndSettle();

@@ -34,6 +34,11 @@ class AppDb {
         },
       ),
     );
+    try {
+      await db.rawQuery('PRAGMA journal_mode = WAL;');
+    } catch (_) {
+      // Ignore on platforms or in-memory databases that do not support WAL.
+    }
     return AppDb._(db);
   }
 
@@ -129,11 +134,6 @@ class AppDb {
   }
 
   static Future<void> _ensureSchema(Database db) async {
-    try {
-      await db.rawQuery('PRAGMA journal_mode = WAL;');
-    } catch (_) {
-      // Ignore on platforms or in-memory databases that do not support WAL.
-    }
     await _createSchema(db);
     final cols = await db.rawQuery('PRAGMA table_info(entries);');
     final names = cols.map((r) => (r['name'] ?? '').toString()).toSet();
@@ -2280,17 +2280,150 @@ class AppDb {
       }
     }
 
-    final recentEntries =
-        scope.includeHistory ? await getEntries(limit: 12) : const <EntryItem>[];
+    final todayParsedUtc = DateTime.tryParse('${todayDate}T00:00:00Z');
+    String daysAgoUtc(int count) => todayParsedUtc == null
+        ? todayDate
+        : _fmtDate(todayParsedUtc.subtract(Duration(days: count)));
+    final weekStart7 = daysAgoUtc(6);
+    final windowStart14 = daysAgoUtc(13);
+    final weightUnit = (scope.includeProfile || scope.includeHistory)
+        ? await getWeightUnitSetting()
+        : 'jin';
+    String fmtWeightFromJin(double jin) {
+      if (weightUnit == 'kg') {
+        return '${(jin / 2.0).toStringAsFixed(1)}kg';
+      }
+      return '${jin.toStringAsFixed(1)}斤';
+    }
+
+    final historyEntries = scope.includeHistory
+        ? await getEntries(
+            fromDate: windowStart14,
+            toDate: todayDate,
+            limit: 500,
+          )
+        : const <EntryItem>[];
     if (scope.includeHistory && trends != null) {
       final recentWeights = trends.weightPoints
           .skip(max(0, trends.weightPoints.length - 5))
-          .map((w) => '${w.date.substring(5)}:${w.weightJin}斤')
+          .map((w) => '${w.date.substring(5)}:${fmtWeightFromJin(w.weightJin)}')
           .join(' -> ');
       sb.writeln(
         '[近期体重] $recentWeights'
-        '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${trends.today.movingAvg7Jin} 斤，${trends.weeklySummary.currentWeightDays}/7 天)' : ''}',
+        '${trends.today.movingAvg7Jin != null ? ' (7日均线 ${fmtWeightFromJin(trends.today.movingAvg7Jin!)}，${trends.weeklySummary.currentWeightDays}/7 天)' : ''}',
       );
+
+      final weekEntries = historyEntries
+          .where((e) =>
+              e.occurredDate.compareTo(weekStart7) >= 0 &&
+              e.occurredDate.compareTo(todayDate) <= 0)
+          .toList();
+      final weekConfirmedWorkouts = weekEntries
+          .where((e) =>
+              e.kind == EntryKinds.workout &&
+              e.status == EntryStatuses.confirmed)
+          .toList();
+      final weekWorkoutKcal = weekConfirmedWorkouts.fold<int>(
+        0,
+        (sum, e) => sum + e.activeKcal,
+      );
+      final weekDiet = trends.weeklySummary.dietSummary;
+      final weekDietRecorded =
+          weekDiet.completedDays + weekDiet.partialDays + weekDiet.pendingDays;
+      final workoutSummaryParts = <String>[
+        '运动 ${weekConfirmedWorkouts.length} 条',
+        if (weekWorkoutKcal > 0) '消耗 $weekWorkoutKcal kcal',
+        if (trends.weeklySummary.distanceKm > 0)
+          '里程 ${trends.weeklySummary.distanceKm} km',
+        if (trends.weeklySummary.avgHr != null)
+          '均心率 ${trends.weeklySummary.avgHr} bpm',
+      ];
+      final dietAvgPart = weekDiet.avgCompletedIntakeKcal != null
+          ? '，完整日均摄入 ${weekDiet.avgCompletedIntakeKcal} kcal'
+          : '';
+      sb.writeln(
+        '[近7天统计摘要 $weekStart7 ~ $todayDate] '
+        '饮食有记录 $weekDietRecorded/7 天（完整 ${weekDiet.completedDays} / 部分 ${weekDiet.partialDays} / 待补充 ${weekDiet.pendingDays} / 无记录 ${weekDiet.emptyDays}$dietAvgPart）；'
+        '${workoutSummaryParts.join('，')}。',
+      );
+
+      // Compact 14-day daily ledger so AI never confuses missing entries with truncated history.
+      final entriesByDate = <String, List<EntryItem>>{};
+      for (final e in historyEntries) {
+        entriesByDate.putIfAbsent(e.occurredDate, () => []).add(e);
+      }
+      final weightByDate = <String, double>{
+        for (final w in trends.weightPoints) w.date: w.weightJin,
+      };
+      final ledgerLines = <String>[];
+      for (final day in trends.calorieDays) {
+        final energy = day.energy;
+        final dayItems = entriesByDate[day.date] ?? const <EntryItem>[];
+        final dayWorkouts = dayItems
+            .where((e) =>
+                e.kind == EntryKinds.workout &&
+                e.status == EntryStatuses.confirmed)
+            .toList();
+        final dayWeightJin = weightByDate[day.date];
+        final dayHighSodium = scope.includeBodyState &&
+            dayItems.any((e) =>
+                e.kind == EntryKinds.meal &&
+                e.status == EntryStatuses.confirmed &&
+                e.isHighSodium);
+        final parts = <String>[];
+        if (energy != null && energy.hasConfirmedMeal) {
+          final mealSub = energy.hasUnknownMealEnergy
+              ? '饮食 ${energy.confirmedMealCount}餐 已记小计 ${energy.intakeKcal} kcal（另有热量待补充）'
+              : '饮食 ${energy.confirmedMealCount}餐 ${energy.intakeKcal} kcal';
+          parts.add(mealSub);
+        } else if (energy != null && energy.hasPendingMeal) {
+          parts.add('饮食待确认');
+        }
+        if (dayWorkouts.isNotEmpty) {
+          final km = dayWorkouts.fold<double>(
+            0,
+            (sum, e) => sum + (e.distanceKm ?? 0),
+          );
+          final kcal = dayWorkouts.fold<int>(0, (sum, e) => sum + e.activeKcal);
+          parts.add(
+            '运动 ${dayWorkouts.length}条 $kcal kcal'
+            '${km > 0 ? ' (${km.toStringAsFixed(2)}km)' : ''}',
+          );
+        }
+        if (dayWeightJin != null) {
+          parts.add('体重 ${fmtWeightFromJin(dayWeightJin)}');
+        }
+        if (scope.includeProfile && energy != null && energy.effectiveBudgetKcal != null) {
+          final remPart = energy.remainingKcal == null
+              ? ''
+              : energy.remainingKcal! < 0
+                  ? '，超 ${energy.remainingKcal!.abs()}'
+                  : '，剩 ${energy.remainingKcal}';
+          parts.add('有效预算 ${energy.effectiveBudgetKcal} kcal$remPart');
+        }
+        if (dayHighSodium) {
+          parts.add('高钠');
+        }
+        final shortDate =
+            day.date.length >= 10 ? day.date.substring(5) : day.date;
+        final statusLabel = switch (energy?.dietStatus) {
+          DailyDietStatus.completed => '饮食已完成',
+          DailyDietStatus.partial => '饮食部分记录',
+          DailyDietStatus.pending => '饮食待整理',
+          _ => '饮食未记录',
+        };
+        if (parts.isEmpty) {
+          ledgerLines.add('- $shortDate [$statusLabel] 无记录');
+        } else {
+          ledgerLines.add('- $shortDate [$statusLabel] ${parts.join(' | ')}');
+        }
+      }
+      if (ledgerLines.isNotEmpty) {
+        sb.writeln('[近14天每日账本]');
+        for (final line in ledgerLines) {
+          sb.writeln(line);
+        }
+      }
     }
 
     if (scope.includeBodyState) {
@@ -2368,8 +2501,8 @@ class AppDb {
     }
 
     if (scope.includeHistory && scope.includeBodyState) {
-      final yesterday = _fmtDate(DateTime.parse(todayDate).subtract(const Duration(days: 1)));
-      final yesterdayConfirmed = recentEntries
+      final yesterday = daysAgoUtc(1);
+      final yesterdayConfirmed = historyEntries
           .where((e) => e.occurredDate == yesterday && e.status == EntryStatuses.confirmed)
           .toList();
       final yesterdayHighSodium =
@@ -2387,19 +2520,65 @@ class AppDb {
       }
     }
 
-    if (scope.includeHistory && recentEntries.isNotEmpty) {
-      final visibleEntries = scope.includeNotes
-          ? recentEntries
-          : recentEntries.where((e) => e.kind != EntryKinds.note).toList();
-      if (visibleEntries.isNotEmpty) {
-        sb.writeln('[最近日志]');
-        for (final e in visibleEntries.take(10)) {
-          final imgTag = scope.includeImages ? ' [图:${e.mediaUrls.length}]' : '';
+    if (scope.includeHistory && historyEntries.isNotEmpty) {
+      final weekVisible = historyEntries
+          .where((e) =>
+              e.occurredDate.compareTo(weekStart7) >= 0 &&
+              e.occurredDate.compareTo(todayDate) <= 0 &&
+              (scope.includeNotes || e.kind != EntryKinds.note))
+          .toList();
+      if (weekVisible.isNotEmpty) {
+        sb.writeln('[近7天记录明细]');
+        String fmtEntryMetrics(EntryItem e) {
+          final metrics = <String>[];
+          if (e.kind == EntryKinds.meal) {
+            metrics.add(e.knownKcal != null ? '${e.knownKcal}kcal' : '热量待补充');
+            final macros = <String>[
+              if (e.knownProteinG != null) 'P${e.knownProteinG!.toStringAsFixed(e.knownProteinG! == e.knownProteinG!.roundToDouble() ? 0 : 1)}g',
+              if (e.knownCarbsG != null) 'C${e.knownCarbsG!.toStringAsFixed(e.knownCarbsG! == e.knownCarbsG!.roundToDouble() ? 0 : 1)}g',
+              if (e.knownFatG != null) 'F${e.knownFatG!.toStringAsFixed(e.knownFatG! == e.knownFatG!.roundToDouble() ? 0 : 1)}g',
+            ];
+            if (macros.isNotEmpty) metrics.add(macros.join('/'));
+            if (e.isHalved) metrics.add('半份');
+            if (scope.includeBodyState && e.isHighSodium) metrics.add('高钠');
+          } else if (e.kind == EntryKinds.workout) {
+            metrics.add('${e.activeKcal}kcal');
+            if (e.distanceKm != null && e.distanceKm! > 0) {
+              metrics.add('${e.distanceKm!.toStringAsFixed(2)}km');
+            }
+            if (e.durationMin != null && e.durationMin! > 0) {
+              metrics.add('${e.durationMin}min');
+            }
+            if (e.avgHr != null && e.avgHr! > 0) {
+              metrics.add('心率${e.avgHr}');
+            }
+          } else if (e.kind == EntryKinds.weight) {
+            if (e.jin != null) {
+              metrics.add(fmtWeightFromJin(e.jin!));
+            } else if (e.kg != null) {
+              metrics.add(fmtWeightFromJin(e.kg! * 2.0));
+            }
+          } else if (e.kind == EntryKinds.note && e.sleepHours != null) {
+            metrics.add('睡眠${e.sleepHours!.toStringAsFixed(1)}h');
+          }
+          return metrics.isEmpty ? '' : ' (${metrics.join(' · ')})';
+        }
+
+        const maxDetailRows = 60;
+        for (final e in weekVisible.take(maxDetailRows)) {
+          final imgTag = scope.includeImages && e.mediaUrls.isNotEmpty
+              ? ' [图:${e.mediaUrls.length}]'
+              : '';
           final rawPart =
-              scope.includeNotes ? ' | ${_truncate(e.rawText, 60)}' : '';
+              scope.includeNotes && e.rawText.trim().isNotEmpty
+                  ? ' | ${_truncate(e.rawText, 60)}'
+                  : '';
           sb.writeln(
-            '- #${e.id} ${e.occurredDate} [${e.kind}/${e.status}]$imgTag ${e.summary}$rawPart',
+            '- #${e.id} ${e.occurredDate} [${e.kind}/${e.status}]$imgTag ${e.summary}${fmtEntryMetrics(e)}$rawPart',
           );
+        }
+        if (weekVisible.length > maxDetailRows) {
+          sb.writeln('（其余 ${weekVisible.length - maxDetailRows} 条已汇总至上方每日账本）');
         }
       }
     }

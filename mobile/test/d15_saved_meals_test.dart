@@ -774,7 +774,7 @@ void main() {
       await tester.tap(find.text('ask'));
       await tester.pumpAndSettle();
       expect(find.text('以后都按这个数值记录吗？'), findsOneWidget);
-      await tester.tap(find.text('暂不记住'));
+      await tester.tap(find.text('不记住'));
       await tester.pumpAndSettle();
       expect(answer, isFalse);
     });

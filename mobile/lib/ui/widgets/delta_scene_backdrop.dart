@@ -2749,6 +2749,7 @@ class DeltaMacroCard extends StatelessWidget {
   final double? fatG;
   final UserProfile profile;
   final bool hasAnyUnknownMacros;
+  final VoidCallback? onOpenGoal;
 
   const DeltaMacroCard({
     super.key,
@@ -2758,16 +2759,17 @@ class DeltaMacroCard extends StatelessWidget {
     required this.fatG,
     required this.profile,
     this.hasAnyUnknownMacros = false,
+    this.onOpenGoal,
   });
 
   @override
   Widget build(BuildContext context) {
     final palette = DeltaPalette.of(context);
     final isChestnut = palette.style == DeltaThemeStyle.chestnut;
-    final hasGoals = profile.budgetConfirmed &&
-        (profile.proteinGoalG ?? 0) > 0 &&
-        (profile.carbsGoalG ?? 0) > 0 &&
-        (profile.fatGoalG ?? 0) > 0;
+    final pGoal = profile.confirmedProteinGoalG;
+    final cGoal = profile.confirmedCarbsGoalG;
+    final fGoal = profile.confirmedFatGoalG;
+    final hasGoals = pGoal != null && cGoal != null && fGoal != null;
 
     final pColor = isChestnut
         ? (palette.isDark ? const Color(0xFFFFAD65) : const Color(0xFFF28B39))
@@ -2813,14 +2815,51 @@ class DeltaMacroCard extends StatelessWidget {
                 ),
               ] else if (!hasGoals && energy.hasConfirmedMeal) ...[
                 const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    '未设目标，仅展示已记数值',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: palette.muted),
+                if (onOpenGoal != null)
+                  Flexible(
+                    child: InkWell(
+                      key: const ValueKey('home-macro-open-goal-btn'),
+                      onTap: onOpenGoal,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                '未设目标 · 去设置',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.accent,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              size: 14,
+                              color: palette.accent,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: Text(
+                      '未设目标，仅展示已记数值',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: palette.muted),
+                    ),
                   ),
-                ),
               ],
             ],
           ),
@@ -2833,21 +2872,21 @@ class DeltaMacroCard extends StatelessWidget {
                 _MacroGaugeItem(
                   label: '蛋白质',
                   valueG: energy.hasConfirmedMeal ? proteinG : null,
-                  goalG: hasGoals ? profile.proteinGoalG!.toDouble() : null,
+                  goalG: hasGoals ? pGoal.toDouble() : null,
                   color: pColor,
                   icon: Icons.egg_alt_outlined,
                 ),
                 _MacroGaugeItem(
                   label: '碳水',
                   valueG: energy.hasConfirmedMeal ? carbsG : null,
-                  goalG: hasGoals ? profile.carbsGoalG!.toDouble() : null,
+                  goalG: hasGoals ? cGoal.toDouble() : null,
                   color: cColor,
                   icon: Icons.rice_bowl_outlined,
                 ),
                 _MacroGaugeItem(
                   label: '脂肪',
                   valueG: energy.hasConfirmedMeal ? fatG : null,
-                  goalG: hasGoals ? profile.fatGoalG!.toDouble() : null,
+                  goalG: hasGoals ? fGoal.toDouble() : null,
                   color: fColor,
                   icon: Icons.water_drop_outlined,
                 ),

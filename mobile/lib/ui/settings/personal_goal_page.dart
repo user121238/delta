@@ -201,7 +201,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
     final next = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => _TextEditSubPage(
-          title: '编辑 AI 上下文偏好',
+          title: '饮食与运动习惯',
           label: 'AI 提问和估算时会参考这些习惯',
           initialText: _profile.preferences,
           hint: '输入作息、饮食忌口或训练偏好…',
@@ -211,7 +211,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
     if (next != null && next != _profile.preferences && mounted) {
       await _saveField(
         (cur) => cur.copyWith(preferences: next),
-        'AI 上下文偏好已保存',
+        '已保存',
       );
     }
   }
@@ -223,35 +223,39 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
     required String valueText,
     required VoidCallback onTap,
   }) {
+    final palette = DeltaPalette.of(context);
     return InkWell(
       onTap: _busy ? null : onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 13, 12, 13),
-        child: Row(
-          children: [
-            settingsIosIconTile(icon, iconBg),
-            const SizedBox(width: 12),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w500,
-                color: kInk,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+          child: Row(
+            children: [
+              settingsIosIconTile(icon, iconBg),
+              const SizedBox(width: 12),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w500,
+                  color: palette.ink,
+                ),
               ),
-            ),
-            const Spacer(),
-            Text(
-              valueText,
-              style: TextStyle(
-                fontSize: 15.5,
-                fontWeight: FontWeight.w600,
-                color: kSub,
-                fontFeatures: kTabularFigures,
+              const Spacer(),
+              Text(
+                valueText,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.sub,
+                  fontFeatures: kTabularFigures,
+                ),
               ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, size: 19, color: kMuted),
-          ],
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right_rounded, size: 19, color: palette.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -279,21 +283,22 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
   }
 
   Widget _genderRow() {
+    final palette = DeltaPalette.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
       child: Row(
         children: [
-          settingsIosIconTile(Icons.person_outline_rounded, kSub),
+          settingsIosIconTile(Icons.person_outline_rounded, palette.sub),
           const SizedBox(width: 12),
           Text(
             '性别',
-            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: kInk),
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w500, color: palette.ink),
           ),
           const Spacer(),
           Container(
             padding: const EdgeInsets.all(2.5),
             decoration: BoxDecoration(
-              color: kSurface,
+              color: palette.surface,
               borderRadius: BorderRadius.circular(9),
             ),
             child: Row(
@@ -315,13 +320,13 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                                   ),
                                 );
                               },
-                              '已更新性别为 $g 并重新估算代谢',
+                              '已更新性别为 $g',
                             ),
                     borderRadius: BorderRadius.circular(7),
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
                       decoration: BoxDecoration(
-                        color: _profile.gender == g ? kCanvas : Colors.transparent,
+                        color: _profile.gender == g ? palette.canvas : Colors.transparent,
                         borderRadius: BorderRadius.circular(7),
                       ),
                       child: Text(
@@ -329,7 +334,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: _profile.gender == g ? FontWeight.w600 : FontWeight.w500,
-                          color: _profile.gender == g ? kInk : kSub,
+                          color: _profile.gender == g ? palette.ink : palette.sub,
                         ),
                       ),
                     ),
@@ -344,6 +349,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     final estBmr = _profile.estimateBmr(currentWeightJin: widget.latestWeightJin);
     final estTdee = _profile.estimateSedentaryTdee(currentWeightJin: widget.latestWeightJin);
     final hasCustomMacros = _profile.proteinGoalG != null ||
@@ -351,52 +357,81 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
         _profile.fatGoalG != null;
 
     return Scaffold(
-      backgroundColor: kBackdrop,
+      backgroundColor: palette.backdrop,
       appBar: settingsSubPageAppBar(context, title: '个人目标与偏好'),
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 36),
         children: [
-          if (!_profile.budgetConfirmed) ...[
+          if (!_profile.budgetConfirmed || !_profile.targetWeightConfirmed) ...[
             Container(
+              key: const ValueKey('personal-goal-pending-banner'),
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               padding: const EdgeInsets.all(14),
               decoration: BoxDecoration(
-                color: kAmberSoftBg,
+                color: palette.amberSoftBg,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: kDraftBorder),
+                border: Border.all(color: palette.draftBorder),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    _profile.budgetNeedsReview
-                        ? '检测到旧版预算，请核对后继续使用'
-                        : '每日预算尚未确认',
+                    !_profile.budgetConfirmed && !_profile.targetWeightConfirmed
+                        ? '目标体重与预算待确认'
+                        : !_profile.budgetConfirmed
+                            ? (_profile.budgetNeedsReview
+                                ? '旧版预算待核对'
+                                : '每日预算待确认')
+                            : '目标体重尚未设置',
                     style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      color: kInk,
+                      color: palette.ink,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    _profile.budgetNeedsReview
-                        ? '已保留原值 ${formatCommaInt(_profile.dailyCalorieBudget)} kcal，确认前不会计算剩余额度或达标评价。'
-                        : '确认前仅统计实测摄入与运动，不展示虚构余额或营养目标。',
-                    style: TextStyle(fontSize: 12, height: 1.45, color: kSub),
+                    !_profile.budgetConfirmed && !_profile.targetWeightConfirmed
+                        ? '确认后才能计算剩余额度与减脂进度。'
+                        : !_profile.budgetConfirmed
+                            ? '当前原值 ${formatCommaInt(_profile.dailyCalorieBudget)} kcal。'
+                            : '设置后可在趋势页查看目标线与差距。',
+                    style: TextStyle(fontSize: 12, height: 1.4, color: palette.sub),
                   ),
                   const SizedBox(height: 10),
-                  FilledButton(
-                    onPressed: _busy ? null : _confirmCurrentBudget,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: kInk,
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                    ),
-                    child: Text(
-                      '确认使用 ${formatCommaInt(_profile.dailyCalorieBudget)} kcal',
-                      style: TextStyle(fontSize: 12.5, color: kOnInk),
-                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      if (!_profile.budgetConfirmed)
+                        FilledButton(
+                          onPressed: _busy ? null : _confirmCurrentBudget,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.primaryCtaBg,
+                            foregroundColor: palette.onMainButton,
+                            minimumSize: const Size(0, 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          child: Text(
+                            '确认 ${formatCommaInt(_profile.dailyCalorieBudget)} kcal',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      if (!_profile.targetWeightConfirmed)
+                        OutlinedButton(
+                          onPressed: _busy ? null : _pickTargetWeight,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: palette.ink,
+                            side: BorderSide(color: palette.hairline),
+                            minimumSize: const Size(0, 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                          ),
+                          child: const Text(
+                            '设置目标体重',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -407,35 +442,35 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             children: [
               _pickerItemRow(
                 icon: Icons.height_rounded,
-                iconBg: kCobaltAccent,
+                iconBg: palette.cobaltAccent,
                 label: '身高',
                 valueText: '${_profile.heightCm.round()} cm',
                 onTap: _pickHeight,
               ),
-              Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: palette.hairline),
               _pickerItemRow(
                 icon: Icons.monitor_weight_outlined,
-                iconBg: kIndigoAccent,
+                iconBg: palette.indigoAccent,
                 label: '目标体重',
                 valueText: _profile.targetWeightConfirmed
                     ? formatWeight(_profile.targetWeightJin)
                     : '未设置',
                 onTap: _pickTargetWeight,
               ),
-              Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: palette.hairline),
               _pickerItemRow(
                 icon: Icons.local_fire_department_outlined,
-                iconBg: kAmberAccent,
+                iconBg: palette.amberAccent,
                 label: '每日热量预算',
                 valueText: _profile.budgetConfirmed
                     ? '${formatCommaInt(_profile.dailyCalorieBudget)} kcal'
                     : '待确认（${formatCommaInt(_profile.dailyCalorieBudget)}）',
                 onTap: _pickDailyBudget,
               ),
-              Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: palette.hairline),
               _pickerItemRow(
                 icon: Icons.directions_bike_rounded,
-                iconBg: kEmeraldAccent,
+                iconBg: palette.positive,
                 label: '运动消耗折算额度',
                 valueText: '${(_profile.exerciseBonusRatio * 100).round()}%',
                 onTap: _pickExerciseBonusRatio,
@@ -447,15 +482,15 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
           settingsGroupedContainer(
             children: [
               _genderRow(),
-              Divider(height: 1, indent: 56, color: kHairline),
+              Divider(height: 1, indent: 56, color: palette.hairline),
               _pickerItemRow(
                 icon: Icons.cake_outlined,
-                iconBg: kSub,
+                iconBg: palette.sub,
                 label: '年龄',
                 valueText: '${_profile.age} 岁',
                 onTap: _pickAge,
               ),
-              Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: palette.hairline),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
                 child: Row(
@@ -465,18 +500,18 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '参考 BMR $estBmr · 久坐 TDEE $estTdee kcal',
+                            'BMR $estBmr · TDEE $estTdee kcal',
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
-                              color: kInk,
+                              color: palette.ink,
                               fontFeatures: kTabularFigures,
                             ),
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '按身高体重年龄估算，AI 会自动参考',
-                            style: TextStyle(fontSize: 11.5, color: kMuted),
+                            '按档案估算',
+                            style: TextStyle(fontSize: 11.5, color: palette.muted),
                           ),
                         ],
                       ),
@@ -498,7 +533,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                                   '已采纳并确认稳健减脂预算 ${formatCommaInt(suggested)} kcal',
                                 );
                               },
-                        child: Text('采纳建议', style: TextStyle(fontSize: 12.5, color: kCobaltAccent)),
+                        child: Text('采纳建议', style: TextStyle(fontSize: 12.5, color: palette.accent)),
                       ),
                   ],
                 ),
@@ -510,15 +545,20 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             padding: const EdgeInsets.fromLTRB(32, 18, 20, 7),
             child: Row(
               children: [
-                Text(
-                  hasCustomMacros ? '三大营养素目标' : '三大营养素目标（自动计算）',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: kSub,
+                Expanded(
+                  child: Text(
+                    hasCustomMacros
+                        ? '三大营养素目标'
+                        : (_profile.budgetConfirmed
+                            ? '三大营养素目标（自动）'
+                            : '三大营养素目标（确认预算后生效）'),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: palette.sub,
+                    ),
                   ),
                 ),
-                const Spacer(),
                 if (hasCustomMacros)
                   GestureDetector(
                     onTap: _busy ? null : _resetAutoMacros,
@@ -527,7 +567,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: kCobaltAccent,
+                        color: palette.accent,
                       ),
                     ),
                   ),
@@ -538,8 +578,11 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             children: [
               settingsReadOnlyKvRow(
                 label: '蛋白质目标',
-                value: '${_profile.effectiveProteinGoalG} g',
-                boldValue: true,
+                value: _profile.confirmedProteinGoalG != null
+                    ? '${_profile.confirmedProteinGoalG} g'
+                    : '待确认（约 ${_profile.effectiveProteinGoalG} g）',
+                boldValue: _profile.confirmedProteinGoalG != null,
+                placeholder: _profile.confirmedProteinGoalG == null,
                 onTap: _busy
                     ? null
                     : () => _pickMacroGoal(
@@ -550,10 +593,13 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                           apply: (cur, v) => cur.copyWith(proteinGoalG: v),
                         ),
               ),
-              Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: palette.hairline),
               settingsReadOnlyKvRow(
                 label: '碳水目标',
-                value: '${_profile.effectiveCarbsGoalG} g',
+                value: _profile.confirmedCarbsGoalG != null
+                    ? '${_profile.confirmedCarbsGoalG} g'
+                    : '待确认（约 ${_profile.effectiveCarbsGoalG} g）',
+                placeholder: _profile.confirmedCarbsGoalG == null,
                 onTap: _busy
                     ? null
                     : () => _pickMacroGoal(
@@ -564,10 +610,13 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                           apply: (cur, v) => cur.copyWith(carbsGoalG: v),
                         ),
               ),
-              Divider(height: 1, indent: 20, color: kHairline),
+              Divider(height: 1, indent: 20, color: palette.hairline),
               settingsReadOnlyKvRow(
                 label: '脂肪目标',
-                value: '${_profile.effectiveFatGoalG} g',
+                value: _profile.confirmedFatGoalG != null
+                    ? '${_profile.confirmedFatGoalG} g'
+                    : '待确认（约 ${_profile.effectiveFatGoalG} g）',
+                placeholder: _profile.confirmedFatGoalG == null,
                 onTap: _busy
                     ? null
                     : () => _pickMacroGoal(
@@ -581,7 +630,7 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
             ],
           ),
 
-          settingsGroupHeader('AI 上下文偏好'),
+          settingsGroupHeader('饮食与运动习惯'),
           settingsGroupedContainer(
             children: [
               InkWell(
@@ -594,19 +643,19 @@ class _PersonalGoalSubPageState extends State<PersonalGoalSubPage> {
                       Expanded(
                         child: Text(
                           _profile.preferences.trim().isEmpty
-                              ? '填写作息、饮食忌口或训练习惯，AI 会参考…'
+                              ? '填写作息、忌口或训练习惯…'
                               : _profile.preferences.trim(),
                           style: TextStyle(
                             fontSize: 15,
                             height: 1.5,
-                            color: _profile.preferences.trim().isEmpty ? kMuted : kInk,
+                            color: _profile.preferences.trim().isEmpty ? palette.muted : palette.ink,
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Padding(
-                        padding: EdgeInsets.only(top: 16),
-                        child: Icon(Icons.chevron_right_rounded, size: 19, color: kMuted),
+                        padding: const EdgeInsets.only(top: 16),
+                        child: Icon(Icons.chevron_right_rounded, size: 19, color: palette.muted),
                       ),
                     ],
                   ),
@@ -654,8 +703,9 @@ class _TextEditSubPageState extends State<_TextEditSubPage> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = DeltaPalette.of(context);
     return Scaffold(
-      backgroundColor: kBackdrop,
+      backgroundColor: palette.backdrop,
       appBar: settingsEditSubPageAppBar(
         context,
         title: widget.title,

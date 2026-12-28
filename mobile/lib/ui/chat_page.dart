@@ -346,7 +346,7 @@ class _ChatPageState extends State<ChatPage> {
     final aiConfig = await widget.db.getAiConfig();
     final route = aiConfig.resolveRoute(imagesToSend.isNotEmpty);
     if (route.apiKey.isEmpty) {
-      if (mounted) setState(() => _error = '发送失败：请先去设置里配置 AI 服务');
+      if (mounted) setState(() => _error = '未配置 AI，请去设置填写');
       return;
     }
     if (!mounted) return;

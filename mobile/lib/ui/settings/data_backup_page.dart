@@ -13,7 +13,7 @@ import 'settings_shared.dart';
 
 String formatBackupSummary(String lastBackupAt, {DateTime? now}) {
   final raw = lastBackupAt.trim();
-  if (raw.isEmpty) return '尚未备份';
+  if (raw.isEmpty) return '未备份';
   final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
   if (parsed == null) return '已备份';
   final ref = now ?? DateTime.now();
@@ -616,7 +616,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                '默认导出不含 AI 密钥和密码锁，分享给他人更安全',
+                '默认不含 AI 密钥与密码锁',
                 style: TextStyle(fontSize: 12.5, color: palette.sub),
               ),
               const SizedBox(height: 16),
@@ -637,7 +637,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                     ),
                   ),
                   child: const Text(
-                    '只导出记录和图片（更安全）',
+                    '导出记录和图片',
                     style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
                   ),
                 ),
@@ -894,8 +894,8 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
                           const SizedBox(height: 2),
                           Text(
                             _lastBackupAt.isNotEmpty
-                                ? '上次导出：$_lastBackupAt'
-                                : '数据仅保存在这台手机，建议偶尔导出备份',
+                                ? '上次：$_lastBackupAt'
+                                : '仅存本机',
                             style: TextStyle(
                               fontSize: 12,
                               color: palette.muted,
@@ -1005,7 +1005,7 @@ class _DataBackupSubPageState extends State<DataBackupSubPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
             child: Text(
-              '导出备份默认不含 AI 密钥和密码锁；导入前会先展示日期范围、记录数、图片缺失和冲突预览。CSV 仅为可读副本，不能用于完整恢复。',
+              '默认不含密钥 · 导入先预览 · CSV 仅为可读副本，不能用于完整恢复。',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.45,

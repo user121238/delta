@@ -44,6 +44,7 @@ class LiteTodayPage extends StatefulWidget {
   final ValueChanged<VoiceStyle> onVoiceStyleChanged;
   final VoidCallback onOpenAsk;
   final VoidCallback? onOpenAppearance;
+  final VoidCallback? onOpenGoal;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
   final FoodCatalogData? foodCatalog;
@@ -73,6 +74,7 @@ class LiteTodayPage extends StatefulWidget {
     required this.onVoiceStyleChanged,
     required this.onOpenAsk,
     this.onOpenAppearance,
+    this.onOpenGoal,
     required this.onRefresh,
     required this.onToast,
     this.foodCatalog,
@@ -273,12 +275,7 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                       color: palette.ink,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '平时不必盯着看，想核对数字或打卡状态时点开就好',
-                    style: TextStyle(fontSize: 12, color: palette.sub),
-                  ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                   _kv(
                     palette,
                     '基础每日预算',
@@ -305,18 +302,44 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                     !energy.hasConfirmedMeal
                         ? '未记录饮食'
                         : energy.hasUnknownMealEnergy
-                            ? '热量待补充，不计算剩余'
+                            ? '待补充热量'
                             : energy.remainingKcal == null
-                                ? '预算待确认，不计算剩余'
+                                ? '待确认预算'
                                 : energy.remainingKcal! < 0
                                     ? '超出 ${formatCommaInt(energy.remainingKcal!.abs())} kcal'
                                     : '剩余 ${formatCommaInt(energy.remainingKcal!)} kcal',
                   ),
-                  if (energy.hasConfirmedMeal)
+                  if (energy.remainingKcal == null && widget.onOpenGoal != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          key: const ValueKey('lite-budget-sheet-open-goal-btn'),
+                          onPressed: () {
+                            Navigator.pop(sheetCtx);
+                            widget.onOpenGoal!();
+                          },
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.primaryCtaBg,
+                            foregroundColor: palette.onMainButton,
+                            minimumSize: const Size(0, 44),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            '去设置个人目标与预算',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (energy.hasConfirmedMeal && energy.remainingKcal != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
-                        '按已记内容估算${!isToday ? ' · 按当前设置回算' : ''}',
+                        !isToday ? '按当前预算计算' : '按已记算',
                         style: TextStyle(fontSize: 11.5, color: palette.muted),
                       ),
                     ),
@@ -936,7 +959,7 @@ class _LiteTodayPageState extends State<LiteTodayPage>
     final aiConfig = await widget.db.getAiConfig();
     final route = aiConfig.resolveRoute(entry.mediaUrls.isNotEmpty);
     if (route.apiKey.trim().isEmpty) {
-      widget.onToast('请先去设置里配置 AI 服务');
+      widget.onToast('未配置 AI，请去设置填写');
       return;
     }
     if (!mounted) return;
@@ -1167,7 +1190,7 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                     ? '超出 ${formatCommaInt(remaining.abs())}'
                     : formatCommaInt(remaining);
     final liteMetricLabel = !hasMeal
-        ? (isToday ? '轻轻记一笔' : _shortDate(date))
+        ? (isToday ? '记一笔' : _shortDate(date))
         : energy.hasUnknownMealEnergy || remaining == null
             ? '已记小计'
             : isOver
@@ -1598,21 +1621,21 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                             children: [
                               Text(
                                 !energy.hasConfirmedMeal
-                                    ? '尚未记录饮食'
+                                    ? '未记录饮食'
                                     : energy.hasUnknownMealEnergy
                                         ? '热量待补充'
-                                        : '按已记内容估算${!isToday ? ' · 按当前设置回算' : ''}',
+                                        : '已记估算',
                                 style: TextStyle(fontSize: 11.5, color: palette.muted),
                               ),
                               Text(
                                 !energy.hasConfirmedMeal
-                                    ? '不计算剩余额度'
+                                    ? '待确认'
                                     : energy.hasUnknownMealEnergy
-                                        ? '不计算剩余'
+                                        ? '待确认'
                                         : remaining == null
-                                            ? '预算待确认 · 不计算剩余'
-                                            : '有效预算 ${formatCommaInt(effectiveBudget!)} · '
-                                                '${isOver ? '超出 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining)}'}',
+                                            ? '预算待确认'
+                                            : '预算 ${formatCommaInt(effectiveBudget!)} · '
+                                                '${isOver ? '超 ${formatCommaInt(remaining.abs())}' : '剩 ${formatCommaInt(remaining)}'}',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: remaining != null ? FontWeight.w600 : FontWeight.w400,

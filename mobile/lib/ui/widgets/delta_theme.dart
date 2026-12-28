@@ -6,12 +6,12 @@ enum DeltaThemeStyle {
   shanlan(
     code: 'shanlan',
     label: '山岚 · 浮光',
-    tagline: '冷蓝留白，清澈克制',
+    tagline: '浅蓝简洁',
   ),
   chestnut(
     code: 'chestnut',
     label: '轻迹 · 陪伴',
-    tagline: '暖米橙意，圆润轻柔',
+    tagline: '暖米柔和',
   );
 
   final String code;

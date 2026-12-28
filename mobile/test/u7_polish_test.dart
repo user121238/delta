@@ -199,7 +199,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 
-          final sublineRect = tester.getRect(find.textContaining('按已记内容估算').first);
+          final sublineRect = tester.getRect(find.textContaining('按已记算').first);
           final dockOuter = tester.getRect(
             find.ancestor(
               of: find.textContaining('说一句话').first,
@@ -215,7 +215,7 @@ void main() {
             // Confirm next budget detail line becomes fully visible above the dock after gentle scroll.
             await tester.drag(find.byType(ListView).first, const Offset(0, -140));
             await tester.pumpAndSettle();
-            final budgetRow = tester.getRect(find.textContaining('有效预算 2,020').first);
+            final budgetRow = tester.getRect(find.textContaining('预算 2,020').first);
             expect(budgetRow.bottom, lessThanOrEqualTo(dockOuter.top));
           } else {
             // Extreme 1.5x + bottom=34 must remain fully scrollable without exception.

@@ -443,7 +443,6 @@ void main() {
                 find.textContaining('超出 400'),
                 isLite ? findsWidgets : findsOneWidget,
               );
-              expect(find.textContaining('回算'), findsWidgets);
               expect(find.text('今天还剩'), findsNothing);
               expect(find.text('今天就这些了'), findsNothing);
               expect(find.text('今天的小事'), findsNothing);

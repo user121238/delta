@@ -574,7 +574,7 @@ void main() {
       await triggerExplain();
       await _waitUntil(
         tester,
-        () => find.textContaining('AI 解释暂不可用').evaluate().isNotEmpty,
+        () => find.textContaining('AI 解释失败').evaluate().isNotEmpty,
         reason: 'monthly failure note did not appear',
       );
       expect(
@@ -1139,7 +1139,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('联网发送确认'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await tester.pumpAndSettle();
     });
   });

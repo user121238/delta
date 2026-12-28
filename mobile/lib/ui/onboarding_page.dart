@@ -131,7 +131,7 @@ class _OnboardingPageState extends State<OnboardingPage> {
               ),
               const SizedBox(height: 12),
               Text(
-                '所有记录保存在本机，无需账号、身体信息或 API Key。未确认预算前只展示实测摄入与运动，不虚构剩余额度。',
+                '纯本机保存，无需账号或 Key。未设预算前仅记录摄入与运动。',
                 style: TextStyle(fontSize: 14, height: 1.6, color: palette.sub),
               ),
               const SizedBox(height: 28),

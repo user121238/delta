@@ -56,7 +56,7 @@ Future<bool> ensureNetworkConsent(
             ],
             const SizedBox(height: 10),
             Text(
-              '本地记录、食物查询和基础统计无需联网。暂不发送后仍可正常手记。',
+              '本地记录、查食物和看统计不用联网。不发送也能正常手记。',
               style: TextStyle(fontSize: 12, height: 1.45, color: palette.muted),
             ),
           ],
@@ -64,7 +64,7 @@ Future<bool> ensureNetworkConsent(
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('暂不发送'),
+            child: const Text('不发送'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),

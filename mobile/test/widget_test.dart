@@ -300,18 +300,18 @@ void main() {
     expect(find.text('饮食详情'), findsNothing);
 
     // 0e. Flinging left on Hero today is blocked (no future swipe).
-    await tester.ensureVisible(find.textContaining('剩余热量额度'));
+    await tester.ensureVisible(find.textContaining('今日剩余热量').first);
     await tester.pumpAndSettle();
-    await tester.fling(find.textContaining('剩余热量额度'), const Offset(-450, 0), 1200);
+    await tester.fling(find.textContaining('今日剩余热量').first, const Offset(-450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, today);
 
     // 1a. Fling right on Hero PageView -> previous day with data (yesterday), then earlier.
-    await tester.fling(find.textContaining('剩余热量额度'), const Offset(450, 0), 1200);
+    await tester.fling(find.textContaining('今日剩余热量').first, const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, yesterday);
 
-    await tester.fling(find.textContaining('剩余热量额度'), const Offset(450, 0), 1200);
+    await tester.fling(find.textContaining('剩余热量').first, const Offset(450, 0), 1200);
     await tester.pumpAndSettle();
     expect(selectedDate, earlier);
 
@@ -457,7 +457,7 @@ void main() {
     );
     expect(find.text('AI 模型设置'), findsOneWidget);
     expect(find.text('数据备份与恢复'), findsOneWidget);
-    expect(find.text('尚未备份'), findsOneWidget);
+    expect(find.text('未备份'), findsOneWidget);
     expect(find.text('回收站'), findsOneWidget);
     expect(find.text('隐私锁与安全'), findsOneWidget);
 
@@ -578,7 +578,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(prefFinder);
     await tester.pumpAndSettle();
-    expect(find.text('编辑 AI 上下文偏好'), findsOneWidget);
+    expect(find.text('饮食与运动习惯'), findsOneWidget);
     expect(find.text('取消'), findsOneWidget);
     expect(find.text('保存'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '减脂偏好测试');

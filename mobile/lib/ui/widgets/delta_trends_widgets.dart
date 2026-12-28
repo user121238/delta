@@ -519,6 +519,7 @@ class DeltaWeightTrendCard extends StatefulWidget {
   final bool isLoadingWindow;
   final bool showTargetAndDeltaPills;
   final bool compactMode;
+  final VoidCallback? onOpenGoal;
 
   const DeltaWeightTrendCard({
     super.key,
@@ -532,6 +533,7 @@ class DeltaWeightTrendCard extends StatefulWidget {
     this.isLoadingWindow = false,
     this.showTargetAndDeltaPills = true,
     this.compactMode = false,
+    this.onOpenGoal,
   });
 
   @override
@@ -695,9 +697,9 @@ class _DeltaWeightTrendCardState extends State<DeltaWeightTrendCard> {
           if (activePoint != null) ...[
             Semantics(
               label:
-                  '选中日期 ${formatShortMd(activePoint.date)}，实测 ${formatWeight(activePoint.weightJin)}'
+                  '选中日期 ${formatShortMd(activePoint.date)}，体重 ${formatWeight(activePoint.weightJin)}'
                   '${activePoint.movingAvg7Jin != null ? '，7日均线 ${formatWeight(activePoint.movingAvg7Jin!)}' : ''}'
-                  '，窗口样本 ${activePoint.sampleDays} 天',
+                  '，近 7 天记了 ${activePoint.sampleDays} 天',
               child: Wrap(
                 spacing: 10,
                 runSpacing: 6,
@@ -785,26 +787,34 @@ class _DeltaWeightTrendCardState extends State<DeltaWeightTrendCard> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
-                  '${activePoint.sampleDays}/7 天样本',
+                  '${activePoint.sampleDays}/7 天',
                   style: TextStyle(
                     fontSize: 12,
                     color: palette.sub,
                     fontFeatures: kTabularFigures,
                   ),
                 ),
-                Text(
-                  activePoint.movingAvg7Jin != null
-                      ? '7日均线 ${formatWeight(activePoint.movingAvg7Jin!)}'
-                      : '均线样本不足（需满 7 天且 ≥3 天）',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: activePoint.movingAvg7Jin != null ? palette.ink : palette.muted,
-                    fontWeight: activePoint.movingAvg7Jin != null
-                        ? FontWeight.w600
-                        : FontWeight.w400,
-                    fontFeatures: kTabularFigures,
-                  ),
-                ),
+                activePoint.movingAvg7Jin != null
+                    ? Text(
+                        '7日均线 ${formatWeight(activePoint.movingAvg7Jin!)}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: palette.ink,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: kTabularFigures,
+                        ),
+                      )
+                    : deltaTapTooltip(
+                        message: '均线需满 7 个自然日且至少 3 天记录',
+                        child: Text(
+                          '均线待累积 ⓘ',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: palette.muted,
+                            fontFeatures: kTabularFigures,
+                          ),
+                        ),
+                      ),
                 if (confirmedTargetJin != null)
                   Text(
                     '目标 ${formatWeight(confirmedTargetJin)}',
@@ -812,6 +822,40 @@ class _DeltaWeightTrendCardState extends State<DeltaWeightTrendCard> {
                       fontSize: 12,
                       color: palette.positive,
                       fontFeatures: kTabularFigures,
+                    ),
+                  )
+                else if (widget.onOpenGoal != null)
+                  InkWell(
+                    key: const ValueKey('trend-open-goal-btn'),
+                    onTap: widget.onOpenGoal,
+                    borderRadius: BorderRadius.circular(999),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: palette.amberSoftBg,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: palette.amberAccent.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '目标待确认 · 去设置',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.ink,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            size: 14,
+                            color: palette.ink,
+                          ),
+                        ],
+                      ),
                     ),
                   )
                 else
@@ -877,7 +921,7 @@ class _DeltaWeightTrendCardState extends State<DeltaWeightTrendCard> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Text('晨重实测', style: TextStyle(fontSize: 11.5, color: palette.muted)),
+                  Text('晨重', style: TextStyle(fontSize: 11.5, color: palette.muted)),
                 ],
               ),
               if (hasAnyMa)

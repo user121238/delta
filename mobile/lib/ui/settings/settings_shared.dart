@@ -227,7 +227,7 @@ Future<String?> showWeightUnitPickerSheet(
           ),
           const SizedBox(height: 4),
           Text(
-            '仅影响显示与输入，不会改写历史记录原值',
+            '仅改显示与输入，不改历史原值',
             style: TextStyle(fontSize: 12.5, color: palette.sub),
           ),
           const SizedBox(height: 10),

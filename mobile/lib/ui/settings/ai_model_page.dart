@@ -679,7 +679,7 @@ class _AiModelSubPageState extends State<AiModelSubPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        _connMessage ?? '尚未测试连通性',
+                        _connMessage ?? '未测试',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

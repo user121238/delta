@@ -17,7 +17,7 @@ enum VoiceStyle {
   warm(
     code: 'warm',
     label: '慢热老友',
-    tagline: '不催不评判，安静把情绪接住',
+    tagline: '温和简短，不说教',
   ),
   coach(
     code: 'coach',
@@ -246,33 +246,33 @@ class VoicePersona {
     if (!energy.hasConfirmedMeal) {
       if (energy.hasPendingMeal) {
         return switch (style) {
-          VoiceStyle.buddy => '待确认的饮食还没入账，先不替你评价今天。',
-          VoiceStyle.warm => '饮食还在待确认，没入账的部分先不下结论。',
-          VoiceStyle.coach => '尚无已确认饮食，暂不评价摄入或剩余。',
-          VoiceStyle.plain => '饮食记录待确认，不计算剩余额度。',
+          VoiceStyle.buddy => '还有饮食待确认。',
+          VoiceStyle.warm => '还有记录待确认，先不急着算。',
+          VoiceStyle.coach => '有饮食待确认，暂不算剩余。',
+          VoiceStyle.plain => '有记录待确认。',
         };
       }
       return switch (style) {
-        VoiceStyle.buddy => '还没记下饮食，先不替你评价今天。',
-        VoiceStyle.warm => '今天还没有饮食记录，没记下的部分不急着下结论。',
-        VoiceStyle.coach => '尚无已确认饮食，暂不评价摄入或剩余。',
-        VoiceStyle.plain => '尚未记录饮食，不计算剩余额度。',
+        VoiceStyle.buddy => '今天还没记吃什么。',
+        VoiceStyle.warm => '今天还没记饮食。',
+        VoiceStyle.coach => '未记饮食，不算剩余。',
+        VoiceStyle.plain => '未记录饮食。',
       };
     }
     if (energy.hasUnknownMealEnergy) {
       return switch (style) {
-        VoiceStyle.buddy => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，另有热量待补充；先不报确定余额。',
-        VoiceStyle.warm => '目前只能按已记内容估算，${formatCommaInt(energy.intakeKcal)} kcal 之外还有热量待补充。',
-        VoiceStyle.coach => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，热量信息不完整，不计算确定剩余。',
-        VoiceStyle.plain => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，热量待补充，不计算确定剩余额度。',
+        VoiceStyle.buddy => '已记 ${formatCommaInt(energy.intakeKcal)} kcal，还有没填热量的餐。',
+        VoiceStyle.warm => '已记 ${formatCommaInt(energy.intakeKcal)} kcal，有餐食没填热量。',
+        VoiceStyle.coach => '已记 ${formatCommaInt(energy.intakeKcal)} kcal，热量不全。',
+        VoiceStyle.plain => '已记 ${formatCommaInt(energy.intakeKcal)} kcal，热量待补充。',
       };
     }
     if (energy.remainingKcal == null) {
       return switch (style) {
-        VoiceStyle.buddy => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，预算还没确认，先不算余额。',
-        VoiceStyle.warm => '预算待确认，目前只保留已记小计 ${formatCommaInt(energy.intakeKcal)} kcal。',
-        VoiceStyle.coach => '预算待确认，不计算剩余额度。',
-        VoiceStyle.plain => '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，预算待确认，不计算剩余额度。',
+        VoiceStyle.buddy => '已记 ${formatCommaInt(energy.intakeKcal)} kcal，预算还没确认。',
+        VoiceStyle.warm => '预算还没确认，已记 ${formatCommaInt(energy.intakeKcal)} kcal。',
+        VoiceStyle.coach => '预算待确认，先不计余额。',
+        VoiceStyle.plain => '已记 ${formatCommaInt(energy.intakeKcal)} kcal，预算待确认。',
       };
     }
     final remainingKcal = energy.remainingKcal!;
@@ -282,19 +282,18 @@ class VoicePersona {
     final shortSleep = sleepHours != null && sleepHours > 0 && sleepHours < 7.0;
     if (hasHighSodium || shortSleep) {
       final note = hasHighSodium && shortSleep
-          ? '已记内容里有高钠和偏短睡眠，明早体重可能受水分影响；'
+          ? '有高钠、睡得偏少，明早可能涨水；'
           : hasHighSodium
-              ? '已记内容里有高钠记录，明早体重可能受水分影响；'
-              : '已记睡眠偏短；';
-      return '$note按已记内容估算当前$balance，不代表全天结论。';
+              ? '吃得偏咸，明早可能涨水；'
+              : '昨晚睡得偏少；';
+      return '$note按已记算当前$balance。';
     }
     return switch (style) {
-      VoiceStyle.buddy =>
-        '按已记内容估算，当前$balance；这只是已记小计，不代表全天结论。',
-      VoiceStyle.warm => '按已记内容估算，当前$balance；没记全的部分先不下结论。',
-      VoiceStyle.coach => '按已记内容估算，当前$balance；仅统计已确认记录，不评价全天。',
+      VoiceStyle.buddy => '按已记算，$balance。',
+      VoiceStyle.warm => '按已记算，当前$balance。',
+      VoiceStyle.coach => '已确认部分$balance。',
       VoiceStyle.plain =>
-        '已记小计 ${formatCommaInt(energy.intakeKcal)} kcal，运动消耗 ${formatCommaInt(energy.workoutKcal)} kcal；$balance（按已记内容估算）。',
+        '已记 ${formatCommaInt(energy.intakeKcal)} kcal，运动 ${formatCommaInt(energy.workoutKcal)} kcal，$balance。',
     };
   }
 
@@ -313,18 +312,18 @@ class VoicePersona {
           else
             '别光盯着克数算，细嚼慢咽比少吃两口饭管用。',
           if (workout != null)
-            '今天都肯去「${workout.summary}」了，允许你骄傲三分钟——仅限三分钟啊。'
+            '今天肯去「${workout.summary}」了，不错啊。'
           else
-            '今天要是不想动，饭后下楼遛个弯也算交代过去了。',
-          '水杯是不是又在桌角晾半天了？顺手喝两口。',
+            '不想动的话，饭后下楼走两圈也行。',
+          '水杯是不是又晾桌角了？喝两口。',
         ],
       VoiceStyle.warm => [
-          '能一直平静地记录自己的日常，其实已经是很了不起的坚持了。',
-          '如果今晚很累，就早点洗漱躺下，减脂从来不是和自己较劲。',
-          '你的身体其实一直记得你每一顿认真吃下的饭、走过的路。',
+          '能记下来就挺好。',
+          '今晚累了就早点睡。',
+          '规律吃睡就行。',
           remainingKcal > 500
-              ? '今晚还有不少余量，记得好好吃顿热饭，不要挨饿。'
-              : '今天照顾得挺踏实了，喝杯温水早点休息吧。',
+              ? '余量还不少，晚上吃顿热乎的。'
+              : '今天差不多了，喝杯水早点歇着。',
         ],
       VoiceStyle.coach => [
           '别光划屏幕，手边水杯还剩半杯，先喝完。',
@@ -363,17 +362,17 @@ class VoicePersona {
     }
     if (entry.kind == EntryKinds.weight) {
       return switch (style) {
-        VoiceStyle.buddy => '记下来了，单日起伏别慌，咱看周线。',
-        VoiceStyle.warm => '曲线稳稳朝前走着，你的规律作息身体都记得。',
-        VoiceStyle.coach => '体重入库，看 7 日均线方向。',
+        VoiceStyle.buddy => '记好了，单日起伏别慌，看周线。',
+        VoiceStyle.warm => '记好了，看一周走势。',
+        VoiceStyle.coach => '已记录，看 7 日均线。',
         VoiceStyle.plain => '',
       };
     }
     if (entry.kind == EntryKinds.workout) {
       return switch (style) {
-        VoiceStyle.buddy => '没放自己鸽子，动起来就赚到了；当天运动会合计后再折算额度。',
-        VoiceStyle.warm => '动完这一场，整个人应该轻快了不少。',
-        VoiceStyle.coach => '运动已记录，日末按当天合计折算额度，记得拉伸。',
+        VoiceStyle.buddy => '动起来就值了。',
+        VoiceStyle.warm => '活动一下挺好。',
+        VoiceStyle.coach => '运动已记，记得拉伸。',
         VoiceStyle.plain => '',
       };
     }
@@ -382,25 +381,25 @@ class VoicePersona {
         entry.sleepHours! > 0 &&
         entry.sleepHours! < 7.0) {
       return switch (style) {
-        VoiceStyle.buddy => '不到 7 小时有点勉强，今晚早点放下手机躺着吧。',
-        VoiceStyle.warm => '昨晚睡得有点少，今晚早点休息补补觉。',
-        VoiceStyle.coach => '睡眠不足 7 小时，今晚尽量提前半小时睡。',
+        VoiceStyle.buddy => '不到 7 小时，今晚早点睡吧。',
+        VoiceStyle.warm => '昨晚睡得有点少，今晚早点休息。',
+        VoiceStyle.coach => '睡不到 7 小时，今晚提前半小时睡。',
         VoiceStyle.plain => '',
       };
     }
     if (entry.kind == EntryKinds.meal && entry.isHighSodium) {
       return switch (style) {
-        VoiceStyle.buddy => '香是挺香，但这盐分——咱俩明早秤上见。',
-        VoiceStyle.warm => '味道满足最重要，就是稍咸了点，晚上记得多喝水。',
-        VoiceStyle.coach => '钠偏高，扣半分，晚上补水。',
+        VoiceStyle.buddy => '味道不错，但这盐分，明早秤上见。',
+        VoiceStyle.warm => '稍微咸了点，晚上多喝水。',
+        VoiceStyle.coach => '钠偏高，晚上多喝水。',
         VoiceStyle.plain => '',
       };
     }
     if (entry.kind == EntryKinds.meal && entry.isHalved) {
       return switch (style) {
-        VoiceStyle.buddy => '分一半出去，快乐翻倍热量减半，会过日子。',
-        VoiceStyle.warm => '和人分着吃，份量刚好，人也开心。',
-        VoiceStyle.coach => '主动折半，这份克制值个好评。',
+        VoiceStyle.buddy => '分一半出去，热量直接减半。',
+        VoiceStyle.warm => '吃一半刚好。',
+        VoiceStyle.coach => '已折半。',
         VoiceStyle.plain => '',
       };
     }
@@ -548,14 +547,14 @@ class VoicePersona {
 
   String toastModeSwitched(String mode) => switch (style) {
         VoiceStyle.buddy => mode == UiModes.lite
-            ? '切到轻量版了——密密麻麻的表我先替你收起来，随时能切回'
-            : '切回完整版了，精密工具都在手边',
+            ? '切到轻量版了，数据都在'
+            : '切回完整版了',
         VoiceStyle.warm => mode == UiModes.lite
-            ? '已经切到轻量版，页面安静下来，数据都在不会丢'
-            : '已经回到完整版，所有明细与工具都展开了',
+            ? '已切到轻量版，数据都在'
+            : '已切回完整版',
         VoiceStyle.coach => mode == UiModes.lite
-            ? '已切轻量版——屏蔽多余面板，专注记录'
-            : '已切完整版——全量数据与工具就绪',
+            ? '已切轻量版'
+            : '已切完整版',
         VoiceStyle.plain => mode == UiModes.lite ? '已切换至轻量版' : '已切换至完整版',
       };
 
@@ -569,7 +568,7 @@ class VoicePersona {
   String toastHalve(bool isHalved) => switch (style) {
         VoiceStyle.buddy => isHalved ? '聪明，分一半出去就是双倍快乐一半热量' : '改回一整份了，诚实加分',
         VoiceStyle.warm => isHalved ? '已经按两人份算好啦，分享的食物更香' : '已经帮你恢复成整份了',
-        VoiceStyle.coach => isHalved ? '已折半。克制值得表扬' : '已改回整份',
+        VoiceStyle.coach => isHalved ? '已折半' : '已改回整份',
         VoiceStyle.plain => isHalved ? '已按 ÷2 折半' : '已恢复整份',
       };
 
@@ -596,7 +595,7 @@ class VoicePersona {
 
   String toastQuickPending() => switch (style) {
         VoiceStyle.buddy => 'AI 这会儿没整理出来，原话先替你存好了，点开还能重新整理。',
-        VoiceStyle.warm => 'AI 暂时没整理出来，原话已经好好存下，稍后再试也可以。',
+        VoiceStyle.warm => 'AI 没整理出来，原话已存好，稍后再试。',
         VoiceStyle.coach => 'AI 整理失败，原文已暂存，点开可重试。',
         VoiceStyle.plain => 'AI 未完成整理，原文已暂存，可重试。',
       };

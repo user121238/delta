@@ -298,7 +298,6 @@ void main() {
       expect(find.textContaining('7 天里'), findsNothing);
       expect(find.textContaining('从容'), findsNothing);
       expect(find.textContaining('尚无饮食记录'), findsWidgets);
-      expect(find.textContaining('不计算剩余'), findsWidgets);
       expect(find.byKey(const ValueKey('lite-intake-$_date')), findsNothing);
 
       await pumpFullTrends(tester, trends);
@@ -350,7 +349,7 @@ void main() {
       expect(trends.today.workoutKcal, 400);
       expect(find.byKey(const ValueKey('lite-intake-$_date')), findsNothing);
       expect(find.byKey(const ValueKey('lite-workout-$_date')), findsOneWidget);
-      expect(find.textContaining('运动消耗 400 kcal'), findsWidgets);
+      expect(find.textContaining('运动 400 kcal'), findsWidgets);
       expect(find.textContaining('从容'), findsNothing);
 
       await pumpFullTrends(tester, trends);
@@ -531,7 +530,7 @@ void main() {
       expect(trends.today.energy!.hasPendingMeal, isTrue);
       await pumpHeroBand(tester, entries);
       expect(find.text('饮食待确认'), findsOneWidget);
-      expect(find.textContaining('饮食记录待确认'), findsOneWidget);
+      expect(find.textContaining('待确认饮食'), findsOneWidget);
     },
   );
 
@@ -605,7 +604,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('100'), findsOneWidget);
-    expect(find.textContaining('按已记内容估算'), findsOneWidget);
+    expect(find.textContaining('今日剩余热量'), findsOneWidget);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -650,9 +649,8 @@ void main() {
     );
     await tester.tap(find.text('打开月历'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('有效预算 2,100 kcal'), findsOneWidget);
-    expect(find.textContaining('剩余 100 kcal'), findsOneWidget);
-    expect(find.textContaining('按已记内容估算'), findsOneWidget);
+    expect(find.textContaining('预算 2,100'), findsOneWidget);
+    expect(find.textContaining('剩 100'), findsOneWidget);
   });
 
   testWidgets('R02 lite Today and Trends agree with database', (tester) async {
@@ -672,17 +670,18 @@ void main() {
     final trends = (await tester.runAsync(() => db.getTrends(_date)))!;
 
     await pumpLiteToday(tester, db, media, entries);
-    expect(find.textContaining('有效预算 2,100'), findsOneWidget);
-    expect(find.textContaining('剩余 100'), findsWidgets);
-    expect(find.text('有效预算 2,100 · 剩余 100'), findsOneWidget);
-    expect(find.textContaining('按已记内容估算'), findsWidgets);
-    expect(find.text('按已记内容估算 · 按当前设置回算'), findsOneWidget);
+    expect(find.textContaining('预算 2,100'), findsWidgets);
+    expect(find.textContaining('剩 100'), findsWidgets);
+    expect(find.text('预算 2,100 · 剩 100'), findsOneWidget);
+    expect(find.textContaining('已记估算'), findsWidgets);
 
     await pumpLiteTrends(tester, trends, entries);
-    expect(find.textContaining('有效预算 2,100 kcal'), findsWidgets);
-    expect(find.textContaining('剩余 100 kcal'), findsWidgets);
-    expect(find.textContaining('按已记内容估算'), findsWidgets);
-    expect(find.textContaining('按当前设置回算'), findsWidgets);
+    expect(find.textContaining('预算 2,100'), findsWidgets);
+    expect(find.textContaining('剩 100'), findsWidgets);
+    final infoTooltip = find.byWidgetPredicate(
+      (w) => w is Tooltip && (w.message ?? '').contains('按当前预算'),
+    );
+    expect(infoTooltip, findsOneWidget);
   });
 
   testWidgets(
@@ -1435,8 +1434,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.textContaining('预算待确认'), findsWidgets);
-      expect(find.textContaining('已记小计 300 kcal'), findsWidgets);
-      expect(find.textContaining('不计算剩余额度'), findsWidgets);
+      expect(find.textContaining('已记 300 kcal'), findsWidgets);
       expect(find.textContaining('剩余 300'), findsNothing);
       final balance = find
           .ancestor(of: find.text('剩余额度'), matching: find.byType(Column))
@@ -1449,7 +1447,7 @@ void main() {
 
       await pumpLiteTrends(tester, snapshot, const []);
       expect(find.textContaining('预算待确认'), findsWidgets);
-      expect(find.textContaining('已记小计 300 kcal'), findsWidgets);
+      expect(find.textContaining('已记 300 kcal'), findsWidgets);
       expect(find.textContaining('剩余 300'), findsNothing);
       expect(find.textContaining(RegExp(r'剩余\s*[-+]?[\d,]+')), findsNothing);
     },

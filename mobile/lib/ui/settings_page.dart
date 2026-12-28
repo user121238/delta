@@ -509,7 +509,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: Icons.layers_outlined,
                   title: '界面模式',
                   subtitle: widget.uiMode == UiModes.lite
-                      ? '轻量版 · 极简记录与陪伴'
+                      ? '轻量版'
                       : '完整版 · 全部工具与明细',
                   trailingText:
                       widget.uiMode == UiModes.lite ? '切完整版' : '切轻量版',

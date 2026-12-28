@@ -27,7 +27,7 @@ Future<VoiceStyle?> showVoiceStylePickerSheet(
           ),
           const SizedBox(height: 4),
           Text(
-            '完整版与轻量版全局同步——伴言、微点评、周复盘与 AI 回复语气都会跟着变',
+            '同时用于轻量版文案与 AI 回复语气',
             style: TextStyle(fontSize: 12, color: palette.sub, height: 1.45),
           ),
           const SizedBox(height: 12),

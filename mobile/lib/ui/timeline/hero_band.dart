@@ -384,7 +384,7 @@ class HeroBand extends StatelessWidget {
             '${resolved.baseBudgetKcal != null && bonus != null && bonus > 0 ? '（基础 ${formatCommaInt(resolved.baseBudgetKcal!)} + 运动加成 ${formatCommaInt(bonus)}）' : ''}';
     final budgetTooltipMsg = '$budgetText\n$intakeText · 运动 ${formatCommaInt(resolved.workoutKcal)} kcal'
         '${remaining == null ? '\n不计算剩余额度' : '\n按已记内容估算'}'
-        '${activeDateKey != today ? '\n按当前设置回算' : ''}';
+        '${activeDateKey != today ? '\n按当前预算计算' : ''}';
 
     final chipTags = <String>[
       ...tagOptions,
@@ -405,19 +405,19 @@ class HeroBand extends StatelessWidget {
 
     final statusCaption = !hasMeal
         ? (resolved.hasPendingMeal
-            ? '饮食记录待确认，不估算剩余'
+            ? '待确认饮食'
             : activeDateKey == today
-                ? '尚无饮食记录 · 不计算剩余'
-                : '${activeDateKey.substring(5)} 尚无饮食记录')
+                ? '尚无饮食记录'
+                : '${activeDateKey.substring(5)} 无饮食记录')
         : hasUnknownMealEnergy
-            ? '已记小计 · 热量待补充（不计算剩余）'
+            ? '热量待补充'
             : remaining == null
-                ? '已记小计 · 预算待确认（不计算剩余）'
+                ? '预算待确认'
                 : isOver
-                    ? '已超有效预算 · 按已记内容估算${activeDateKey != today ? '（按当前设置回算）' : ''}'
+                    ? '已超有效预算'
                     : activeDateKey == today
-                        ? '今日剩余热量额度 · 按已记内容估算'
-                        : '${activeDateKey.substring(5)} 剩余热量额度 · 按已记内容估算（按当前设置回算）';
+                        ? '今日剩余热量'
+                        : '${activeDateKey.substring(5)} 剩余热量';
 
     final width = MediaQuery.sizeOf(context).width;
     final narrow = width < 350;

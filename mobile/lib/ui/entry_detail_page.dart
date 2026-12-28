@@ -842,7 +842,7 @@ class _EntryDetailPageState extends State<EntryDetailPage> {
       }
       final route = aiConfig.resolveRoute(imgs.isNotEmpty);
       if (route.apiKey.trim().isEmpty) {
-        if (mounted) showAppToast(context, '请先去设置里配置 AI 服务', isError: true);
+        if (mounted) showAppToast(context, '未配置 AI，请去设置填写', isError: true);
         return;
       }
       if (!mounted) return;

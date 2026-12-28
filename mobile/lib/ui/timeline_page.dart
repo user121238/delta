@@ -43,6 +43,7 @@ class TimelinePage extends StatefulWidget {
   final int pendingAiCount;
   final VoidCallback? onOpenSearch;
   final VoidCallback? onOpenAppearance;
+  final VoidCallback? onOpenGoal;
   final Future<void> Function() onRefresh;
   final void Function(String message) onToast;
   final String Function()? todayProvider;
@@ -76,6 +77,7 @@ class TimelinePage extends StatefulWidget {
     this.pendingAiCount = 0,
     this.onOpenSearch,
     this.onOpenAppearance,
+    this.onOpenGoal,
     required this.onRefresh,
     required this.onToast,
     this.todayProvider,
@@ -391,7 +393,7 @@ class _TimelinePageState extends State<TimelinePage>
     final hasAnyImage = pendingList.any((e) => e.mediaUrls.isNotEmpty);
     final route = aiConfig.resolveRoute(hasAnyImage);
     if (route.apiKey.isEmpty) {
-      widget.onToast('请先去设置里配置 AI 服务');
+      widget.onToast('未配置 AI，请去设置填写');
       return;
     }
     final maxImageCount = pendingList.fold<int>(
@@ -727,6 +729,7 @@ class _TimelinePageState extends State<TimelinePage>
       fatG: macros.fat,
       profile: widget.profile,
       hasAnyUnknownMacros: macros.anyUnknown,
+      onOpenGoal: widget.onOpenGoal,
     );
 
     return LayoutBuilder(

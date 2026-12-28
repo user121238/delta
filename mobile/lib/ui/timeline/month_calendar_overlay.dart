@@ -218,17 +218,15 @@ class MonthCalendarOverlay extends StatelessWidget {
         activeRollup.intakeKcal > 0 ||
         activeRollup.entryCount > 0;
     final energyLine = !activeEnergy.hasConfirmedMeal
-        ? '尚未记录饮食 · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
+        ? '未记饮食 · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
         : activeEnergy.hasUnknownMealEnergy
-            ? '已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} kcal · 热量待补充（不计算剩余） · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
+            ? '已记 ${formatCommaInt(activeEnergy.intakeKcal)} · 热量待补充 · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)}'
             : activeEnergy.remainingKcal == null
-                ? '已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} kcal · 预算待确认（不计算剩余） · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal'
-                : '已记小计 ${formatCommaInt(activeEnergy.intakeKcal)} kcal · 有效预算 ${formatCommaInt(activeEnergy.effectiveBudgetKcal!)} kcal · '
-                    '${activeEnergy.remainingKcal! < 0 ? '超出 ${formatCommaInt(activeEnergy.remainingKcal!.abs())}' : '剩余 ${formatCommaInt(activeEnergy.remainingKcal!)}'} kcal · '
+                ? '已记 ${formatCommaInt(activeEnergy.intakeKcal)} · 预算待确认 · 消耗 ${formatCommaInt(activeEnergy.workoutKcal)}'
+                : '已记 ${formatCommaInt(activeEnergy.intakeKcal)} / 预算 ${formatCommaInt(activeEnergy.effectiveBudgetKcal!)} · '
+                    '${activeEnergy.remainingKcal! < 0 ? '超 ${formatCommaInt(activeEnergy.remainingKcal!.abs())}' : '剩 ${formatCommaInt(activeEnergy.remainingKcal!)}'} · '
                     '消耗 ${formatCommaInt(activeEnergy.workoutKcal)} kcal';
-    final energyNote = activeEnergy.hasConfirmedMeal
-        ? '按已记内容估算${activeDateKey != today ? ' · 按当前设置回算' : ''}'
-        : (activeDateKey != today ? '按当前设置回算' : '');
+    final energyNote = activeDateKey != today ? '按当前预算计算' : '';
 
     final atMinMonth = currentMonthIndex <= 0;
     return SafeArea(

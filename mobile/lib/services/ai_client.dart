@@ -92,10 +92,14 @@ class AiClient {
     final cGoal = profile.confirmedCarbsGoalG;
     final fGoal = profile.confirmedFatGoalG;
     final hasMacroGap = pGoal != null && cGoal != null && fGoal != null;
+    String gapText(int goal, double value, bool hasKnown, bool hasUnknown) {
+      if (!hasKnown || hasUnknown) return '待补充';
+      return '${(goal - value).round()}g';
+    }
     final macroGapLine = hasMacroGap
-        ? '- 营养缺口：蛋白 ${(pGoal - (summary?.proteinG ?? 0)).round()}g / '
-            '碳水 ${(cGoal - (summary?.carbsG ?? 0)).round()}g / '
-            '脂肪 ${(fGoal - (summary?.fatG ?? 0)).round()}g'
+        ? '- 营养缺口：蛋白 ${gapText(pGoal, summary?.proteinG ?? 0, summary?.hasAnyKnownProtein ?? false, summary?.hasUnknownProtein ?? false)} / '
+            '碳水 ${gapText(cGoal, summary?.carbsG ?? 0, summary?.hasAnyKnownCarbs ?? false, summary?.hasUnknownCarbs ?? false)} / '
+            '脂肪 ${gapText(fGoal, summary?.fatG ?? 0, summary?.hasAnyKnownFat ?? false, summary?.hasUnknownFat ?? false)}'
         : '- 营养目标待确认，暂不计算营养缺口';
     final parts = <String>[
       '$nextMealPromptMarker 请根据我当前的实时状态推荐「$slot」方案：',

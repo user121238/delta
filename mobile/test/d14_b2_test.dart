@@ -462,7 +462,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('待补充'), findsNWidgets(3));
-      expect(find.textContaining('预算或营养目标待确认'), findsOneWidget);
+      expect(find.textContaining('目标未设'), findsOneWidget);
       expect(find.text('今日预算待确认'), findsOneWidget);
       expect(find.text('0g'), findsNothing);
     });
@@ -816,7 +816,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('联网发送确认'), findsOneWidget);
       expect(find.textContaining('provider-a.example'), findsOneWidget);
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
       await tester.pumpAndSettle();
@@ -1047,7 +1047,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
@@ -1118,7 +1118,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
       await tester.pumpAndSettle();
       expect(find.text('联网发送确认'), findsOneWidget);
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
@@ -1145,7 +1145,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
@@ -1178,7 +1178,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();
       expect(find.textContaining('primary.example'), findsOneWidget);
-      await tester.tap(find.text('暂不发送'));
+      await tester.tap(find.text('不发送'));
       await tester.pump();
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
       await tester.pumpAndSettle();

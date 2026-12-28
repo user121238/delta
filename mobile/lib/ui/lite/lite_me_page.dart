@@ -494,6 +494,20 @@ class _LiteMePageState extends State<LiteMePage> {
                     ),
                   ),
                   if (isChestnut && !isWide) const Spacer(flex: 1),
+                  Container(
+                    width: 28,
+                    height: 28,
+                    decoration: BoxDecoration(
+                      color: tokens.glassBg,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: tokens.glassBorder),
+                    ),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: tokens.heroInk,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -653,13 +667,18 @@ class _LiteMePageState extends State<LiteMePage> {
                               children: [
                                 settingsTileRow(
                                   icon: Icons.track_changes_outlined,
-                                  title: '每日节奏与预算',
-                                  subtitle: _profile.budgetConfirmed
-                                      ? '基础 ${_profile.dailyCalorieBudget} kcal · 运动折算 ${(_profile.exerciseBonusRatio * 100).round()}%'
-                                      : '预算待确认 · 运动折算 ${(_profile.exerciseBonusRatio * 100).round()}%',
-                                  trailingText: _profile.budgetConfirmed
+                                  title: '个人目标与预算',
+                                  subtitle: (!_profile.targetWeightConfirmed && !_profile.budgetConfirmed)
+                                      ? '目标体重与预算待设置'
+                                      : !_profile.targetWeightConfirmed
+                                          ? '目标体重未设置'
+                                          : _profile.budgetConfirmed
+                                              ? '${_profile.dailyCalorieBudget} kcal · 运动 ${(_profile.exerciseBonusRatio * 100).round()}%'
+                                              : '预算待确认',
+                                  trailingText: (_profile.budgetConfirmed &&
+                                          _profile.targetWeightConfirmed)
                                       ? '调整'
-                                      : '去确认',
+                                      : '去设置',
                                   onTap: () => _push(
                                     PersonalGoalSubPage(
                                       db: widget.db,
@@ -677,7 +696,7 @@ class _LiteMePageState extends State<LiteMePage> {
                                 settingsTileRow(
                                   icon: Icons.restaurant_menu_rounded,
                                   title: '常用餐',
-                                  subtitle: '离线一键复用固定搭配',
+                                  subtitle: '常吃的固定搭配',
                                   trailingText: '$_savedMealCount 份',
                                   onTap: () => _push(
                                     SavedMealsManagePage(

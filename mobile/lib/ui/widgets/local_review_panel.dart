@@ -418,7 +418,7 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
           targetFingerprint,
           isTimeout
               ? 'AI 请求超时，本地复盘结果未变化。'
-              : 'AI 解释暂不可用，已保留本地复盘结果。',
+              : 'AI 解释失败，本地数据未变。',
         );
       });
     } finally {
@@ -600,7 +600,7 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
       if (ds.completedWithBudgetDays > 0) {
         parts.add('预算内 ${report.withinBudgetText}');
       } else {
-        parts.add('预算待确认，暂不判达标');
+        parts.add('预算待确认');
       }
     } else if (ds.partialDays > 0 || ds.pendingDays > 0) {
       parts.add('暂无完整收尾日，不计算日均摄入与达标比例');
@@ -820,24 +820,38 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
           if (_expanded) ...[
             const SizedBox(height: 12),
             // One-sentence verifiable summary (first-screen priority per A1.2)
-            Text(
-              _buildConciseSummary(report),
-              style: TextStyle(
-                fontSize: 14.5,
-                height: 1.6,
-                fontWeight: FontWeight.w500,
-                color: palette.ink,
-                fontFeatures: kTabularFigures,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    _buildConciseSummary(report),
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.55,
+                      fontWeight: FontWeight.w500,
+                      color: palette.ink,
+                      fontFeatures: kTabularFigures,
+                    ),
+                  ),
+                ),
+                if (report.usesCurrentBudgetSetting &&
+                    report.dietSummary.completedWithBudgetDays > 0) ...[
+                  const SizedBox(width: 6),
+                  deltaTapTooltip(
+                    message: '历史预算按当前设置计算。',
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Icon(
+                        Icons.info_outline_rounded,
+                        size: 16,
+                        color: palette.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
             ),
-            if (report.usesCurrentBudgetSetting &&
-                report.dietSummary.completedWithBudgetDays > 0) ...[
-              const SizedBox(height: 4),
-              Text(
-                '历史预算按当前设置回算。',
-                style: TextStyle(fontSize: 11.5, color: palette.muted),
-              ),
-            ],
 
             // Optional single action
             if (report.optionalAction != null) ...[
@@ -984,11 +998,8 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
               _reviewRow(
                 palette,
                 label: '饮食与预算',
-                value: '完整日均 ${report.avgIntakeText}'
-                    ' · 预算内 ${report.withinBudgetText}',
-                meta: '完整日样本 ${report.dietSummary.completedDays} 天'
-                    ' · 有预算样本 ${report.dietSummary.completedWithBudgetDays} 天'
-                    '${report.usesCurrentBudgetSetting ? '（按当前设置回算）' : ''}',
+                value: '日均 ${report.avgIntakeText} · 预算内 ${report.withinBudgetText}',
+                meta: '完整 ${report.dietSummary.completedDays} 天 · 有预算 ${report.dietSummary.completedWithBudgetDays} 天',
                 onTap: () => _openDrillDownSheet(
                   title: '饮食记录 · ${period.shortRangeLabel}',
                   items: resolveIds(
@@ -999,14 +1010,13 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
               const SizedBox(height: 8),
               _reviewRow(
                 palette,
-                label: '晨重样本',
+                label: '晨重',
                 value: report.weightStats.hasData
                     ? '均值 ${formatWeight(report.weightStats.averageJin!)}（${report.weightStats.sampleDays} 天）'
                     : '暂无可比较数据',
                 meta: report.weightStats.windowDeltaJin != null
-                    ? '较前7日窗口 ${report.weightStats.windowDeltaJin! > 0 ? '+' : ''}${formatWeight(report.weightStats.windowDeltaJin!)}'
-                        '（近7日 ${report.weightStats.currentWindowDays}/7，前7日 ${report.weightStats.previousWindowDays}/7）'
-                    : '样本不足时不外推速率或精确达标日',
+                    ? '较前7日 ${report.weightStats.windowDeltaJin! > 0 ? '+' : ''}${formatWeight(report.weightStats.windowDeltaJin!)}（${report.weightStats.currentWindowDays}/7 vs ${report.weightStats.previousWindowDays}/7）'
+                    : '记录还少，先看实测',
                 onTap: () => _openDrillDownSheet(
                   title: '晨重记录 · ${period.shortRangeLabel}',
                   items: resolveIds(report.weightStats.entryIds),
@@ -1022,12 +1032,11 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
                 meta: report.workoutStats.hasData
                     ? [
                         if (report.workoutStats.totalDistanceKm > 0)
-                          '距离 ${report.workoutStats.totalDistanceKm.toStringAsFixed(1)} km',
+                          '${report.workoutStats.totalDistanceKm.toStringAsFixed(1)} km',
                         if (report.workoutStats.avgHr != null)
-                          '均心率 ${report.workoutStats.avgHr} bpm',
-                        '不因饮食未记而排除运动',
+                          '心率 ${report.workoutStats.avgHr}',
                       ].join(' · ')
-                    : '本周期无已确认运动记录',
+                    : '本周期无运动记录',
                 onTap: () => _openDrillDownSheet(
                   title: '运动记录 · ${period.shortRangeLabel}',
                   items: resolveIds(report.workoutStats.entryIds),
@@ -1061,7 +1070,7 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
                       ),
                       Expanded(
                         child: Text(
-                          '${n.averageText} · 样本 ${n.completeDays} 天 · ${n.goalText}',
+                          '${n.averageText} · ${n.completeDays} 天 · ${n.goalText}',
                           style: TextStyle(
                             fontSize: 12,
                             color: palette.ink,
@@ -1103,7 +1112,7 @@ class _LocalReviewPanelState extends State<LocalReviewPanel> {
                 Divider(height: 1, color: palette.hairline),
                 const SizedBox(height: 8),
                 Text(
-                  '生活背景（仅并列事实，不代表因果）',
+                  '同期记录',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -1578,7 +1587,7 @@ Future<FilteredAiPayload?> showAiExplainConsentSheet(
                                   await db.setNetworkConsent(consentScope, false);
                                   if (ctx.mounted) Navigator.pop(ctx, null);
                                 },
-                                child: const Text('暂不发送'),
+                                child: const Text('不发送'),
                               ),
                             ),
                             const SizedBox(width: 10),

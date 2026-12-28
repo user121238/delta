@@ -36,7 +36,7 @@ Future<bool> showCalibrationSuggestionDialog({
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('暂不记住'),
+          child: const Text('不记住'),
         ),
         FilledButton(
           onPressed: () => Navigator.pop(ctx, true),

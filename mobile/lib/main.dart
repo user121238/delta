@@ -15,6 +15,7 @@ import 'ui/lite/lite_today_page.dart';
 import 'ui/lite/lite_trends_page.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/search_page.dart';
+import 'ui/settings/personal_goal_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/timeline/record_composer_sheet.dart';
 import 'ui/timeline_page.dart';
@@ -749,6 +750,22 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
     });
   }
 
+  Future<void> _openPersonalGoalPage() async {
+    final db = _db;
+    if (db == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => PersonalGoalSubPage(
+          db: db,
+          initialProfile: _profile,
+          latestWeightJin: _trends?.today.weightJin,
+          onSaved: _reloadAll,
+        ),
+      ),
+    );
+    await _reloadAll();
+  }
+
   Future<void> _openGlobalSearch() async {
     final db = _db;
     final media = _media;
@@ -878,6 +895,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         pendingAiCount: pendingAiCount,
                         isActiveTab: _fullTab == DeltaNavTab.today,
                         onOpenSearch: _openGlobalSearch,
+                        onOpenGoal: _openPersonalGoalPage,
                         onRefresh: _reloadTimelineDomain,
                         onToast: _showToast,
                       ),
@@ -908,6 +926,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         onWindowDaysChanged: _onChangeTrendWindow,
                         isLoadingWindow: _trendLoading,
                         onOpenReview: () => _selectFullTab(DeltaNavTab.review),
+                        onOpenGoal: _openPersonalGoalPage,
                       ),
                       ChatPage(
                         db: _db!,
@@ -1025,6 +1044,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         isActiveTab: _liteTab == DeltaNavTab.today,
                         onVoiceStyleChanged: _setVoiceStyle,
                         onOpenAsk: _openLiteAskPage,
+                        onOpenGoal: _openPersonalGoalPage,
                         onRefresh: _reloadTimelineDomain,
                         onToast: _showToast,
                       ),
@@ -1039,6 +1059,7 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         onWindowDaysChanged: _onChangeTrendWindow,
                         isLoadingWindow: _trendLoading,
                         onOpenReview: () => _selectLiteTab(DeltaNavTab.review),
+                        onOpenGoal: _openPersonalGoalPage,
                       ),
                       ChatPage(
                         db: _db!,
