@@ -11,7 +11,6 @@ import 'package:delta_mobile/data/app_db.dart';
 import 'package:delta_mobile/main.dart';
 import 'package:delta_mobile/models/delta_models.dart';
 import 'package:delta_mobile/ui/widgets/delta_nav_bar.dart';
-import 'package:delta_mobile/ui/widgets/shared_widgets.dart';
 
 class _FakePathProvider extends Fake
     with MockPlatformInterfaceMixin

@@ -5,16 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:delta_mobile/data/app_db.dart';
 import 'package:delta_mobile/data/media_store.dart';
 import 'package:delta_mobile/models/delta_models.dart';
-import 'package:delta_mobile/services/ai_client.dart';
-import 'package:delta_mobile/services/local_review_service.dart';
 import 'package:delta_mobile/ui/chat_page.dart';
-import 'package:delta_mobile/ui/trends_page.dart';
-import 'package:delta_mobile/ui/widgets/local_review_panel.dart';
 
 const UserProfile _confirmedProfile = UserProfile(
   gender: '男',

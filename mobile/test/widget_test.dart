@@ -694,9 +694,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('关于 Delta'));
     await tester.pumpAndSettle();
-    expect(find.text('v1.3.1 (Build 9)'), findsOneWidget);
+    expect(find.text('v2.0.1 (Build 10)'), findsOneWidget);
     expect(find.text('最新'), findsOneWidget);
-    expect(find.textContaining('快捷输入接入真实 AI 拆分'), findsOneWidget);
+    expect(find.textContaining('切换入口统一收口至设置页'), findsOneWidget);
     expect(find.textContaining('交互重构：读写分离与容器分层'), findsNothing);
 
     await tester.ensureVisible(find.text('v1.0.2'));

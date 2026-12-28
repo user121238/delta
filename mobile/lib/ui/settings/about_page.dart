@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '1.3.1';
-const String kAppBuildNumber = '9';
+const String kAppVersion = '2.0.1';
+const String kAppBuildNumber = '10';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,38 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '2.0.1',
+    date: '2026-12-28',
+    summary: 'Delta 2.0.1 正式版：山岚·浮光与轻迹·陪伴双主题、四季动态场景与小栗动作、数据可信重构、常用餐与个人食物记忆、离线复盘、恢复安全预览与 CSV 导出。',
+    sections: [
+      ChangelogSection(
+        title: '双主题视觉与场景',
+        items: [
+          '新增「山岚 · 浮光」与「轻迹 · 陪伴」双主题（均支持浅色 / 深色 / 跟随系统），统一停靠底栏与居中凸起「+」按钮，820px 宽屏自动切换顶栏导航。',
+          '「外观与主题」切换入口统一收口至设置页，移除各页面顶栏重复的调色盘图标。',
+          '山岚四季昼夜场景与湖面倒影（静态背景与微动效双层隔离重绘，深色模式与自然昼夜解耦），以及小栗四种日常动作与花草避让精修。',
+          '全局字号与小屏适配：320px 小屏 + 1.4x/1.5x 大字号防溢出，日期/天气等入口触控热区 ≥44×44，山岚带文字主按钮对比度全面达到 WCAG AA（≥4.5:1）。',
+        ],
+      ),
+      ChangelogSection(
+        title: '数据可信、常用餐与离线复盘',
+        items: [
+          '统一每日能量与预算口径（空白天不计入分母、运动加成只算一次），支持每日饮食完整度与自愿收尾；移除体重 100 分界，样本不足隐藏达标日预测。',
+          '新增常用餐模板、简化「记一笔」首屏、个人食物记忆与连续三次同值校准确认；模板与历史记录快照严格隔离，支持精确折半与恢复。',
+          '离线日/周/月复盘与生活背景标签；AI 外发按类别最小授权且历史对话不绕过隐私开关，AI 修改历史记录须预览确认并以事务执行。',
+        ],
+      ),
+      ChangelogSection(
+        title: '恢复安全与数据可迁移',
+        items: [
+          '导入备份前先预览日期范围、记录/回收站/对话/图片/常用餐/个人校准数量、预计跳过重复、ID 冲突、缺失图片及 AI 配置警告；损坏备份直接拒绝，覆盖恢复需二次确认。',
+          '新增 UTF-8 BOM CSV 可读副本导出（RFC-4180 转义中文/逗号/引号/换行，支持日期范围与回收站开关，未知营养留空绝不填 0，并明确提示不可用于完整恢复）。',
+          '新增本机存储占用统计（数据库含 WAL/SHM + 图片字节与张数），数据备份页全面迁移至双主题 `DeltaPalette`。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '1.3.1',
     date: '2026-12-24',
