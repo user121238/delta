@@ -711,7 +711,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ],
                       ),
                     ),
-                    if (_hasPin && widget.onLockNow != null) ...[
+                    if (_hasPin && widget.onLockNow != null)
                       IconButton(
                         onPressed: widget.onLockNow,
                         tooltip: '立即锁定',
@@ -730,26 +730,6 @@ class _SettingsPageState extends State<SettingsPage> {
                           color: palette.ink,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                    ],
-                    IconButton(
-                      onPressed: _openThemeStylePicker,
-                      tooltip: '外观与主题',
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
-                      ),
-                      style: IconButton.styleFrom(
-                        backgroundColor: palette.card,
-                        side: BorderSide(color: palette.hairline),
-                        shape: const CircleBorder(),
-                      ),
-                      icon: Icon(
-                        Icons.palette_outlined,
-                        size: 19,
-                        color: palette.ink,
-                      ),
-                    ),
                   ],
                 ),
               ),

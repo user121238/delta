@@ -2316,6 +2316,47 @@ class ImportResult {
   });
 }
 
+/// Read-only comparison counts produced before importing a backup snapshot.
+class BackupDbStats {
+  final int duplicateEntryCount;
+  final int duplicateTrashCount;
+  final int duplicateMessageCount;
+  final int duplicateSavedMealCount;
+  final int savedMealIdConflictCount;
+  final int duplicateCalibratedFoodCount;
+  final int calibratedFoodIdConflictCount;
+  final int existingActiveEntryCount;
+  final int existingTrashCount;
+  final int existingMessageCount;
+  final int existingSavedMealCount;
+  final int existingCalibratedFoodCount;
+
+  const BackupDbStats({
+    required this.duplicateEntryCount,
+    required this.duplicateTrashCount,
+    required this.duplicateMessageCount,
+    required this.duplicateSavedMealCount,
+    required this.savedMealIdConflictCount,
+    required this.duplicateCalibratedFoodCount,
+    required this.calibratedFoodIdConflictCount,
+    required this.existingActiveEntryCount,
+    required this.existingTrashCount,
+    required this.existingMessageCount,
+    required this.existingSavedMealCount,
+    required this.existingCalibratedFoodCount,
+  });
+
+  int get totalDuplicates =>
+      duplicateEntryCount +
+      duplicateTrashCount +
+      duplicateMessageCount +
+      duplicateSavedMealCount +
+      duplicateCalibratedFoodCount;
+
+  int get totalIdConflicts =>
+      savedMealIdConflictCount + calibratedFoodIdConflictCount;
+}
+
 String normalizePayloadJson(String kind, Map<String, dynamic> raw) {
   final map = Map<String, dynamic>.from(raw);
   if (kind == EntryKinds.weight) {

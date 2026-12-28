@@ -126,4 +126,19 @@ class MediaStore {
     }
     return out;
   }
+
+  /// Returns the count and total size in bytes of all files under `uploads/`.
+  ({int fileCount, int totalBytes}) storageStats() {
+    var count = 0;
+    var bytes = 0;
+    for (final item in enumerateAllUploads()) {
+      try {
+        bytes += item.file.lengthSync();
+        count++;
+      } catch (_) {
+        // Skip files removed or unreadable during inspection.
+      }
+    }
+    return (fileCount: count, totalBytes: bytes);
+  }
 }

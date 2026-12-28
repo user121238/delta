@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
@@ -2718,6 +2719,150 @@ class AppDb {
     } finally {
       _inFlightProposalIds.remove(proposalId);
     }
+  }
+
+  String get databasePath => db.path;
+
+  /// Returns on-disk SQLite size including WAL/SHM sidecars when present.
+  int databaseFileBytes() {
+    final path = db.path;
+    if (path.isEmpty || path == ':memory:') return 0;
+    var total = 0;
+    for (final candidate in [path, '$path-wal', '$path-shm']) {
+      try {
+        final f = File(candidate);
+        if (f.existsSync()) total += f.lengthSync();
+      } catch (_) {
+        // Ignore unreadable or transient sidecar files.
+      }
+    }
+    return total;
+  }
+
+  /// Read-only preview comparing [snapshot] against current DB state using the
+  /// exact deduplication and ID-conflict rules of [importSnapshot].
+  Future<BackupDbStats> inspectImportPreview(ExportSnapshot snapshot) async {
+    final existingEntryRows = await db.rawQuery(
+      'SELECT id, occurred_at, kind, summary, deleted_at FROM entries',
+    );
+    final existingEntryKeys = <String>{};
+    var existingActiveEntries = 0;
+    var existingTrash = 0;
+    for (final row in existingEntryRows) {
+      final key = '${row['occurred_at']}|${row['kind']}|${row['summary']}';
+      existingEntryKeys.add(key);
+      if (row['deleted_at'] == null) {
+        existingActiveEntries++;
+      } else {
+        existingTrash++;
+      }
+    }
+
+    var dupEntries = 0;
+    var dupTrash = 0;
+    for (final e in snapshot.entries) {
+      final kind = EntryKinds.all.contains(e.kind) ? e.kind : EntryKinds.note;
+      final key = '${e.occurredAt}|$kind|${e.summary}';
+      if (!existingEntryKeys.add(key)) {
+        dupEntries++;
+      }
+    }
+    for (final t in snapshot.trashEntries) {
+      final kind = EntryKinds.all.contains(t.kind) ? t.kind : EntryKinds.note;
+      final key = '${t.occurredAt}|$kind|${t.summary}';
+      if (!existingEntryKeys.add(key)) {
+        dupTrash++;
+      }
+    }
+
+    final existingMsgRows =
+        await db.rawQuery('SELECT created_at, role, content FROM messages');
+    final existingMsgKeys = <String>{
+      for (final row in existingMsgRows)
+        '${row['created_at']}|${row['role']}|${row['content']}',
+    };
+    var dupMessages = 0;
+    for (final m in snapshot.messages) {
+      final role = m.role == 'assistant' ? 'assistant' : 'user';
+      final createdAt = m.createdAt.trim();
+      final key = '$createdAt|$role|${m.content}';
+      if (createdAt.isNotEmpty && !existingMsgKeys.add(key)) {
+        dupMessages++;
+      }
+    }
+
+    final existingFoodRows = await db.rawQuery(
+      'SELECT id, name, brand_or_spec, portion, kcal, protein, carbs, fat, '
+      'protein_known, carbs_known, fat_known, source, note, updated_at FROM calibrated_foods',
+    );
+    final existingFoodsById = <String, CalibratedFood>{};
+    final existingFoodsByKey = <String, CalibratedFood>{};
+    for (final r in existingFoodRows) {
+      final f = CalibratedFood.fromJson(r);
+      if (f.id.isNotEmpty) existingFoodsById[f.id] = f;
+      if (f.name.isNotEmpty) existingFoodsByKey[f.normalizedKey] = f;
+    }
+    var dupFoods = 0;
+    var foodIdConflicts = 0;
+    for (final incoming in snapshot.calibratedFoods) {
+      if (incoming.name.trim().isEmpty) continue;
+      final rawId = incoming.id.trim();
+      final sameKeyMatch = existingFoodsByKey[incoming.normalizedKey];
+      final sameIdMatch = rawId.isNotEmpty ? existingFoodsById[rawId] : null;
+      if (sameKeyMatch != null) {
+        if (sameKeyMatch.updatedAt.compareTo(incoming.updatedAt) >= 0) {
+          dupFoods++;
+        }
+        continue;
+      }
+      if (sameIdMatch != null) {
+        foodIdConflicts++;
+      }
+      if (rawId.isNotEmpty) existingFoodsById[rawId] = incoming;
+      existingFoodsByKey[incoming.normalizedKey] = incoming;
+    }
+
+    final existingMealRows = await db.rawQuery(
+      'SELECT id, name, meal_slot, items_json, default_kcal, note, '
+      'use_count, last_used_at, created_at, updated_at FROM saved_meals',
+    );
+    final existingMealIds = <String>{};
+    final existingMealSigs = <String>{};
+    for (final r in existingMealRows) {
+      final m = SavedMeal.fromJson(r);
+      if (m.id.isNotEmpty) existingMealIds.add(m.id);
+      existingMealSigs.add(m.contentSignature);
+    }
+    var dupMeals = 0;
+    var mealIdConflicts = 0;
+    for (final incoming in snapshot.savedMeals) {
+      if (incoming.name.trim().isEmpty) continue;
+      final sig = incoming.contentSignature;
+      final rawId = incoming.id.trim();
+      if (!existingMealSigs.add(sig)) {
+        dupMeals++;
+        continue;
+      }
+      if (rawId.isNotEmpty && existingMealIds.contains(rawId)) {
+        mealIdConflicts++;
+      }
+      if (rawId.isNotEmpty) existingMealIds.add(rawId);
+    }
+
+    return BackupDbStats(
+      duplicateEntryCount: dupEntries,
+      duplicateTrashCount: dupTrash,
+      duplicateMessageCount: dupMessages,
+      duplicateSavedMealCount: dupMeals,
+      savedMealIdConflictCount: mealIdConflicts,
+      duplicateCalibratedFoodCount: dupFoods,
+      calibratedFoodIdConflictCount: foodIdConflicts,
+      existingActiveEntryCount: existingActiveEntries,
+      existingTrashCount: existingTrash,
+      existingMessageCount: existingMsgRows.length,
+      existingSavedMealCount: existingMealRows.length,
+      existingCalibratedFoodCount: existingFoodRows.length,
+    );
   }
 
   Future<ExportSnapshot> exportSnapshot({bool includeAiConfig = false}) async {

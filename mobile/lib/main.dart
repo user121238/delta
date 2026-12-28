@@ -22,7 +22,6 @@ import 'ui/trends_page.dart';
 import 'ui/widgets/delta_trends_widgets.dart';
 import 'ui/widgets/delta_nav_bar.dart';
 import 'ui/widgets/shared_widgets.dart';
-import 'ui/widgets/theme_style_picker.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -683,7 +682,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
               closedDietDays: _closedDietDays,
               reopenedDietDays: _reopenedDietDays,
               voiceStyle: _voiceStyle,
-              onOpenAppearance: _openAppearanceSheet,
               onRefresh: _reloadChatDomain,
               onJumpToEntry: (entry) {
                 Navigator.of(ctx).pop();
@@ -749,34 +747,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
         _reloadSeq++;
       }
     });
-  }
-
-  Future<void> _openAppearanceSheet() async {
-    final db = _db;
-    if (db == null) return;
-    await showThemeStylePickerSheet(
-      context,
-      currentStyle: widget.themeStyle,
-      currentMode: widget.themeMode,
-      onStyleChanged: (style) async {
-        try {
-          await db.saveThemeStyleSetting(style.code);
-          if (!mounted) return;
-          widget.onThemeStyleChanged?.call(style);
-        } catch (e) {
-          if (mounted) _showToast('保存失败: $e');
-        }
-      },
-      onModeChanged: (mode) async {
-        try {
-          await db.saveThemeModeSetting(themeModeToSetting(mode));
-          if (!mounted) return;
-          widget.onThemeModeChanged?.call(mode);
-        } catch (e) {
-          if (mounted) _showToast('保存失败: $e');
-        }
-      },
-    );
   }
 
   Future<void> _openGlobalSearch() async {
@@ -908,7 +878,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         pendingAiCount: pendingAiCount,
                         isActiveTab: _fullTab == DeltaNavTab.today,
                         onOpenSearch: _openGlobalSearch,
-                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadTimelineDomain,
                         onToast: _showToast,
                       ),
@@ -938,7 +907,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         windowDays: _trendWindowDays,
                         onWindowDaysChanged: _onChangeTrendWindow,
                         isLoadingWindow: _trendLoading,
-                        onOpenAppearance: _openAppearanceSheet,
                         onOpenReview: () => _selectFullTab(DeltaNavTab.review),
                       ),
                       ChatPage(
@@ -953,7 +921,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         closedDietDays: _closedDietDays,
                         reopenedDietDays: _reopenedDietDays,
                         voiceStyle: _voiceStyle,
-                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadChatDomain,
                         onJumpToEntry: _jumpToEntry,
                       ),
@@ -1058,7 +1025,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         isActiveTab: _liteTab == DeltaNavTab.today,
                         onVoiceStyleChanged: _setVoiceStyle,
                         onOpenAsk: _openLiteAskPage,
-                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadTimelineDomain,
                         onToast: _showToast,
                       ),
@@ -1072,7 +1038,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         windowDays: _trendWindowDays,
                         onWindowDaysChanged: _onChangeTrendWindow,
                         isLoadingWindow: _trendLoading,
-                        onOpenAppearance: _openAppearanceSheet,
                         onOpenReview: () => _selectLiteTab(DeltaNavTab.review),
                       ),
                       ChatPage(
@@ -1087,7 +1052,6 @@ class _DeltaHomeShellState extends State<DeltaHomeShell> with WidgetsBindingObse
                         closedDietDays: _closedDietDays,
                         reopenedDietDays: _reopenedDietDays,
                         voiceStyle: _voiceStyle,
-                        onOpenAppearance: _openAppearanceSheet,
                         onRefresh: _reloadChatDomain,
                         onJumpToEntry: _jumpToEntry,
                       ),
