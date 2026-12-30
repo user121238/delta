@@ -48,6 +48,7 @@ Widget scene(
           isDark: dark,
         ),
         animate: animate,
+        preferVector: true,
       ),
     ),
   ),

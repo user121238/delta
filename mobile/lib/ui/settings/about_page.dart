@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import '../widgets/shared_widgets.dart';
 import 'settings_shared.dart';
 
-const String kAppVersion = '2.0.2';
-const String kAppBuildNumber = '11';
+const String kAppVersion = '2.1.0';
+const String kAppBuildNumber = '12';
 
 class ChangelogSection {
   final String title;
@@ -30,6 +30,22 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> kChangelogReleases = [
+  ChangelogRelease(
+    version: '2.1.0',
+    date: '2026-12-30',
+    summary: '首页插画与毛玻璃焕新：接入 14 张 Muse 手绘场景（山岚四季昼夜雨雪 / 小栗四动作）、四角统一圆角头图卡片与真实毛玻璃数据浮层。',
+    sections: [
+      ChangelogSection(
+        title: '视觉与插画升级',
+        items: [
+          '接入 14 张 Muse 高清 `3:2` WebP 首页插画（山岚·浮光 9 张：春夏秋冬、晨雾、暮色、雨湖、月夜、雪夜；轻迹·陪伴 5 张：陪伴、早餐、骑车、喝茶、睡觉），保留原有矢量绘制作为回退与兜底。',
+          '首页头图改为四角统一圆角内嵌卡片（完整版与轻量版一致，山岚 24 / 轻迹 28），解决 iOS 刘海屏顶部直角切边与底部大圆角不协调的问题，并同步修复 `320px` 超大字号窄屏气泡溢出。',
+          '首页头图上的三栏预算条、轻迹数字气泡及顶部胶囊新增 `BackdropFilter` 真实毛玻璃模糊，并下调底色不透明度提升通透度。',
+          '统一 `DeltaSceneBackdrop.usesDarkSceneAsset` 判断：浅色模式下命中雪天/夜空/睡觉场景时自动切换高对比浅色文字，确保清晰可读。',
+        ],
+      ),
+    ],
+  ),
   ChangelogRelease(
     version: '2.0.2',
     date: '2026-12-28',

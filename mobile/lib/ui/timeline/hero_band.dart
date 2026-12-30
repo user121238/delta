@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../../data/solar_terms.dart';
 import '../../models/delta_models.dart';
@@ -127,57 +128,69 @@ class DeltaBudgetStrip extends StatelessWidget {
     final intakeIconColor = isChestnut ? const Color(0xFFD19A24) : const Color(0xFFF39B39);
     final burnIconColor = palette.positive;
 
+    final stripRadius = BorderRadius.circular(isChestnut ? 22 : 19);
     final strip = Container(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
       decoration: BoxDecoration(
-        color: sceneTokens.glassBg,
-        borderRadius: BorderRadius.circular(isChestnut ? 22 : 19),
-        border: Border.all(color: sceneTokens.glassBorder, width: 1.0),
+        borderRadius: stripRadius,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: palette.isDark ? 0.16 : 0.05),
-            blurRadius: 10,
+            color: Colors.black.withValues(alpha: palette.isDark ? 0.14 : 0.05),
+            blurRadius: 12,
             offset: const Offset(0, 3),
           ),
         ],
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          children: [
-            Expanded(
-              child: _cell(
-                icon: Icons.track_changes_rounded,
-                iconColor: sceneTokens.isDark ? sceneTokens.heroInk : budgetIconColor,
-                label: '有效预算',
-                value: budgetText,
-                muted: effectiveBudget == null,
+      child: ClipRRect(
+        borderRadius: stripRadius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+            decoration: BoxDecoration(
+              color: sceneTokens.glassBg,
+              borderRadius: stripRadius,
+              border: Border.all(color: sceneTokens.glassBorder, width: 1.0),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _cell(
+                      icon: Icons.track_changes_rounded,
+                      iconColor: sceneTokens.isDark ? sceneTokens.heroInk : budgetIconColor,
+                      label: '有效预算',
+                      value: budgetText,
+                      muted: effectiveBudget == null,
+                    ),
+                  ),
+                  VerticalDivider(width: 1, thickness: 1, color: sceneTokens.glassDivider),
+                  Expanded(
+                    child: _cell(
+                      valueKey: hasMeal ? ValueKey('home-$keyPrefix-intake-$dateKey') : null,
+                      icon: Icons.restaurant_outlined,
+                      iconColor: sceneTokens.isDark ? sceneTokens.heroInk : intakeIconColor,
+                      label: hasUnknown && hasMeal ? '已记小计' : '已摄入',
+                      value: intakeValue,
+                      muted: !hasMeal,
+                    ),
+                  ),
+                  VerticalDivider(width: 1, thickness: 1, color: sceneTokens.glassDivider),
+                  Expanded(
+                    child: _cell(
+                      valueKey: energy.workoutKcal > 0
+                          ? ValueKey('home-$keyPrefix-workout-$dateKey')
+                          : null,
+                      icon: Icons.local_fire_department_outlined,
+                      iconColor: sceneTokens.isDark ? sceneTokens.heroInk : burnIconColor,
+                      label: '运动消耗',
+                      value: workoutValue,
+                      muted: energy.workoutKcal == 0,
+                    ),
+                  ),
+                ],
               ),
             ),
-            VerticalDivider(width: 1, thickness: 1, color: sceneTokens.glassDivider),
-            Expanded(
-              child: _cell(
-                valueKey: hasMeal ? ValueKey('home-$keyPrefix-intake-$dateKey') : null,
-                icon: Icons.restaurant_outlined,
-                iconColor: sceneTokens.isDark ? sceneTokens.heroInk : intakeIconColor,
-                label: hasUnknown && hasMeal ? '已记小计' : '已摄入',
-                value: intakeValue,
-                muted: !hasMeal,
-              ),
-            ),
-            VerticalDivider(width: 1, thickness: 1, color: sceneTokens.glassDivider),
-            Expanded(
-              child: _cell(
-                valueKey: energy.workoutKcal > 0
-                    ? ValueKey('home-$keyPrefix-workout-$dateKey')
-                    : null,
-                icon: Icons.local_fire_department_outlined,
-                iconColor: sceneTokens.isDark ? sceneTokens.heroInk : burnIconColor,
-                label: '运动消耗',
-                value: workoutValue,
-                muted: energy.workoutKcal == 0,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -339,7 +352,8 @@ class HeroBand extends StatelessWidget {
     final dietRowH = showDietAction ? (46.0 + extra * 12.0) : 0.0;
     final tagsRowH = 48.0 + extra * 14.0 + (hasBodyStateHint ? (32.0 + extra * 10.0) : 0.0);
 
-    return sceneHeight + metaStripH + dietRowH + tagsRowH + 12.0;
+    final marginTop = 6.0;
+    return sceneHeight + marginTop + metaStripH + dietRowH + tagsRowH + 12.0;
   }
 
   String _sceneDateLabel() {
@@ -358,7 +372,11 @@ class HeroBand extends StatelessWidget {
     );
     final sceneTokens = DeltaSceneTokens.of(
       palette,
-      isNightScene: sceneSpec.light == DeltaSceneLight.night,
+      isNightScene: DeltaSceneBackdrop.usesDarkSceneAsset(
+        palette.style,
+        palette.isDark,
+        sceneSpec,
+      ),
     );
     final isChestnut = palette.style == DeltaThemeStyle.chestnut;
     final resolved = energy ?? rollup.resolveEnergy(profile);
@@ -464,13 +482,13 @@ class HeroBand extends StatelessWidget {
                 ),
               ),
               if (rawRatio != null) ...[
-                const SizedBox(width: 8),
+                SizedBox(width: narrow ? 4 : 8),
                 deltaTapTooltip(
                   verticalOffset: 24,
                   message:
                       '已摄入占${activeDateKey == today ? '今日' : '当日'}有效预算的比例\n${formatCommaInt(resolved.intakeKcal)} / ${formatCommaInt(effectiveBudget!)} kcal（${isOver ? '已超 ${formatCommaInt(remaining.abs())}' : '剩余 ${formatCommaInt(remaining!)}'}）',
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    padding: EdgeInsets.symmetric(horizontal: narrow ? 5 : 7, vertical: 2),
                     decoration: BoxDecoration(
                       color: sceneTokens.headerChipBg,
                       borderRadius: BorderRadius.circular(999),
@@ -561,26 +579,47 @@ class HeroBand extends StatelessWidget {
     final heroMetricArea = isChestnut
         ? Transform.rotate(
             angle: -0.022, // subtle organic tilt matching `delta-2-dual.html`
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                color: sceneTokens.numberBubbleBg,
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(22),
                   topRight: Radius.circular(22),
                   bottomLeft: Radius.circular(22),
                   bottomRight: Radius.circular(8),
                 ),
-                border: Border.all(color: sceneTokens.numberBubbleBorder, width: 1),
                 boxShadow: [
                   BoxShadow(
                     color: sceneTokens.numberBubbleShadow,
                     offset: const Offset(0, 4),
-                    blurRadius: 8,
+                    blurRadius: 10,
                   ),
                 ],
               ),
-              child: metricWidget,
+              child: ClipRRect(
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(22),
+                  topRight: Radius.circular(22),
+                  bottomLeft: Radius.circular(22),
+                  bottomRight: Radius.circular(8),
+                ),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: sceneTokens.numberBubbleBg,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(22),
+                        topRight: Radius.circular(22),
+                        bottomLeft: Radius.circular(22),
+                        bottomRight: Radius.circular(8),
+                      ),
+                      border: Border.all(color: sceneTokens.numberBubbleBorder, width: 1),
+                    ),
+                    child: metricWidget,
+                  ),
+                ),
+              ),
             ),
           )
         : metricWidget;
@@ -593,7 +632,7 @@ class HeroBand extends StatelessWidget {
         Container(
           key: const ValueKey('delta-hero-data-card'),
           height: sceneHeight,
-          margin: flushTop ? EdgeInsets.zero : const EdgeInsets.fromLTRB(12, 6, 12, 0),
+          margin: flushTop ? EdgeInsets.zero : const EdgeInsets.fromLTRB(16, 6, 16, 0),
           decoration: BoxDecoration(
             color: palette.card,
             borderRadius: flushTop
@@ -617,9 +656,9 @@ class HeroBand extends StatelessWidget {
               ),
               Padding(
                 padding: EdgeInsets.fromLTRB(
-                  narrow ? 14 : 18,
+                  narrow ? 12 : 18,
                   flushTop ? 10 : 12,
-                  narrow ? 14 : 18,
+                  narrow ? 12 : 18,
                   14,
                 ),
                 child: Column(
@@ -900,14 +939,18 @@ class HeroBand extends StatelessWidget {
     DeltaPalette palette, {
     bool compact = false,
   }) {
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: sceneTokens.headerChipBg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: sceneTokens.headerChipBorder, width: 0.8),
-      ),
-      child: FittedBox(
+    final pill = ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: sceneTokens.headerChipBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: sceneTokens.headerChipBorder, width: 0.9),
+          ),
+          child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -948,6 +991,8 @@ class HeroBand extends StatelessWidget {
           ],
         ),
       ),
+        ),
+      ),
     );
     return GestureDetector(
       onTap: weather != null ? onTapWeather : null,
@@ -968,33 +1013,39 @@ class HeroBand extends StatelessWidget {
     Color? dotColor,
     VoidCallback? onTap,
   }) {
-    final pill = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: sceneTokens.headerChipBg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: sceneTokens.headerChipBorder, width: 0.8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (dotColor != null) ...[
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: sceneTokens.heroInk,
-            ),
+    final pill = ClipRRect(
+      borderRadius: BorderRadius.circular(999),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+          decoration: BoxDecoration(
+            color: sceneTokens.headerChipBg,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: sceneTokens.headerChipBorder, width: 0.9),
           ),
-        ],
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (dotColor != null) ...[
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: sceneTokens.heroInk,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
     if (onTap == null) return pill;
@@ -1028,16 +1079,21 @@ class HeroBand extends StatelessWidget {
             width: 44,
             height: 44,
             child: Center(
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: sceneTokens.headerChipBg,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: sceneTokens.headerChipBorder, width: 0.8),
+              child: ClipOval(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: sceneTokens.headerChipBg,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: sceneTokens.headerChipBorder, width: 0.9),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(icon, size: 17, color: sceneTokens.heroInk),
+                  ),
                 ),
-                alignment: Alignment.center,
-                child: Icon(icon, size: 17, color: sceneTokens.heroInk),
               ),
             ),
           ),

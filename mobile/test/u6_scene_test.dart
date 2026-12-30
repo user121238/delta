@@ -81,6 +81,7 @@ Widget _wrapScene({
                 sceneSpec: spec,
                 animate: animate,
                 isVisible: isVisible,
+                preferVector: true,
               ),
             ),
           ),

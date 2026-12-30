@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../../data/app_db.dart';
@@ -1194,7 +1195,11 @@ class _LiteTodayPageState extends State<LiteTodayPage>
     );
     final sceneTokens = DeltaSceneTokens.of(
       palette,
-      isNightScene: sceneSpec.light == DeltaSceneLight.night,
+      isNightScene: DeltaSceneBackdrop.usesDarkSceneAsset(
+        palette.style,
+        palette.isDark,
+        sceneSpec,
+      ),
     );
     final energy = rollup.resolveEnergy(widget.profile);
     final dayEntries = widget.entries
@@ -1351,13 +1356,11 @@ class _LiteTodayPageState extends State<LiteTodayPage>
 
         final scenicHero = Container(
           height: sceneHeight,
-          margin: isWide ? const EdgeInsets.fromLTRB(16, 12, 16, 0) : EdgeInsets.zero,
+          margin: EdgeInsets.fromLTRB(16, isWide ? 12 : 8, 16, 0),
           decoration: BoxDecoration(
             color: palette.card,
-            borderRadius: isWide
-                ? BorderRadius.circular(palette.cardRadius)
-                : BorderRadius.vertical(bottom: Radius.circular(palette.cardRadius)),
-            border: isWide ? palette.cardBorder : null,
+            borderRadius: BorderRadius.circular(palette.cardRadius),
+            border: palette.cardBorder,
             boxShadow: palette.cardShadow,
           ),
           clipBehavior: Clip.antiAlias,
@@ -1588,26 +1591,47 @@ class _LiteTodayPageState extends State<LiteTodayPage>
                       child: isChestnut
                           ? Transform.rotate(
                               angle: -0.025,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                              child: DecoratedBox(
                                 decoration: BoxDecoration(
-                                  color: sceneTokens.numberBubbleBg,
                                   borderRadius: const BorderRadius.only(
                                     topLeft: Radius.circular(22),
                                     topRight: Radius.circular(22),
                                     bottomLeft: Radius.circular(22),
                                     bottomRight: Radius.circular(8),
                                   ),
-                                  border: Border.all(color: sceneTokens.numberBubbleBorder),
                                   boxShadow: [
                                     BoxShadow(
                                       color: sceneTokens.numberBubbleShadow,
                                       offset: const Offset(0, 4),
-                                      blurRadius: 8,
+                                      blurRadius: 10,
                                     ),
                                   ],
                                 ),
-                                child: heroContent,
+                                child: ClipRRect(
+                                  borderRadius: const BorderRadius.only(
+                                    topLeft: Radius.circular(22),
+                                    topRight: Radius.circular(22),
+                                    bottomLeft: Radius.circular(22),
+                                    bottomRight: Radius.circular(8),
+                                  ),
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                                      decoration: BoxDecoration(
+                                        color: sceneTokens.numberBubbleBg,
+                                        borderRadius: const BorderRadius.only(
+                                          topLeft: Radius.circular(22),
+                                          topRight: Radius.circular(22),
+                                          bottomLeft: Radius.circular(22),
+                                          bottomRight: Radius.circular(8),
+                                        ),
+                                        border: Border.all(color: sceneTokens.numberBubbleBorder),
+                                      ),
+                                      child: heroContent,
+                                    ),
+                                  ),
+                                ),
                               ),
                             )
                           : heroContent,

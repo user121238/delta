@@ -65,14 +65,14 @@ class DeltaSceneTokens {
           heroSub: Color(0xFFF7D9B6),
           heroDigitColor: Color(0xFFFFC487),
           flameColor: Color(0xFFFFAD65),
-          glassBg: Color(0xD8402D35),
-          glassBorder: Color(0x52F4D6BA),
-          glassDivider: Color(0x3DF7D9B6),
-          numberBubbleBg: Color(0xDE3D2A2F),
-          numberBubbleBorder: Color(0x4FF4D6BA),
-          numberBubbleShadow: Color(0x33000000),
-          headerChipBg: Color(0xBF402D35),
-          headerChipBorder: Color(0x4DF4D6BA),
+          glassBg: Color(0x8A402D35),
+          glassBorder: Color(0x66F4D6BA),
+          glassDivider: Color(0x47F7D9B6),
+          numberBubbleBg: Color(0x8C3D2A2F),
+          numberBubbleBorder: Color(0x5EF4D6BA),
+          numberBubbleShadow: Color(0x2B000000),
+          headerChipBg: Color(0x80402D35),
+          headerChipBorder: Color(0x5CF4D6BA),
         );
       }
       return const DeltaSceneTokens(
@@ -81,14 +81,14 @@ class DeltaSceneTokens {
         heroSub: Color(0xFF795130),
         heroDigitColor: Color(0xFF98440D),
         flameColor: Color(0xFFEF8628),
-        glassBg: Color(0xE8FFFDF2),
-        glassBorder: Color(0xFFFFFDF7),
-        glassDivider: Color(0x38795130),
-        numberBubbleBg: Color(0xF0FFFDF6),
-        numberBubbleBorder: Color(0xFFFFFDF7),
-        numberBubbleShadow: Color(0x18894416),
-        headerChipBg: Color(0xDEFFFDF2),
-        headerChipBorder: Color(0xFFFFFDF7),
+        glassBg: Color(0x9EFFFDF4),
+        glassBorder: Color(0xC2FFFFFF),
+        glassDivider: Color(0x3D795130),
+        numberBubbleBg: Color(0x9CFFFDF6),
+        numberBubbleBorder: Color(0xBAFFFFFF),
+        numberBubbleShadow: Color(0x14894416),
+        headerChipBg: Color(0x94FFFDF4),
+        headerChipBorder: Color(0xB8FFFFFF),
       );
     }
 
@@ -100,14 +100,14 @@ class DeltaSceneTokens {
         heroSub: Color(0xFFC5DCF5),
         heroDigitColor: Color(0xFFF0F6FF),
         flameColor: Color(0xFF96D7FF),
-        glassBg: Color(0xC2132E51),
-        glassBorder: Color(0x4DD3E6FF),
-        glassDivider: Color(0x3BC5DCF5),
+        glassBg: Color(0x7D132E51),
+        glassBorder: Color(0x5ED3E6FF),
+        glassDivider: Color(0x42C5DCF5),
         numberBubbleBg: Colors.transparent,
         numberBubbleBorder: Colors.transparent,
         numberBubbleShadow: Colors.transparent,
-        headerChipBg: Color(0xB3132E51),
-        headerChipBorder: Color(0x47D3E6FF),
+        headerChipBg: Color(0x75132E51),
+        headerChipBorder: Color(0x54D3E6FF),
       );
     }
     return const DeltaSceneTokens(
@@ -116,14 +116,14 @@ class DeltaSceneTokens {
       heroSub: Color(0xFF23466A),
       heroDigitColor: Color(0xFF103156),
       flameColor: Color(0xFF1277E5),
-      glassBg: Color(0xD8FFFFFF),
-      glassBorder: Color(0xF0FFFFFF),
+      glassBg: Color(0x8CFFFFFF),
+      glassBorder: Color(0xB8FFFFFF),
       glassDivider: Color(0x3B23466A),
       numberBubbleBg: Colors.transparent,
       numberBubbleBorder: Colors.transparent,
       numberBubbleShadow: Colors.transparent,
-      headerChipBg: Color(0xD8FFFFFF),
-      headerChipBorder: Color(0xF0FFFFFF),
+      headerChipBg: Color(0x85FFFFFF),
+      headerChipBorder: Color(0xB3FFFFFF),
     );
   }
 }
@@ -142,6 +142,7 @@ class DeltaSceneBackdrop extends StatefulWidget {
   final DeltaSceneSpec? sceneSpec;
   final bool animate;
   final bool isVisible;
+  final bool preferVector;
 
   const DeltaSceneBackdrop({
     super.key,
@@ -152,7 +153,23 @@ class DeltaSceneBackdrop extends StatefulWidget {
     this.sceneSpec,
     this.animate = false,
     this.isVisible = true,
+    this.preferVector = false,
   });
+
+  /// Single source of truth for whether the resolved scene image uses a dark
+  /// sky (so HeroBand and LiteTodayPage always pick high-contrast light ink).
+  static bool usesDarkSceneAsset(
+    DeltaThemeStyle style,
+    bool isDark,
+    DeltaSceneSpec spec,
+  ) {
+    if (isDark) return true;
+    if (style == DeltaThemeStyle.chestnut) {
+      return spec.pose == XiaoLiPose.sleep;
+    }
+    return spec.light == DeltaSceneLight.night ||
+        spec.weather == DeltaSceneWeather.snow;
+  }
 
   @override
   State<DeltaSceneBackdrop> createState() => _DeltaSceneBackdropState();
@@ -277,10 +294,73 @@ class _DeltaSceneBackdropState extends State<DeltaSceneBackdrop>
     super.dispose();
   }
 
+  /// Data-driven asset table for all 14 high-craft raster hero scenes (Muse WebP).
+  static const Map<String, String> _kSceneAssets = {
+    'shanlan_day_light': 'assets/scenes/shanlan_day_light.webp',
+    'shanlan_night_dark': 'assets/scenes/shanlan_night_dark.webp',
+    'shanlan_morning_light': 'assets/scenes/shanlan_morning_light.webp',
+    'shanlan_dusk_light': 'assets/scenes/shanlan_dusk_light.webp',
+    'shanlan_spring_light': 'assets/scenes/shanlan_spring_light.webp',
+    'shanlan_autumn_light': 'assets/scenes/shanlan_autumn_light.webp',
+    'shanlan_winter_light': 'assets/scenes/shanlan_winter_light.webp',
+    'shanlan_rain_light': 'assets/scenes/shanlan_rain_light.webp',
+    'shanlan_snow_dark': 'assets/scenes/shanlan_snow_dark.webp',
+    'chestnut_day_light': 'assets/scenes/chestnut_day_light.webp',
+    'chestnut_night_dark': 'assets/scenes/chestnut_night_dark.webp',
+    'chestnut_breakfast_light': 'assets/scenes/chestnut_breakfast_light.webp',
+    'chestnut_cycling_light': 'assets/scenes/chestnut_cycling_light.webp',
+    'chestnut_tea_light': 'assets/scenes/chestnut_tea_light.webp',
+  };
+
+  String? _resolveSceneAsset(DeltaSceneSpec spec) {
+    if (widget.style == DeltaThemeStyle.chestnut) {
+      if (widget.isDark || spec.pose == XiaoLiPose.sleep) {
+        return _kSceneAssets['chestnut_night_dark'];
+      }
+      return _kSceneAssets['chestnut_${spec.pose.name}_light'] ??
+          _kSceneAssets['chestnut_day_light'];
+    }
+    if (spec.weather == DeltaSceneWeather.snow) {
+      return _kSceneAssets['shanlan_snow_dark'];
+    }
+    if (widget.isDark || spec.light == DeltaSceneLight.night) {
+      return _kSceneAssets['shanlan_night_dark'];
+    }
+    if (spec.weather == DeltaSceneWeather.rain) {
+      return _kSceneAssets['shanlan_rain_light'];
+    }
+    if (spec.light == DeltaSceneLight.dusk) {
+      return _kSceneAssets['shanlan_dusk_light'];
+    }
+    if (spec.light == DeltaSceneLight.morning) {
+      return _kSceneAssets['shanlan_morning_light'];
+    }
+    final seasonAsset = _kSceneAssets['shanlan_${spec.season.name}_light'];
+    if (seasonAsset != null) return seasonAsset;
+    return _kSceneAssets['shanlan_day_light'];
+  }
+
   @override
   Widget build(BuildContext context) {
     final spec = _effectiveSpec;
-    final showOverlay = widget.animate && !widget.banner;
+    final assetPath = widget.preferVector ? null : _resolveSceneAsset(spec);
+    final showVectorOverlay = assetPath == null && widget.animate && !widget.banner;
+    final vectorFallback = CustomPaint(
+      painter: widget.style == DeltaThemeStyle.chestnut
+          ? _MeadowXiaoLiPainter(
+              isDark: widget.isDark,
+              compact: widget.compact,
+              banner: widget.banner,
+              spec: spec,
+            )
+          : _MountainLakePainter(
+              isDark: widget.isDark,
+              compact: widget.compact,
+              banner: widget.banner,
+              spec: spec,
+            ),
+      child: const SizedBox.expand(),
+    );
     return IgnorePointer(
       child: ExcludeSemantics(
         child: RepaintBoundary(
@@ -290,24 +370,18 @@ class _DeltaSceneBackdropState extends State<DeltaSceneBackdrop>
             children: [
               // Independent boundary keeps static landscape/character at 0 repaints during ticks.
               RepaintBoundary(
-                child: CustomPaint(
-                  painter: widget.style == DeltaThemeStyle.chestnut
-                      ? _MeadowXiaoLiPainter(
-                          isDark: widget.isDark,
-                          compact: widget.compact,
-                          banner: widget.banner,
-                          spec: spec,
-                        )
-                      : _MountainLakePainter(
-                          isDark: widget.isDark,
-                          compact: widget.compact,
-                          banner: widget.banner,
-                          spec: spec,
-                        ),
-                  child: const SizedBox.expand(),
-                ),
+                child: assetPath != null
+                    ? Image.asset(
+                        assetPath,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.centerRight,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.medium,
+                        errorBuilder: (_, _, _) => vectorFallback,
+                      )
+                    : vectorFallback,
               ),
-              if (showOverlay)
+              if (showVectorOverlay)
                 RepaintBoundary(
                   child: AnimatedBuilder(
                     animation: _controller,

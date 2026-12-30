@@ -785,7 +785,7 @@ class _TimelinePageState extends State<TimelinePage>
                             onOpenSearch: widget.onOpenSearch,
                             onOpenAppearance: widget.onOpenAppearance,
                             pendingAiCount: widget.pendingAiCount,
-                            flushTop: !isWide,
+                            flushTop: false,
                             isActiveTab: widget.isActiveTab,
                             nowProvider: widget.nowProvider,
                             onCloseDietDay: () async {
